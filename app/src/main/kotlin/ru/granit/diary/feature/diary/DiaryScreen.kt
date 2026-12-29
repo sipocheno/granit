@@ -353,8 +353,30 @@ fun DiaryScreen(
                                             text = wideLesson.subjectName,
                                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                                         )
+                                        Text(
+                                            text = buildString {
+                                                append("${DateFormatting.formatTime(wideLesson.startTime)}–${DateFormatting.formatTime(wideLesson.endTime)}")
+                                                wideLesson.room?.let { append(" · каб. $it") }
+                                            },
+                                            style = MaterialTheme.typography.bodySmall.tabular(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        wideLesson.teacherName?.let {
+                                            Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                         wideLesson.topic?.let {
                                             Text(text = it, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                        if (wideLesson.grades.isNotEmpty()) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                wideLesson.grades.forEach { g ->
+                                                    ru.granit.diary.ui.components.GradeBadge(
+                                                        rawValue = g.rawValue,
+                                                        numericValue = g.value,
+                                                        size = 34.dp,
+                                                    )
+                                                }
+                                            }
                                         }
                                         wideLesson.homework?.takeIf { it.isMeaningful }?.let { hw ->
                                             Text(text = "ДЗ: ${hw.text}", style = MaterialTheme.typography.bodyMedium)
@@ -374,18 +396,21 @@ fun DiaryScreen(
         }
     }
 
-    state.selectedLesson?.let { lesson ->
-        LessonDetailsSheet(
-            lesson = lesson,
-            noteText = state.lessonNotes[lesson.id].orEmpty(),
-            reminderAtEpochMillis = state.lessonNoteReminders[lesson.id],
-            downloadingAttachmentId = state.downloadingAttachmentId,
-            onSaveNote = { text, reminder -> viewModel.saveLessonNote(lesson.id, text, reminder) },
-            onDownloadAttachment = viewModel::downloadAndOpenAttachment,
-            onDismiss = viewModel::closeLessonDetails,
-            onToggleHomework = viewModel::toggleHomework,
-            onOpenSubject = { id, name -> onOpenSubject(id, name, state.currentPeriodId) },
-        )
+    val isWideScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
+    if (!isWideScreen) {
+        state.selectedLesson?.let { lesson ->
+            LessonDetailsSheet(
+                lesson = lesson,
+                noteText = state.lessonNotes[lesson.id].orEmpty(),
+                reminderAtEpochMillis = state.lessonNoteReminders[lesson.id],
+                downloadingAttachmentId = state.downloadingAttachmentId,
+                onSaveNote = { text, reminder -> viewModel.saveLessonNote(lesson.id, text, reminder) },
+                onDownloadAttachment = viewModel::downloadAndOpenAttachment,
+                onDismiss = viewModel::closeLessonDetails,
+                onToggleHomework = viewModel::toggleHomework,
+                onOpenSubject = { id, name -> onOpenSubject(id, name, state.currentPeriodId) },
+            )
+        }
     }
 
     if (state.isSearchOpen) {

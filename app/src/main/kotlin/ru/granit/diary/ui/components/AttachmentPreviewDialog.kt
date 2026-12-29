@@ -31,7 +31,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,12 +81,6 @@ fun AttachmentPreviewDialog(
     var isLoading by remember(attachment.localFile) { mutableStateOf(true) }
     var errorText by remember(attachment.localFile) { mutableStateOf<String?>(null) }
 
-    DisposableEffect(attachment.localFile) {
-        onDispose {
-            bitmap?.recycle()
-        }
-    }
-
     LaunchedEffect(attachment.localFile, pageIndex) {
         isLoading = true
         errorText = null
@@ -124,7 +117,7 @@ fun AttachmentPreviewDialog(
                 Triple(null, 0, "Ошибка открытия файла (${e.javaClass.simpleName})")
             }
         }
-        bitmap?.recycle()
+        // Не вызываем recycle() синхронно, чтобы Compose не обратился к освобождённому Bitmap на текущем кадре.
         bitmap = loaded.first
         pageCount = loaded.second
         errorText = loaded.third
@@ -188,14 +181,14 @@ fun AttachmentPreviewDialog(
                     .background(Color.Black.copy(alpha = 0.04f)),
                 contentAlignment = Alignment.Center,
             ) {
+                val bmp = bitmap
                 when {
                     isLoading -> CircularProgressIndicator()
                     errorText != null -> EmptyStateCard(
                         title = errorText.orEmpty(),
                         modifier = Modifier.padding(24.dp),
                     )
-                    bitmap != null -> {
-                        val bmp = bitmap!!
+                    bmp != null -> {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()

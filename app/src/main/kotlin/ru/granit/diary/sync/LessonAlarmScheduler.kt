@@ -34,7 +34,9 @@ object LessonAlarmScheduler : KoinComponent {
         val studentId = repository.getSession()?.selectedStudentId ?: return
         val today = LocalDate.now()
         val now = LocalTime.now()
-        val lessons = repository.getLessonsForDate(studentId, today).sortedBy { it.number }
+        val lessons = repository.getLessonsForDate(studentId, today)
+            .filter { !it.isCancelled }
+            .sortedBy { it.number }
 
         val boundaries = buildList {
             lessons.forEach { lesson ->
@@ -169,14 +171,16 @@ class BootCompletedReceiver : BroadcastReceiver(), KoinComponent {
                 LessonAlarmScheduler.scheduleNext(context)
                 val now = System.currentTimeMillis()
                 repository.getNotesWithReminders()
-                    .filter { (it.reminderAtEpochMillis ?: 0L) > now }
                     .forEach { note ->
-                        LessonNoteReminderScheduler.schedule(
-                            context = context,
-                            lessonId = note.lessonId,
-                            text = note.text,
-                            triggerAtMillis = note.reminderAtEpochMillis!!,
-                        )
+                        val triggerAt = note.reminderAtEpochMillis ?: return@forEach
+                        if (triggerAt > now) {
+                            LessonNoteReminderScheduler.schedule(
+                                context = context,
+                                lessonId = note.lessonId,
+                                text = note.text,
+                                triggerAtMillis = triggerAt,
+                            )
+                        }
                     }
             } finally {
                 pending.finish()

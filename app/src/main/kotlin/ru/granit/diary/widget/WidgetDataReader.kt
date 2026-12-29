@@ -58,7 +58,9 @@ object WidgetDataReader : KoinComponent {
         val prefs = preferencesStore.getPreferences()
         val today = LocalDate.now()
         val now = LocalTime.now()
-        val todayLessons = repository.getLessonsForDate(studentId, today).sortedBy { it.number }
+        val todayLessons = repository.getLessonsForDate(studentId, today)
+            .filter { !it.isCancelled }
+            .sortedBy { it.number }
 
         val ongoing = todayLessons.firstOrNull { !now.isBefore(it.startTime) && now.isBefore(it.endTime) }
         if (ongoing != null) {
@@ -87,7 +89,9 @@ object WidgetDataReader : KoinComponent {
         }
 
         val nextDay = DateFormatting.nextSchoolDay(today, prefs.weekDays)
-        val nextLessons = repository.getLessonsForDate(studentId, nextDay).sortedBy { it.number }
+        val nextLessons = repository.getLessonsForDate(studentId, nextDay)
+            .filter { !it.isCancelled }
+            .sortedBy { it.number }
         val firstTomorrow = nextLessons.firstOrNull()
         return if (firstTomorrow != null) {
             NextLessonSnapshot(
@@ -115,7 +119,9 @@ object WidgetDataReader : KoinComponent {
         val prefs = preferencesStore.getPreferences()
         val today = LocalDate.now()
         val now = LocalTime.now()
-        val todayLessons = repository.getLessonsForDate(studentId, today).sortedBy { it.number }
+        val todayLessons = repository.getLessonsForDate(studentId, today)
+            .filter { !it.isCancelled }
+            .sortedBy { it.number }
         val lastEnd = todayLessons.maxOfOrNull { it.endTime }
 
         val shouldShowTomorrow = todayLessons.isEmpty() || (lastEnd != null && now.isAfter(lastEnd))
@@ -156,7 +162,7 @@ object WidgetDataReader : KoinComponent {
         val today = LocalDate.now()
         val now = LocalTime.now()
         val todayLessons = repository.getLessonsForDate(studentId, today)
-        val lastEnd = todayLessons.maxOfOrNull { it.endTime }
+        val lastEnd = todayLessons.filter { !it.isCancelled }.maxOfOrNull { it.endTime }
         val targetDate = if (todayLessons.isNotEmpty() && lastEnd != null && now.isBefore(lastEnd)) {
             today
         } else {

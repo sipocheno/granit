@@ -353,9 +353,11 @@ class SettingsViewModel(
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
             val text = withContext(Dispatchers.IO) {
-                runCatching {
+                try {
                     appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                }.getOrNull()
+                } catch (_: Exception) {
+                    null
+                }
             }
             if (text.isNullOrBlank()) {
                 _statusMessage.value = "Не удалось прочитать файл бэкапа"

@@ -233,7 +233,11 @@ object ExportManager {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            context.startActivity(Intent.createChooser(intent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(context, "Нет приложения для отправки файла", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun openUri(context: Context, uri: Uri, mimeType: String): Boolean {
@@ -241,10 +245,12 @@ object ExportManager {
             setDataAndType(uri, mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return runCatching {
+        return try {
             context.startActivity(Intent.createChooser(intent, "Открыть файл").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             true
-        }.getOrDefault(false)
+        } catch (_: android.content.ActivityNotFoundException) {
+            false
+        }
     }
 
     fun exportSummaryCardPng(

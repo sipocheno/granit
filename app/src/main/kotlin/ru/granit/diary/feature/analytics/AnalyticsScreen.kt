@@ -262,13 +262,15 @@ fun AnalyticsScreen(
                                 }
 
                                 // 5. Сравнение взвешенного и простого среднего
-                                if (report.overallAverage != null && report.unweightedAverage != null &&
-                                    abs(report.overallAverage!! - report.unweightedAverage!!) >= 0.005
+                                val overallAvg = report.overallAverage
+                                val unweightedAvg = report.unweightedAverage
+                                if (overallAvg != null && unweightedAvg != null &&
+                                    abs(overallAvg - unweightedAvg) >= 0.005
                                 ) {
                                     item(key = "weighted_vs_simple") {
                                         WeightedVsSimpleCard(
-                                            weighted = report.overallAverage!!,
-                                            simple = report.unweightedAverage!!,
+                                            weighted = overallAvg,
+                                            simple = unweightedAvg,
                                             threshold = state.roundingThreshold,
                                         )
                                     }

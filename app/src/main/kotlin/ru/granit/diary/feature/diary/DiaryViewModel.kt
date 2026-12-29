@@ -150,7 +150,7 @@ class DiaryViewModel(
                 },
             )
         }
-        val todayLessons = grouped[today].orEmpty()
+        val todayLessons = grouped[today].orEmpty().filter { !it.isCancelled }
         val lastLessonEnd = todayLessons.maxOfOrNull { it.endTime }
         val afterLessons = (lastLessonEnd != null && nowTime.isAfter(lastLessonEnd)) ||
             (nowTime.hour * 60 + nowTime.minute >= prefs.autoSwitchTomorrowMinutes)
@@ -164,7 +164,7 @@ class DiaryViewModel(
             else -> 5
         }
         val nextWithLessons = grouped.keys
-            .filter { it.isAfter(selectedDate) && grouped[it].orEmpty().isNotEmpty() }
+            .filter { it.isAfter(selectedDate) && grouped[it].orEmpty().any { l -> !l.isCancelled } }
             .minOrNull()
             ?: DateFormatting.nextSchoolDay(selectedDate, effectiveWeekDays)
 

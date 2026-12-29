@@ -242,14 +242,18 @@ class NotificationHelper(private val context: Context) {
                 val style = NotificationCompat.ProgressStyle()
                     .setStyledByProgress(true)
                     .setProgress(safeProgress)
-                    .addProgressSegment(
-                        NotificationCompat.ProgressStyle.Segment(safeProgress.coerceAtLeast(1))
+                if (safeProgress > 0) {
+                    style.addProgressSegment(
+                        NotificationCompat.ProgressStyle.Segment(safeProgress)
                             .setColor(0xFF2563EB.toInt()),
                     )
-                    .addProgressSegment(
-                        NotificationCompat.ProgressStyle.Segment((100 - safeProgress).coerceAtLeast(1))
+                }
+                if (safeProgress < 100) {
+                    style.addProgressSegment(
+                        NotificationCompat.ProgressStyle.Segment(100 - safeProgress)
                             .setColor(0xFFE2E8F0.toInt()),
                     )
+                }
                 builder.setStyle(style)
                 try {
                     val method = builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)

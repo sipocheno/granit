@@ -100,9 +100,9 @@ class DayScheduleWidget : GlanceAppWidget() {
                             modifier = GlanceModifier.width(38.dp),
                         )
                         Text(
-                            text = lesson.subjectName,
+                            text = if (lesson.isCancelled) "${lesson.subjectName} (отменён)" else lesson.subjectName,
                             style = TextStyle(
-                                color = GlanceTheme.colors.onSurface,
+                                color = if (lesson.isCancelled) GlanceTheme.colors.onSurfaceVariant else GlanceTheme.colors.onSurface,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                             ),

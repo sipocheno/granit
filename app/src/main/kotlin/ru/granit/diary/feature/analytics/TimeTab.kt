@@ -275,14 +275,15 @@ internal fun ActivityHeatmapCard(activity: List<DailyActivityPoint>) {
                 }
             }
         }
-        val selPt = selectedDate?.let { activityByDate[it] }
-        val infoText = if (selectedDate != null) {
+        val picked = selectedDate
+        val selPt = picked?.let { activityByDate[it] }
+        val infoText = if (picked != null) {
             val count = when (mode) {
                 HeatmapMode.GRADES -> RussianPlural.grades(selPt?.gradesCount ?: 0)
                 HeatmapMode.ABSENCES -> RussianPlural.absences(selPt?.absencesCount ?: 0)
                 HeatmapMode.REMARKS -> RussianPlural.remarks(selPt?.remarksCount ?: 0)
             }
-            "${DateFormatting.dayMonthShort(selectedDate!!)}: $count"
+            "${DateFormatting.dayMonthShort(picked)}: $count"
         } else {
             "Нажмите на клетку, чтобы увидеть день"
         }
