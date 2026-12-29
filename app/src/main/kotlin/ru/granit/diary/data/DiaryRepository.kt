@@ -4,6 +4,9 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
@@ -43,6 +46,9 @@ data class SyncGradesResult(
 
 interface DiaryRepository {
     val sessionFlow: Flow<SessionCredentials?>
+    val selectedPeriodIdFlow: StateFlow<String?>
+
+    fun setSelectedPeriodId(periodId: String?)
 
     fun observeStudents(): Flow<List<Student>>
     fun observeTeachers(studentId: String): Flow<List<Teacher>>
@@ -90,6 +96,13 @@ class DiaryRepositoryImpl(
 ) : DiaryRepository {
 
     override val sessionFlow: Flow<SessionCredentials?> = sessionStorage.sessionFlow
+
+    private val _selectedPeriodId = MutableStateFlow<String?>(null)
+    override val selectedPeriodIdFlow: StateFlow<String?> = _selectedPeriodId.asStateFlow()
+
+    override fun setSelectedPeriodId(periodId: String?) {
+        _selectedPeriodId.value = periodId
+    }
 
     private suspend fun activeSource(): DiaryRemoteSource =
         if (sessionStorage.getSession()?.isDemoMode == true) demoSource else realSource

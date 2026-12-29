@@ -70,7 +70,6 @@ class GradesViewModel(
     preferencesStore: UserPreferencesStore,
 ) : ViewModel() {
 
-    private val _selectedPeriodId = MutableStateFlow<String?>(null)
     private val _viewMode = MutableStateFlow(GradesViewMode.BY_SUBJECT)
     private val _attendanceFilter = MutableStateFlow(AttendanceFilter.ALL)
     private val _isRefreshing = MutableStateFlow(false)
@@ -83,7 +82,7 @@ class GradesViewModel(
         if (id == null) flowOf(emptyList()) else repository.observePeriods(id)
     }
 
-    private val activePeriodFlow = combine(periodsFlow, _selectedPeriodId) { periods, explicit ->
+    private val activePeriodFlow = combine(periodsFlow, repository.selectedPeriodIdFlow) { periods, explicit ->
         val ordered = periods.sortedWith(
             compareBy<Period> { it.type.ordinal }.thenBy { it.startDate }.thenBy { it.id },
         )
@@ -183,7 +182,7 @@ class GradesViewModel(
     }
 
     fun selectPeriod(period: Period) {
-        _selectedPeriodId.value = period.id
+        repository.setSelectedPeriodId(period.id)
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
             repository.syncGrades(studentId, period, detectNewGrades = false)

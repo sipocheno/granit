@@ -56,6 +56,7 @@ import ru.granit.diary.core.model.entity.Grade
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.ui.components.AverageBadge
 import ru.granit.diary.ui.components.GradeBadge
+import ru.granit.diary.ui.components.PeriodChipsRow
 import ru.granit.diary.ui.components.StatusBanner
 import ru.granit.diary.ui.theme.LocalGradePalette
 import ru.granit.diary.ui.theme.tabular
@@ -94,20 +95,11 @@ fun GradesScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (state.periods.isNotEmpty()) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(state.periods, key = { it.id }) { period ->
-                        FilterChip(
-                            selected = period.id == state.selectedPeriodId,
-                            onClick = { viewModel.selectPeriod(period) },
-                            label = { Text(period.title) },
-                        )
-                    }
-                }
-            }
+            PeriodChipsRow(
+                periods = state.periods,
+                selectedPeriodId = state.selectedPeriodId,
+                onSelect = viewModel::selectPeriod,
+            )
 
             StatusBanner(
                 error = state.syncError,

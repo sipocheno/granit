@@ -2,6 +2,7 @@ package ru.granit.diary.feature.analytics
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -36,7 +38,6 @@ class AnalyticsViewModel(
     preferencesStore: UserPreferencesStore,
 ) : ViewModel() {
 
-    private val _selectedPeriodId = MutableStateFlow<String?>(null)
     private val _isRefreshing = MutableStateFlow(false)
 
     private val studentIdFlow = repository.sessionFlow
@@ -49,7 +50,7 @@ class AnalyticsViewModel(
         periods.sortedWith(compareBy<Period> { it.type.ordinal }.thenBy { it.startDate }.thenBy { it.id })
     }
 
-    private val activePeriodPairFlow = combine(periodsFlow, _selectedPeriodId) { ordered, explicit ->
+    private val activePeriodPairFlow = combine(periodsFlow, repository.selectedPeriodIdFlow) { ordered, explicit ->
         val active = ordered.firstOrNull { it.id == explicit }
             ?: ordered.firstOrNull { it.isCurrent }
             ?: ordered.firstOrNull()
@@ -132,14 +133,14 @@ class AnalyticsViewModel(
             syncError = syncStatus.lastError,
             lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = AnalyticsUiState(),
     )
 
     fun selectPeriod(period: Period) {
-        _selectedPeriodId.value = period.id
+        repository.setSelectedPeriodId(period.id)
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
             repository.syncGrades(studentId, period, detectNewGrades = false)
