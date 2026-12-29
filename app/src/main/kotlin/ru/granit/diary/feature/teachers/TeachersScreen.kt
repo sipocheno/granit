@@ -1,6 +1,7 @@
 package ru.granit.diary.feature.teachers
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -36,18 +39,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.granit.diary.R
-import ru.granit.diary.core.model.entity.Teacher
+import ru.granit.diary.core.model.calculator.RussianPlural
+import ru.granit.diary.data.DateFormatting
+import ru.granit.diary.ui.components.AverageBadge
+import ru.granit.diary.ui.theme.LocalGradePalette
+import ru.granit.diary.ui.theme.tabular
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TeachersScreen(
     viewModel: TeachersViewModel,
     onOpenSettings: () -> Unit,
+    onOpenSubject: (subjectId: String, subjectName: String, periodId: String?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -99,7 +109,7 @@ fun TeachersScreen(
                 onRefresh = viewModel::refresh,
                 modifier = Modifier.weight(1f),
             ) {
-                if (state.teachers.isEmpty()) {
+                if (state.items.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -118,30 +128,55 @@ fun TeachersScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(state.teachers, key = { it.id }, contentType = { "teacher" }) { teacher ->
-                            TeacherCard(teacher = teacher)
+                        items(state.items, key = { it.teacher.id }, contentType = { "teacher" }) { item ->
+                            TeacherCard(
+                                item = item,
+                                threshold = state.roundingThreshold,
+                                onClick = { viewModel.selectTeacher(item.teacher.id) },
+                            )
                         }
                     }
                 }
             }
         }
     }
+
+    state.selectedItem?.let { item ->
+        ModalBottomSheet(
+            onDismissRequest = { viewModel.selectTeacher(null) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            TeacherDetailsSheetContent(
+                item = item,
+                threshold = state.roundingThreshold,
+                onOpenSubject = { subj ->
+                    if (subj.subjectId.isNotEmpty()) {
+                        viewModel.selectTeacher(null)
+                        onOpenSubject(subj.subjectId, subj.subjectName, state.activePeriodId)
+                    }
+                },
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TeacherCard(teacher: Teacher) {
-    val initials = teacher.fullName
-        .split(" ")
-        .filter { it.isNotBlank() }
-        .take(2)
-        .joinToString("") { it.first().uppercase() }
-        .ifBlank { "У" }
+private fun TeacherCard(
+    item: TeacherItemUi,
+    threshold: Double,
+    onClick: () -> Unit,
+) {
+    val teacher = item.teacher
+    val initials = teacherInitials(teacher.fullName)
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -199,6 +234,172 @@ private fun TeacherCard(teacher: Teacher) {
                     }
                 }
             }
+            if (item.average != null) {
+                AverageBadge(average = item.average, threshold = threshold)
+            }
         }
     }
 }
+
+@Composable
+private fun TeacherDetailsSheetContent(
+    item: TeacherItemUi,
+    threshold: Double,
+    onOpenSubject: (TeacherSubjectStat) -> Unit,
+) {
+    val palette = LocalGradePalette.current
+    val teacher = item.teacher
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 24.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = teacherInitials(teacher.fullName),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = teacher.fullName,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+                teacher.positionName?.let { pos ->
+                    Text(
+                        text = pos,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                TeacherStatCell(
+                    label = "Средний",
+                    value = item.average?.let(DateFormatting::formatAverage) ?: "—",
+                    color = palette.forAverage(item.average, threshold).content,
+                )
+                TeacherStatCell(
+                    label = "Оценки",
+                    value = item.gradesCount.toString(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                TeacherStatCell(
+                    label = "Пропуски",
+                    value = item.absencesCount.toString(),
+                    color = palette.absence.content,
+                )
+                TeacherStatCell(
+                    label = "Замечания",
+                    value = item.remarksCount.toString(),
+                    color = palette.remark.content,
+                )
+            }
+        }
+
+        if (item.subjectStats.isNotEmpty()) {
+            Text(
+                text = "Предметы",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item.subjectStats.forEach { subj ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .then(
+                                if (subj.subjectId.isNotEmpty()) {
+                                    Modifier.clickable { onOpenSubject(subj) }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = subj.subjectName,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(RussianPlural.grades(subj.gradesCount))
+                                        if (subj.absencesCount > 0) append(" · н:${subj.absencesCount}")
+                                        if (subj.remarksCount > 0) append(" · !:${subj.remarksCount}")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.tabular(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (subj.average != null) {
+                                AverageBadge(average = subj.average, threshold = threshold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeacherStatCell(
+    label: String,
+    value: String,
+    color: Color,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.tabular().copy(fontWeight = FontWeight.Bold),
+            color = color,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun teacherInitials(fullName: String): String = fullName
+    .split(" ")
+    .filter { it.isNotBlank() }
+    .take(2)
+    .joinToString("") { it.first().uppercase() }
+    .ifBlank { "У" }

@@ -59,7 +59,7 @@ val featureModule = module {
     viewModel { DiaryViewModel(get(), get()) }
     viewModel { GradesViewModel(get(), get()) }
     viewModel { HomeworkViewModel(get(), get()) }
-    viewModel { TeachersViewModel(get()) }
+    viewModel { TeachersViewModel(get(), get()) }
     viewModel { AnalyticsViewModel(get(), get()) }
     viewModel { SettingsViewModel(androidContext(), get(), get()) }
     viewModel { (subjectId: String, subjectName: String, periodId: String?) ->

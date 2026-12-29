@@ -190,6 +190,9 @@ fun GranitNavHost(
                         TeachersScreen(
                             viewModel = koinViewModel(),
                             onOpenSettings = { backStack.add(SettingsRoute) },
+                            onOpenSubject = { id, name, periodId ->
+                                backStack.add(SubjectRoute(id, name, periodId))
+                            },
                         )
                     }
                     entry<AnalyticsRoute> {
