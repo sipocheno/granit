@@ -66,7 +66,6 @@
     <string name="diary_weekend_title">Выходной</string>
     <string name="diary_weekend_subtitle">На этот день уроков нет — можно отдохнуть или подготовиться к следующей неделе.</string>
     <string name="diary_next_school_day">К ближайшему учебному дню</string>
-    <string name="diary_show_tomorrow">Показать завтра</string>
     <string name="diary_room">каб. %1$s</string>
     <string name="diary_lesson_now">Сейчас</string>
     <string name="diary_open_subject_grades">Открыть все оценки по предмету</string>
@@ -95,7 +94,6 @@
     <!-- Домашка -->
     <string name="homework_title">Домашка</string>
     <string name="homework_filter_active">Актуальные</string>
-    <string name="homework_filter_tomorrow">На завтра</string>
     <string name="homework_filter_done">Выполненные</string>
     <string name="homework_all_subjects">Все предметы</string>
     <string name="homework_filter_subject">Предметы</string>

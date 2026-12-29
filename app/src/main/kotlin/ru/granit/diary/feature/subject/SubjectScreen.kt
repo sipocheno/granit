@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -102,10 +101,8 @@ fun SubjectScreen(
         bottomBar = {
             SimulatorBottomBar(
                 selectedWeight = state.selectedWeight,
-                hasSimulation = state.hasSimulation,
                 onSelectWeight = viewModel::selectWeight,
                 onAddGrade = viewModel::addVirtualGrade,
-                onReset = viewModel::resetSimulation,
             )
         },
         containerColor = MaterialTheme.colorScheme.surface,
@@ -430,10 +427,8 @@ fun SubjectScreen(
 @Composable
 private fun SimulatorBottomBar(
     selectedWeight: Double,
-    hasSimulation: Boolean,
     onSelectWeight: (Double) -> Unit,
     onAddGrade: (Int) -> Unit,
-    onReset: () -> Unit,
 ) {
     val palette = LocalGradePalette.current
     Surface(
@@ -514,17 +509,6 @@ private fun SimulatorBottomBar(
                             )
                         }
                     }
-                }
-            }
-            if (hasSimulation) {
-                FilledTonalButton(
-                    onClick = onReset,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(stringResource(R.string.action_reset))
                 }
             }
         }
