@@ -16,9 +16,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ru.granit.diary.BuildConfig
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.contract.DiaryResult
 import ru.granit.diary.core.model.entity.Attachment
@@ -30,11 +32,13 @@ import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
 import ru.granit.diary.core.storage.db.entity.ScheduleChangeEntity
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.AppUpdateInfo
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiarySearchHit
 import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
+import ru.granit.diary.data.UpdateChecker
 import ru.granit.diary.sync.LessonAlarmScheduler
 import ru.granit.diary.sync.LessonNoteReminderScheduler
 import ru.granit.diary.sync.SilentEsiaRefresher
@@ -74,13 +78,15 @@ data class DiaryUiState(
     val scheduleChanges: List<ScheduleChangeEntity> = emptyList(),
     val unreadChangesCount: Int = 0,
     val personalAttachments: Map<String, List<PersonalAttachmentEntity>> = emptyMap(),
+    val availableUpdate: AppUpdateInfo? = null,
+    val updateDownloadProgress: Int? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiaryViewModel(
     private val appContext: Context,
     private val repository: DiaryRepository,
-    preferencesStore: UserPreferencesStore,
+    private val preferencesStore: UserPreferencesStore,
     private val silentEsiaRefresher: SilentEsiaRefresher,
 ) : ViewModel() {
 
@@ -92,6 +98,8 @@ class DiaryViewModel(
     private val _isSearchOpen = MutableStateFlow(false)
     private val _searchQuery = MutableStateFlow("")
     private val _searchResults = MutableStateFlow<List<DiarySearchHit>>(emptyList())
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    private val _updateDownloadProgress = MutableStateFlow<Int?>(null)
 
     private val activeStudentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
 
@@ -137,8 +145,8 @@ class DiaryViewModel(
             combine(vacationsFlow, scheduleChangesFlow, personalAttachmentsFlow) { v, sc, pa ->
                 Triple(v, sc, pa)
             },
-            combine(_previewAttachment, _isSearchOpen, _searchQuery, _searchResults) { pa, open, q, res ->
-                DiaryExtraUi(pa, open, q, res)
+            combine(_previewAttachment, _isSearchOpen, _searchQuery, _searchResults, combine(_availableUpdate, _updateDownloadProgress) { u, p -> u to p }) { pa, open, q, res, (upd, prog) ->
+                DiaryExtraUi(pa, open, q, res, upd, prog)
             },
         ) { sync, notes, students, (vacations, changes, attachments), extra ->
             DiaryMetaBundle(sync, notes, students, vacations, changes, attachments, extra)
@@ -212,12 +220,16 @@ class DiaryViewModel(
             scheduleChanges = meta.changes,
             unreadChangesCount = meta.changes.count { !it.isRead },
             personalAttachments = meta.noteAttachments,
+            availableUpdate = meta.extra.availableUpdate,
+            updateDownloadProgress = meta.extra.updateDownloadProgress,
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = DiaryUiState(),
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = DiaryUiState(),
+        )
 
     init {
         viewModelScope.launch {
@@ -230,6 +242,54 @@ class DiaryViewModel(
                     LessonAlarmScheduler.scheduleNext(appContext)
                 }
             }
+        }
+        viewModelScope.launch {
+            val prefs = preferencesStore.getPreferences()
+            val session = repository.getSession()
+            val elapsed = System.currentTimeMillis() - prefs.lastUpdateCheckEpochMillis
+            if (prefs.autoCheckUpdatesEnabled &&
+                session?.isDemoMode != true &&
+                elapsed >= UpdateChecker.AUTO_CHECK_INTERVAL_MS
+            ) {
+                val result = UpdateChecker.checkLatest(BuildConfig.VERSION_NAME)
+                preferencesStore.setLastUpdateCheckEpochMillis(System.currentTimeMillis())
+                result.getOrNull()?.let { _availableUpdate.value = it }
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _availableUpdate.value = null
+    }
+
+    fun downloadAndInstallUpdate() {
+        val update = _availableUpdate.value ?: return
+        if (_updateDownloadProgress.value != null) return
+        viewModelScope.launch {
+            _updateDownloadProgress.value = 0
+            val res = UpdateChecker.downloadApk(appContext, update) { pct ->
+                _updateDownloadProgress.value = pct
+            }
+            _updateDownloadProgress.value = null
+            res.fold(
+                onSuccess = { uri ->
+                    val launched = try {
+                        UpdateChecker.launchInstaller(appContext, uri)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!launched) {
+                        Toast.makeText(
+                            appContext,
+                            "Разрешите установку из этого источника и повторите",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                },
+                onFailure = {
+                    Toast.makeText(appContext, "Не удалось скачать обновление", Toast.LENGTH_SHORT).show()
+                },
+            )
         }
     }
 
@@ -416,6 +476,8 @@ private data class DiaryExtraUi(
     val isSearchOpen: Boolean,
     val searchQuery: String,
     val searchResults: List<DiarySearchHit>,
+    val availableUpdate: AppUpdateInfo?,
+    val updateDownloadProgress: Int?,
 )
 
 private data class DiaryMetaBundle(

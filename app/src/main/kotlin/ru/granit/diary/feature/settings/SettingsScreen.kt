@@ -33,7 +33,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import ru.granit.diary.data.ScheduleImageOrientation
 import ru.granit.diary.data.WallpaperOptions
 import ru.granit.diary.data.WallpaperTheme
@@ -110,6 +113,8 @@ fun SettingsScreen(
     var pendingBellDate by remember { mutableStateOf<LocalDate?>(null) }
     var subjectSoundsExpanded by remember { mutableStateOf(false) }
     var ringtoneTargetSubjectId by remember { mutableStateOf<String?>(null) }
+    var showExportSessionDialog by remember { mutableStateOf(false) }
+    var pendingImportSessionUri by remember { mutableStateOf<Uri?>(null) }
     val primaryArgb = MaterialTheme.colorScheme.primary.toArgb()
 
     val ringtoneLauncher = rememberLauncherForActivityResult(
@@ -133,6 +138,14 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.importBackupFromUri(uri)
+        }
+    }
+
+    val importSessionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            pendingImportSessionUri = uri
         }
     }
 
@@ -192,6 +205,7 @@ fun SettingsScreen(
                     "notify" to "Уведомления",
                     "export" to "Экспорт",
                     "account" to "Аккаунт",
+                    "updates" to "Обновления",
                 )
                 Row(
                     modifier = Modifier
@@ -907,6 +921,27 @@ fun SettingsScreen(
                     TextButton(onClick = onOpenSwitchStudent, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.settings_switch_student), modifier = Modifier.fillMaxWidth())
                     }
+                    if (!state.isDemoMode) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        Text(
+                            text = "Обновление поверх сохраняет вход в Госуслуги. При полной переустановке система удаляет ключи — для переноса можно сохранить зашифрованную сессию с паролем.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = { showExportSessionDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Экспортировать сессию (с паролем)", modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    TextButton(
+                        onClick = { importSessionLauncher.launch(arrayOf("*/*")) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Восстановить сессию (из файла)", modifier = Modifier.fillMaxWidth())
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     TextButton(onClick = viewModel::copyDiagnosticReport, modifier = Modifier.fillMaxWidth()) {
                         Text("Скопировать диагностический отчёт", modifier = Modifier.fillMaxWidth())
                     }
@@ -922,7 +957,114 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            // 8. Обновления приложения
+            if (selectedSection == "all" || selectedSection == "updates") item(key = "updates") {
+                SettingsGroupCard(title = "Обновления") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Текущая версия", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "v${state.currentVersionName}",
+                            style = MaterialTheme.typography.labelLarge.tabular().copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    SwitchRow(
+                        title = "Проверять автоматически",
+                        subtitle = "Тихая проверка новых релизов на GitHub раз в 12 часов",
+                        checked = prefs.autoCheckUpdatesEnabled,
+                        onCheckedChange = viewModel::setAutoCheckUpdates,
+                    )
+                    ExportActionRow(
+                        label = "Проверить обновления",
+                        loading = state.isCheckingUpdate,
+                        onClick = viewModel::checkForUpdates,
+                    )
+                    state.availableUpdate?.let { update ->
+                        val sizeText = DateFormatting.formatFileSize(update.apkSizeBytes)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = buildString {
+                                        append("Доступна версия v${update.versionName}")
+                                        if (sizeText != null) append(" · $sizeText")
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.tabular().copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                if (update.releaseNotes.isNotBlank()) {
+                                    Text(
+                                        text = update.releaseNotes,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                        maxLines = 6,
+                                    )
+                                }
+                                val progress = state.updateDownloadProgress
+                                if (progress != null) {
+                                    LinearProgressIndicator(
+                                        progress = { progress / 100f },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Text(
+                                        text = "Скачивание app-release.apk: $progress%",
+                                        style = MaterialTheme.typography.labelSmall.tabular(),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                } else {
+                                    TextButton(
+                                        onClick = viewModel::downloadAndInstallUpdate,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = "Скачать и установить",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    if (showExportSessionDialog) {
+        SessionPasswordDialog(
+            title = "Экспорт сессии",
+            description = "Задайте пароль (от 4 символов). Файл шифруется AES-256-GCM и подойдёт для восстановления входа после переустановки.",
+            confirmLabel = "Экспортировать",
+            onConfirm = { pwd ->
+                showExportSessionDialog = false
+                viewModel.exportEncryptedSession(pwd)
+            },
+            onDismiss = { showExportSessionDialog = false },
+        )
+    }
+
+    pendingImportSessionUri?.let { uri ->
+        SessionPasswordDialog(
+            title = "Восстановление сессии",
+            description = "Введите пароль, который вы указывали при экспорте файла сессии.",
+            confirmLabel = "Восстановить",
+            onConfirm = { pwd ->
+                pendingImportSessionUri = null
+                viewModel.importEncryptedSession(uri, pwd)
+            },
+            onDismiss = { pendingImportSessionUri = null },
+        )
     }
 
     state.pendingExport?.let { pending ->
@@ -1053,6 +1195,52 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+@Composable
+private fun SessionPasswordDialog(
+    title: String,
+    description: String,
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Пароль") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(password) },
+                enabled = password.length >= 4,
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }
 
 @Composable

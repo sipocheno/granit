@@ -52,6 +52,7 @@ abstract class UserDatabase : RoomDatabase() {
                 UserDatabase::class.java,
                 DATABASE_NAME,
             )
+                .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()

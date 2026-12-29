@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -77,6 +78,8 @@ data class UserPreferences(
     val saturdayProfileId: String? = null,
     val widgetShowOnlyUndoneHomework: Boolean = false,
     val widgetConfigs: Map<String, WidgetInstanceConfig> = emptyMap(),
+    val autoCheckUpdatesEnabled: Boolean = true,
+    val lastUpdateCheckEpochMillis: Long = 0L,
 )
 
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -154,6 +157,8 @@ class UserPreferencesStore(private val context: Context) {
             saturdayProfileId = prefs[KEY_SATURDAY_PROFILE_ID],
             widgetShowOnlyUndoneHomework = prefs[KEY_WIDGET_SHOW_ONLY_UNDONE_HW] ?: false,
             widgetConfigs = widgetConfigs,
+            autoCheckUpdatesEnabled = prefs[KEY_AUTO_CHECK_UPDATES] ?: true,
+            lastUpdateCheckEpochMillis = prefs[KEY_LAST_UPDATE_CHECK] ?: 0L,
         )
     }
 
@@ -288,6 +293,14 @@ class UserPreferencesStore(private val context: Context) {
         dataStore.edit { it[KEY_WIDGET_SHOW_ONLY_UNDONE_HW] = onlyUndone }
     }
 
+    suspend fun setAutoCheckUpdatesEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun setLastUpdateCheckEpochMillis(millis: Long) {
+        dataStore.edit { it[KEY_LAST_UPDATE_CHECK] = millis }
+    }
+
     suspend fun setWidgetInstanceConfig(appWidgetId: Int, config: WidgetInstanceConfig) {
         dataStore.edit { prefs ->
             val current = decodeMap<WidgetInstanceConfig>(prefs[KEY_WIDGET_CONFIGS]).toMutableMap()
@@ -407,5 +420,7 @@ class UserPreferencesStore(private val context: Context) {
         val KEY_SATURDAY_PROFILE_ID = stringPreferencesKey("saturday_profile_id")
         val KEY_WIDGET_SHOW_ONLY_UNDONE_HW = booleanPreferencesKey("widget_show_only_undone_hw")
         val KEY_WIDGET_CONFIGS = stringPreferencesKey("widget_configs_json")
+        val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates_enabled")
+        val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_epoch_ms")
     }
 }

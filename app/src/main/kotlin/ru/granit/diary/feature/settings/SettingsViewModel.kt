@@ -30,6 +30,8 @@ import ru.granit.diary.core.storage.prefs.GradeColorScheme
 import ru.granit.diary.core.storage.prefs.ThemeMode
 import ru.granit.diary.core.storage.prefs.UserPreferences
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.BuildConfig
+import ru.granit.diary.data.AppUpdateInfo
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiarySnapshots
@@ -37,7 +39,9 @@ import ru.granit.diary.data.ExportManager
 import ru.granit.diary.data.ExportedFile
 import ru.granit.diary.data.PdfSubjectRow
 import ru.granit.diary.data.ScheduleImageOrientation
+import ru.granit.diary.data.SessionBackupCrypto
 import ru.granit.diary.data.SubjectOption
+import ru.granit.diary.data.UpdateChecker
 import ru.granit.diary.data.WallpaperOptions
 import ru.granit.diary.data.WallpaperTheme
 import java.io.File
@@ -61,6 +65,10 @@ data class SettingsUiState(
     val statusMessage: String? = null,
     val pendingExport: ExportedFile? = null,
     val exportingKey: String? = null,
+    val isCheckingUpdate: Boolean = false,
+    val availableUpdate: AppUpdateInfo? = null,
+    val updateDownloadProgress: Int? = null,
+    val currentVersionName: String = BuildConfig.VERSION_NAME,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -75,6 +83,9 @@ class SettingsViewModel(
     private val _statusMessage = MutableStateFlow<String?>(null)
     private val _pendingExport = MutableStateFlow<ExportedFile?>(null)
     private val _exportingKey = MutableStateFlow<String?>(null)
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    private val _updateDownloadProgress = MutableStateFlow<Int?>(null)
 
     private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
     private val workTypesFlow = studentIdFlow.flatMapLatest { sid ->
@@ -95,8 +106,9 @@ class SettingsViewModel(
             repository.observeSyncStatus(),
             combine(_cacheCleared, _loggedOut) { c, l -> c to l },
             combine(_statusMessage, _pendingExport, _exportingKey) { m, exp, ek -> Triple(m, exp, ek) },
-        ) { sync, (c, l), (m, exp, ek) ->
-            SettingsSignals(sync.lastError is DiaryError.SessionExpired, c, l, m, exp, ek)
+            combine(_isCheckingUpdate, _availableUpdate, _updateDownloadProgress) { chk, upd, prog -> Triple(chk, upd, prog) },
+        ) { sync, (c, l), (m, exp, ek), (chk, upd, prog) ->
+            SettingsSignals(sync.lastError is DiaryError.SessionExpired, c, l, m, exp, ek, chk, upd, prog)
         },
     ) { prefs, session, (students, subjects, bellDates), discoveredTypes, signals ->
         val activeStudent = students.firstOrNull { it.id == session?.selectedStudentId }
@@ -114,6 +126,9 @@ class SettingsViewModel(
             statusMessage = signals.statusMessage,
             pendingExport = signals.pendingExport,
             exportingKey = signals.exportingKey,
+            isCheckingUpdate = signals.isCheckingUpdate,
+            availableUpdate = signals.availableUpdate,
+            updateDownloadProgress = signals.updateDownloadProgress,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -410,24 +425,11 @@ class SettingsViewModel(
         viewModelScope.launch {
             val student = uiState.value.activeStudent
             val studentId = student?.id ?: return@launch
-            val prefs = preferencesStore.getPreferences()
             _exportingKey.value = if (options.orientation == ScheduleImageOrientation.VERTICAL) "wp_v" else "wp_h"
             val exported = withContext(Dispatchers.IO) {
+                val (byDate, weekLabel) = loadWeekLessonsForExport(studentId, options.useNextWeek)
+                    ?: return@withContext null
                 val today = LocalDate.now()
-                val baseMonday = DateFormatting.mondayOf(today).let { m ->
-                    if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) m.plusWeeks(1) else m
-                }
-                val monday = if (options.useNextWeek) baseMonday.plusWeeks(1) else baseMonday
-                val daysCount = if (prefs.weekDays == 6 || prefs.showSunday) 6 else 5
-                val endDay = monday.plusDays((daysCount - 1).toLong())
-                val lessons = repository.getLessonsInRange(studentId, monday, endDay)
-                if (lessons.isEmpty()) return@withContext null
-                val byDate = linkedMapOf<LocalDate, List<ru.granit.diary.core.model.entity.Lesson>>()
-                (0 until daysCount).forEach { offset ->
-                    val d = monday.plusDays(offset.toLong())
-                    byDate[d] = lessons.filter { it.date == d }.sortedBy { it.number }
-                }
-                val weekLabel = "${DateFormatting.dayMonthShort(monday)} — ${DateFormatting.dayMonthShort(endDay)}"
                 val uri = ExportManager.exportScheduleImagePng(
                     context = appContext,
                     lessonsByDate = byDate,
@@ -449,6 +451,143 @@ class SettingsViewModel(
                 return@launch
             }
             _pendingExport.value = exported
+        }
+    }
+
+    /**
+     * Загружает уроки на всю неделю (Пн–Вс) и автоматически включает субботу (и воскресенье),
+     * если на них есть уроки — даже если в настройках выбран 5-дневный режим.
+     */
+    private suspend fun loadWeekLessonsForExport(
+        studentId: String,
+        useNextWeek: Boolean,
+    ): Pair<LinkedHashMap<LocalDate, List<ru.granit.diary.core.model.entity.Lesson>>, String>? {
+        val prefs = preferencesStore.getPreferences()
+        val today = LocalDate.now()
+        val baseMonday = DateFormatting.mondayOf(today).let { m ->
+            if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) m.plusWeeks(1) else m
+        }
+        val monday = if (useNextWeek) baseMonday.plusWeeks(1) else baseMonday
+        val sunday = monday.plusDays(6)
+        val lessons = repository.getLessonsInRange(studentId, monday, sunday)
+        if (lessons.isEmpty()) return null
+        val saturday = monday.plusDays(5)
+        val hasSaturdayLessons = lessons.any { it.date == saturday }
+        val hasSundayLessons = lessons.any { it.date == sunday }
+        val daysCount = when {
+            prefs.showSunday || hasSundayLessons -> 7
+            prefs.weekDays == 6 || hasSaturdayLessons -> 6
+            else -> 5
+        }
+        val endDay = monday.plusDays((daysCount - 1).toLong())
+        val byDate = linkedMapOf<LocalDate, List<ru.granit.diary.core.model.entity.Lesson>>()
+        (0 until daysCount).forEach { offset ->
+            val d = monday.plusDays(offset.toLong())
+            byDate[d] = lessons.filter { it.date == d }.sortedBy { it.number }
+        }
+        val weekLabel = "${DateFormatting.dayMonthShort(monday)} — ${DateFormatting.dayMonthShort(endDay)}"
+        return byDate to weekLabel
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.setAutoCheckUpdatesEnabled(enabled)
+        }
+    }
+
+    fun checkForUpdates() {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            val result = UpdateChecker.checkLatest(BuildConfig.VERSION_NAME)
+            preferencesStore.setLastUpdateCheckEpochMillis(System.currentTimeMillis())
+            _isCheckingUpdate.value = false
+            result.fold(
+                onSuccess = { info ->
+                    _availableUpdate.value = info
+                    if (info == null) {
+                        _statusMessage.value = "Установлена последняя версия (${BuildConfig.VERSION_NAME})"
+                    }
+                },
+                onFailure = {
+                    _statusMessage.value = "Не удалось проверить обновления"
+                },
+            )
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val update = _availableUpdate.value ?: return
+        if (_updateDownloadProgress.value != null) return
+        viewModelScope.launch {
+            _updateDownloadProgress.value = 0
+            val res = UpdateChecker.downloadApk(appContext, update) { pct ->
+                _updateDownloadProgress.value = pct
+            }
+            _updateDownloadProgress.value = null
+            res.fold(
+                onSuccess = { uri ->
+                    val launched = runCatching { UpdateChecker.launchInstaller(appContext, uri) }.getOrDefault(false)
+                    if (!launched) {
+                        _statusMessage.value = "Разрешите установку из этого источника и нажмите «Установить» снова"
+                    }
+                },
+                onFailure = {
+                    _statusMessage.value = "Не удалось скачать app-release.apk"
+                },
+            )
+        }
+    }
+
+    fun exportEncryptedSession(password: String) {
+        viewModelScope.launch {
+            val session = repository.getSession()
+            if (session == null || !session.isAuthorized || session.isDemoMode) {
+                _statusMessage.value = "Нет активной сессии портала для экспорта"
+                return@launch
+            }
+            if (password.length < 4) {
+                _statusMessage.value = "Пароль должен содержать минимум 4 символа"
+                return@launch
+            }
+            val exported = withContext(Dispatchers.IO) {
+                val encrypted = SessionBackupCrypto.encrypt(session, password)
+                val dir = File(appContext.cacheDir, "exports").apply { mkdirs() }
+                val file = File(dir, "granit_session_${LocalDate.now()}.granit-session")
+                file.writeText(encrypted, Charsets.UTF_8)
+                val uri = androidx.core.content.FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file)
+                ExportManager.exportedFromUri(file, uri, "application/octet-stream", "Зашифрованная сессия")
+            }
+            _pendingExport.value = exported
+        }
+    }
+
+    fun importEncryptedSession(uri: Uri, password: String) {
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                try {
+                    appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (raw.isNullOrBlank()) {
+                _statusMessage.value = "Не удалось прочитать файл сессии"
+                return@launch
+            }
+            val decrypted = SessionBackupCrypto.decrypt(raw, password)
+            decrypted.fold(
+                onSuccess = { creds ->
+                    repository.saveSession(creds)
+                    creds.selectedStudentId?.let { sid ->
+                        repository.bootstrapStudent(sid, force = true)
+                    }
+                    _statusMessage.value = "Сессия восстановлена — повторный вход не нужен"
+                },
+                onFailure = {
+                    _statusMessage.value = "Неверный пароль или повреждённый файл сессии"
+                },
+            )
         }
     }
 
@@ -515,22 +654,8 @@ class SettingsViewModel(
     suspend fun renderWallpaperPreview(options: WallpaperOptions): android.graphics.Bitmap? =
         withContext(Dispatchers.IO) {
             val student = uiState.value.activeStudent ?: return@withContext null
-            val prefs = preferencesStore.getPreferences()
-            val today = LocalDate.now()
-            val baseMonday = DateFormatting.mondayOf(today).let { m ->
-                if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) m.plusWeeks(1) else m
-            }
-            val monday = if (options.useNextWeek) baseMonday.plusWeeks(1) else baseMonday
-            val daysCount = if (prefs.weekDays == 6 || prefs.showSunday) 6 else 5
-            val endDay = monday.plusDays((daysCount - 1).toLong())
-            val lessons = repository.getLessonsInRange(student.id, monday, endDay)
-            if (lessons.isEmpty()) return@withContext null
-            val byDate = linkedMapOf<LocalDate, List<ru.granit.diary.core.model.entity.Lesson>>()
-            (0 until daysCount).forEach { offset ->
-                val d = monday.plusDays(offset.toLong())
-                byDate[d] = lessons.filter { it.date == d }.sortedBy { it.number }
-            }
-            val weekLabel = "${DateFormatting.dayMonthShort(monday)} — ${DateFormatting.dayMonthShort(endDay)}"
+            val (byDate, weekLabel) = loadWeekLessonsForExport(student.id, options.useNextWeek)
+                ?: return@withContext null
             ExportManager.renderScheduleWallpaperBitmap(
                 lessonsByDate = byDate,
                 studentName = student.shortName,
@@ -670,4 +795,7 @@ private data class SettingsSignals(
     val statusMessage: String?,
     val pendingExport: ExportedFile?,
     val exportingKey: String?,
+    val isCheckingUpdate: Boolean,
+    val availableUpdate: AppUpdateInfo?,
+    val updateDownloadProgress: Int?,
 )

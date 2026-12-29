@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -55,10 +56,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,6 +95,12 @@ fun DiaryScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshOnResume()
+    }
+    val liveNowTime by produceState(initialValue = LocalTime.now()) {
+        while (true) {
+            delay(30_000L)
+            value = LocalTime.now()
+        }
     }
     val pageDates = remember(state.showSunday) {
         val today = LocalDate.now()
@@ -290,6 +299,55 @@ fun DiaryScreen(
                 onReLogin = onOpenAuth,
             )
 
+            state.availableUpdate?.let { update ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Доступно обновление v${update.versionName}",
+                                style = MaterialTheme.typography.labelLarge.tabular().copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            val progress = state.updateDownloadProgress
+                            if (progress == null) {
+                                TextButton(onClick = viewModel::dismissUpdate) {
+                                    Text("Позже")
+                                }
+                                TextButton(onClick = viewModel::downloadAndInstallUpdate) {
+                                    Text("Обновить", fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                Text(
+                                    text = "$progress%",
+                                    style = MaterialTheme.typography.labelMedium.tabular(),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                        state.updateDownloadProgress?.let { progress ->
+                            LinearProgressIndicator(
+                                progress = { progress / 100f },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+
             state.scheduleHint?.let { hint ->
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -321,7 +379,6 @@ fun DiaryScreen(
                         ) { page ->
                             val pageDate = pageDates.getOrNull(page) ?: LocalDate.now()
                             val lessons = state.lessonsByDate[pageDate].orEmpty()
-                            val nowTime = remember { LocalTime.now() }
 
                             if (lessons.isEmpty()) {
                                 WeekendCard(
@@ -342,12 +399,12 @@ fun DiaryScreen(
                                         contentType = { "lesson" },
                                     ) { lesson ->
                                         val isCurrent = pageDate == state.today &&
-                                            !nowTime.isBefore(lesson.startTime) &&
-                                            nowTime.isBefore(lesson.endTime)
+                                            !liveNowTime.isBefore(lesson.startTime) &&
+                                            liveNowTime.isBefore(lesson.endTime)
                                         LessonCard(
                                             lesson = lesson,
                                             isCurrentLesson = isCurrent,
-                                            nowTime = nowTime,
+                                            nowTime = liveNowTime,
                                             hasNote = !state.lessonNotes[lesson.id].isNullOrBlank(),
                                             onClick = { viewModel.openLessonDetails(lesson) },
                                             onToggleHomework = viewModel::toggleHomework,
@@ -552,7 +609,7 @@ fun DiaryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        items(state.scheduleChanges, key = { it.id }) { change ->
+                        items(state.scheduleChanges, key = { it.id }, contentType = { "schedule_change" }) { change ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer,

@@ -72,6 +72,7 @@ abstract class DiaryDatabase : RoomDatabase() {
                 DATABASE_NAME,
             )
                 .openHelperFactory(SelfHealingOpenHelperFactory(context.applicationContext, DATABASE_NAME))
+                .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()

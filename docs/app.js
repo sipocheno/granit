@@ -190,4 +190,35 @@
   });
 
   renderSim();
+
+  // Подтягиваем актуальную версию и размер app-release.apk с GitHub Releases
+  const releaseMeta = document.getElementById('releaseMeta');
+  const downloadMeta = document.getElementById('downloadMeta');
+  const apkLinks = document.querySelectorAll('[data-apk-link]');
+
+  function formatMb(bytes) {
+    if (!bytes || bytes <= 0) return '';
+    return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} МБ`;
+  }
+
+  fetch('https://api.github.com/repos/sipocheno/granit/releases/latest', {
+    headers: { Accept: 'application/vnd.github+json' },
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((release) => {
+      if (!release || !Array.isArray(release.assets)) return;
+      const asset = release.assets.find((a) => String(a.name).toLowerCase() === 'app-release.apk')
+        || release.assets.find((a) => String(a.name).toLowerCase().endsWith('.apk'));
+      if (!asset || !asset.browser_download_url) return;
+      apkLinks.forEach((link) => {
+        link.href = asset.browser_download_url;
+      });
+      const size = formatMb(asset.size);
+      const summary = [release.tag_name, size, asset.name].filter(Boolean).join(' · ');
+      if (releaseMeta) releaseMeta.textContent = `Последний релиз: ${summary}`;
+      if (downloadMeta) downloadMeta.textContent = `Актуальная сборка: ${summary}`;
+    })
+    .catch(() => {
+      // Офлайн или лимит GitHub API — оставляем прямую ссылку /releases/latest/download/app-release.apk
+    });
 })();

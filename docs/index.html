@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Гранит — электронный дневник для Android</title>
   <meta name="description" content="Нативное offline-first Android-приложение электронного дневника. Расписание, оценки, калькулятор среднего балла, домашние задания, обои и виджеты без посредников.">
-  <meta name="theme-color" content="#F5F3EF" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#fbf1c7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1d2021" media="(prefers-color-scheme: dark)">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231A1917'/%3E%3Cpath d='M18 18h28v7H26v21h-8V18z' fill='%23F5F3EF'/%3E%3Crect x='34' y='34' width='12' height='12' rx='3' fill='%232D7A4D'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23282828'/%3E%3Cpath d='M18 18h28v7H26v21h-8V18z' fill='%23ebdbb2'/%3E%3Crect x='34' y='34' width='12' height='12' rx='3' fill='%23d65d0e'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -19,9 +19,9 @@
       <a class="brand" href="#top">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
-            <rect x="2" y="2" width="20" height="20" rx="6" fill="currentColor"/>
-            <path d="M7.5 7.2h9v2.4h-6.4v7.2H7.5V7.2Z" fill="var(--surface)"/>
-            <rect x="13" y="13" width="3.5" height="3.5" rx="0.9" fill="#2D7A4D"/>
+            <rect x="2" y="2" width="20" height="20" rx="6" fill="#282828"/>
+            <path d="M7.5 7.2h9v2.4h-6.4v7.2H7.5V7.2Z" fill="#ebdbb2"/>
+            <rect x="13" y="13" width="3.5" height="3.5" rx="0.9" fill="#d65d0e"/>
           </svg>
         </span>
         <span class="brand-name">Гранит</span>
@@ -62,7 +62,7 @@
           </p>
 
           <div class="hero-cta">
-            <a class="btn btn-primary" href="https://github.com/sipocheno/granit/releases/latest" target="_blank" rel="noopener">
+            <a class="btn btn-primary" data-apk-link href="https://github.com/sipocheno/granit/releases/latest/download/app-release.apk" rel="noopener">
               <span>Скачать APK</span>
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M5 20h14"/>
@@ -70,6 +70,7 @@
             </a>
             <a class="btn btn-ghost" href="#features">Что умеет</a>
           </div>
+          <p class="release-meta mono" id="releaseMeta">Прямая ссылка на последний <code>app-release.apk</code></p>
 
           <dl class="hero-facts">
             <div>
@@ -378,11 +379,12 @@
         </div>
 
         <div class="privacy-note">
-          <h3>О приватности</h3>
+          <h3>О приватности и обновлениях</h3>
           <p>
             «Гранит» не отправляет оценки, расписание или куки ни на какие сторонние серверы.
             Вход идёт напрямую через официальный экран ЕСИА, а сессия шифруется локальным ключом в Android Keystore.
-            Исходный код открыт под лицензией <strong>GNU AGPL-3.0</strong> — любой может проверить каждую строку.
+            Приложение умеет само проверять свежие релизы на GitHub, а при полной переустановке вход можно перенести
+            через зашифрованный паролем файл (<code>AES-256-GCM</code>). Код открыт под лицензией <strong>GNU AGPL-3.0</strong>.
           </p>
         </div>
       </div>
@@ -392,11 +394,12 @@
       <div class="container download-box">
         <div>
           <h2>Попробовать на своём телефоне</h2>
-          <p>Нужен Android 8.0 или выше. Готовые APK выкладываются автоматически из GitHub Actions после прохождения юнит-тестов и <code>lintDebug</code>.</p>
+          <p>Нужен Android 8.0 или выше. Кнопка ниже скачивает самый свежий <code>app-release.apk</code>, собранный в GitHub Actions после тестов и <code>lintDebug</code>.</p>
+          <p class="download-meta mono" id="downloadMeta">Прямое скачивание последнего релиза</p>
         </div>
         <div class="download-actions">
-          <a class="btn btn-primary" href="https://github.com/sipocheno/granit/releases/latest" target="_blank" rel="noopener">Скачать последний релиз</a>
-          <a class="btn btn-outline" href="https://github.com/sipocheno/granit" target="_blank" rel="noopener">Исходный код на GitHub</a>
+          <a class="btn btn-primary" data-apk-link href="https://github.com/sipocheno/granit/releases/latest/download/app-release.apk" rel="noopener">Скачать app-release.apk</a>
+          <a class="btn btn-outline" href="https://github.com/sipocheno/granit/releases" target="_blank" rel="noopener">Все релизы</a>
         </div>
       </div>
     </section>

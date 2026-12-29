@@ -170,7 +170,7 @@ fun GradesScreen(
                                 if (state.subjects.isEmpty()) {
                                     item(key = "empty") { EmptyGradesPlaceholder() }
                                 } else {
-                                    items(state.subjects, key = { it.subjectId }) { row ->
+                                    items(state.subjects, key = { it.subjectId }, contentType = { "subject_row" }) { row ->
                                         SubjectRowCard(
                                             row = row,
                                             threshold = state.roundingThreshold,
@@ -197,7 +197,7 @@ fun GradesScreen(
                             if (state.feed.isEmpty()) {
                                 item(key = "empty_feed") { EmptyGradesPlaceholder() }
                             } else {
-                                items(state.feed, key = { it.id }) { grade ->
+                                items(state.feed, key = { it.id }, contentType = { "grade_feed" }) { grade ->
                                     GradeFeedCard(
                                         grade = grade,
                                         onClick = {
@@ -256,7 +256,7 @@ fun GradesScreen(
                                     }
                                 }
                             } else {
-                                items(state.attendanceItems, key = { it.id }) { item ->
+                                items(state.attendanceItems, key = { it.id }, contentType = { "attendance_item" }) { item ->
                                     GradeFeedCard(
                                         grade = item,
                                         onClick = {

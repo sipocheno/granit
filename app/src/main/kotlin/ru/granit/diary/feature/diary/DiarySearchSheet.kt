@@ -86,7 +86,7 @@ fun DiarySearchSheet(
                     contentPadding = PaddingValues(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(results, key = { it.id }) { hit ->
+                    items(results, key = { it.id }, contentType = { "search_hit" }) { hit ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,

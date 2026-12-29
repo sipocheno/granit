@@ -3,12 +3,15 @@ package ru.granit.diary.data
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -277,11 +280,24 @@ class DiaryRepositoryImpl(
             list.associate { it.dateEpochDay to it.profileId }
         }
 
+    private fun observeLessonPrefsSlice() =
+        preferencesStore.preferencesFlow
+            .map { prefs ->
+                LessonPrefsSlice(
+                    workTypeWeights = prefs.workTypeWeights,
+                    customBellsEnabled = prefs.customBellsEnabled,
+                    customBells = prefs.customBells,
+                    bellProfiles = prefs.bellProfiles,
+                    saturdayProfileId = prefs.saturdayProfileId,
+                )
+            }
+            .distinctUntilChanged()
+
     override fun observeLessonsForDate(studentId: String, date: LocalDate): Flow<List<Lesson>> {
         val epochDay = date.toEpochDay()
         val settingsTriple = combine(
             observeGradeWeightOverrides(),
-            preferencesStore.preferencesFlow,
+            observeLessonPrefsSlice(),
             observeBellProfileDates(),
         ) { w, p, bd -> Triple(w, p, bd) }
 
@@ -306,7 +322,7 @@ class DiaryRepositoryImpl(
                 )
             }
             applyBellTiming(mapped, prefs.customBellsEnabled, prefs.customBells, prefs.bellProfiles, bellDates, prefs.saturdayProfileId)
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     override fun observeLessonsInRange(
@@ -318,7 +334,7 @@ class DiaryRepositoryImpl(
         val toDay = to.toEpochDay()
         val settingsTriple = combine(
             observeGradeWeightOverrides(),
-            preferencesStore.preferencesFlow,
+            observeLessonPrefsSlice(),
             observeBellProfileDates(),
         ) { w, p, bd -> Triple(w, p, bd) }
 
@@ -347,7 +363,7 @@ class DiaryRepositoryImpl(
                 )
             }
             applyBellTiming(mapped, prefs.customBellsEnabled, prefs.customBells, prefs.bellProfiles, bellDates, prefs.saturdayProfileId)
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     private fun applyBellTiming(
@@ -403,7 +419,7 @@ class DiaryRepositoryImpl(
         userDatabase.scheduleChangeDao().observeUnreadCount(studentId)
 
     private fun observeWorkTypeWeights(): Flow<Map<String, Double>> =
-        preferencesStore.preferencesFlow.map { it.workTypeWeights }
+        preferencesStore.preferencesFlow.map { it.workTypeWeights }.distinctUntilChanged()
 
     override fun observeGradesForPeriod(studentId: String, periodId: String): Flow<List<Grade>> =
         combine(
@@ -412,7 +428,7 @@ class DiaryRepositoryImpl(
             observeWorkTypeWeights(),
         ) { list, overrides, typeWeights ->
             list.map { it.toDomain().applyWeights(overrides, typeWeights) }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeGradesInRange(studentId: String, from: LocalDate, to: LocalDate): Flow<List<Grade>> =
         combine(
@@ -421,7 +437,7 @@ class DiaryRepositoryImpl(
             observeWorkTypeWeights(),
         ) { list, overrides, typeWeights ->
             list.map { it.toDomain().applyWeights(overrides, typeWeights) }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeGradesForSubject(
         studentId: String,
@@ -434,7 +450,7 @@ class DiaryRepositoryImpl(
             observeWorkTypeWeights(),
         ) { list, overrides, typeWeights ->
             list.map { it.toDomain().applyWeights(overrides, typeWeights) }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeGradesForSubjectInRange(
         studentId: String,
@@ -448,7 +464,7 @@ class DiaryRepositoryImpl(
             observeWorkTypeWeights(),
         ) { list, overrides, typeWeights ->
             list.filter { it.subjectId == subjectId }.map { it.toDomain().applyWeights(overrides, typeWeights) }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeFinalGrades(studentId: String, periodId: String): Flow<List<FinalGrade>> =
         database.gradeDao().observeFinalGrades(studentId, periodId)
@@ -465,7 +481,7 @@ class DiaryRepositoryImpl(
             val mappedPersonal = personalList.map { it.toDomain(checkMap[it.id] == true) }
             (mappedPortal + mappedPersonal)
                 .sortedWith(compareBy<Homework> { it.date }.thenBy { it.subjectName })
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeSubjects(studentId: String): Flow<List<SubjectOption>> =
         database.lessonDao().observeSubjects(studentId)
@@ -1169,3 +1185,11 @@ class DiaryRepositoryImpl(
         const val TTL_PERIODS_MS = 6 * 60 * 60_000L
     }
 }
+
+private data class LessonPrefsSlice(
+    val workTypeWeights: Map<String, Double>,
+    val customBellsEnabled: Boolean,
+    val customBells: List<ru.granit.diary.core.model.entity.BellSlot>,
+    val bellProfiles: List<BellProfile>,
+    val saturdayProfileId: String?,
+)

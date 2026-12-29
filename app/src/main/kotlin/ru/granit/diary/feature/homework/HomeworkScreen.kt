@@ -297,7 +297,7 @@ fun HomeworkScreen(
                                             )
                                         }
                                     }
-                                    items(items, key = { it.id }) { hw ->
+                                    items(items, key = { it.id }, contentType = { "homework" }) { hw ->
                                         @Suppress("DEPRECATION")
                                         val dismissState = rememberSwipeToDismissBoxState(
                                             confirmValueChange = { value ->

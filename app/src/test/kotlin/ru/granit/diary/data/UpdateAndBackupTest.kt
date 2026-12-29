@@ -1,0 +1,47 @@
+package ru.granit.diary.data
+
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.Test
+import ru.granit.diary.core.model.contract.PortalIds
+import ru.granit.diary.core.model.contract.SessionCredentials
+
+class UpdateAndBackupTest {
+
+    @Test
+    fun isNewerVersionComparesSemverCorrectly() {
+        assertTrue(UpdateChecker.isNewerVersion("v0.1.4", "0.1.3"))
+        assertTrue(UpdateChecker.isNewerVersion("0.2.0", "0.1.9"))
+        assertTrue(UpdateChecker.isNewerVersion("1.0", "0.9.9"))
+        assertFalse(UpdateChecker.isNewerVersion("v0.1.4", "0.1.4"))
+        assertFalse(UpdateChecker.isNewerVersion("0.1.3", "0.1.4"))
+        assertFalse(UpdateChecker.isNewerVersion("v0.1.4-beta", "0.1.4"))
+    }
+
+    @Test
+    fun sessionBackupRoundTripAndWrongPassword() {
+        val original = SessionCredentials(
+            providerId = PortalIds.SPB,
+            cookies = mapOf("X-JWT-Token" to "sample-token", "session" to "abc123"),
+            userAgent = "GranitTest/1.0",
+            selectedStudentId = "student-42",
+            isDemoMode = false,
+            updatedAtEpochMillis = 1_700_000_000_000L,
+            extras = mapOf("region" to "spb"),
+        )
+        val encrypted = SessionBackupCrypto.encrypt(original, "s3cr3t!")
+        assertFalse(encrypted.contains("sample-token"))
+        assertFalse(encrypted.contains("abc123"))
+
+        val restored = SessionBackupCrypto.decrypt(encrypted, "s3cr3t!").getOrThrow()
+        assertEquals(original.providerId, restored.providerId)
+        assertEquals(original.cookies, restored.cookies)
+        assertEquals(original.userAgent, restored.userAgent)
+        assertEquals(original.selectedStudentId, restored.selectedStudentId)
+        assertEquals(original.extras, restored.extras)
+
+        val wrong = SessionBackupCrypto.decrypt(encrypted, "wrong-pass")
+        assertTrue(wrong.isFailure)
+    }
+}
