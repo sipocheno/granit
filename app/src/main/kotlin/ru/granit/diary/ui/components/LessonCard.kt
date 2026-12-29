@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.LocalTime
 import ru.granit.diary.R
+import ru.granit.diary.core.model.calculator.ImportantWorkDetector
 import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.ui.theme.tabular
@@ -164,6 +165,23 @@ fun LessonCard(
                                 contentDescription = "Есть заметка",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    val importantLabel = if (!isCancelled) ImportantWorkDetector.detectForLesson(lesson) else null
+                    if (importantLabel != null) {
+                        Spacer(Modifier.height(3.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                        ) {
+                            Text(
+                                text = importantLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }

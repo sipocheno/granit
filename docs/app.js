@@ -221,4 +221,49 @@
     .catch(() => {
       // Офлайн или лимит GitHub API — оставляем прямую ссылку /releases/latest/download/app-release.apk
     });
+
+  // История последних релизов из GitHub Releases API
+  const changelogSection = document.getElementById('changelogSection');
+  const changelogList = document.getElementById('changelogList');
+  if (changelogSection && changelogList) {
+    fetch('https://api.github.com/repos/sipocheno/granit/releases?per_page=5', {
+      headers: { Accept: 'application/vnd.github+json' },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((releases) => {
+        if (!Array.isArray(releases) || releases.length === 0) return;
+        changelogList.innerHTML = '';
+        releases.forEach((rel) => {
+          const card = document.createElement('article');
+          card.className = 'changelog-card';
+          const head = document.createElement('div');
+          head.className = 'changelog-head';
+          const tag = document.createElement('span');
+          tag.className = 'changelog-tag mono';
+          tag.textContent = rel.tag_name || rel.name || 'Релиз';
+          const date = document.createElement('span');
+          date.className = 'changelog-date mono';
+          if (rel.published_at) {
+            const d = new Date(rel.published_at);
+            date.textContent = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+          }
+          head.appendChild(tag);
+          head.appendChild(date);
+          card.appendChild(head);
+
+          const bodyText = String(rel.body || '').trim();
+          if (bodyText) {
+            const body = document.createElement('p');
+            body.className = 'changelog-body';
+            body.textContent = bodyText.length > 360 ? `${bodyText.slice(0, 360)}…` : bodyText;
+            card.appendChild(body);
+          }
+          changelogList.appendChild(card);
+        });
+        changelogSection.hidden = false;
+      })
+      .catch(() => {
+        // Офлайн или лимит API — секция остаётся скрытой
+      });
+  }
 })();

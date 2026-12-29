@@ -150,6 +150,14 @@ fun SettingsScreen(
         }
     }
 
+    val importSchoolConfigLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importSchoolConfigFromUri(uri)
+        }
+    }
+
     val importSessionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -948,6 +956,28 @@ fun SettingsScreen(
                         onClick = viewModel::exportScheduleIcs,
                     )
                     ExportActionRow(
+                        label = "Расписание недели (PDF для печати)",
+                        loading = state.exportingKey == "sched_pdf",
+                        onClick = viewModel::exportSchedulePdf,
+                    )
+                    ExportActionRow(
+                        label = "Заметки к урокам (Markdown)",
+                        loading = false,
+                        onClick = viewModel::exportNotesMarkdown,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    ExportActionRow(
+                        label = "Поделиться конфигом звонков и весов",
+                        loading = false,
+                        onClick = viewModel::exportSchoolConfig,
+                    )
+                    TextButton(
+                        onClick = { importSchoolConfigLauncher.launch(arrayOf("application/json", "*/*")) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Импортировать конфиг звонков и весов", modifier = Modifier.fillMaxWidth())
+                    }
+                    ExportActionRow(
                         label = stringResource(R.string.settings_export_backup),
                         loading = false,
                         onClick = viewModel::exportBackupJson,
@@ -1028,7 +1058,7 @@ fun SettingsScreen(
                     if (!state.isDemoMode) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                         Text(
-                            text = "Обновление поверх сохраняет вход в Госуслуги. При полной переустановке система удаляет ключи — для переноса можно сохранить зашифрованную сессию с паролем.",
+                            text = "Обновление поверх сохраняет вход на портал. При полной переустановке система удаляет ключи — для переноса можно сохранить зашифрованную сессию с паролем.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

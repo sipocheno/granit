@@ -34,6 +34,7 @@ import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.BuildConfig
 import ru.granit.diary.data.AppUpdateInfo
 import ru.granit.diary.data.BackupZipHelper
+import ru.granit.diary.data.ConfigExchangeHelper
 import ru.granit.diary.data.CrashReporter
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
@@ -41,8 +42,10 @@ import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
 import ru.granit.diary.data.ExportedFile
 import ru.granit.diary.data.LocalPhotoStore
+import ru.granit.diary.data.NotesMarkdownExporter
 import ru.granit.diary.data.PdfSubjectRow
 import ru.granit.diary.data.ScheduleImageOrientation
+import ru.granit.diary.data.SchedulePdfExporter
 import ru.granit.diary.data.SessionBackupCrypto
 import ru.granit.diary.data.SubjectOption
 import ru.granit.diary.data.UpdateManager
@@ -752,6 +755,83 @@ class SettingsViewModel(
                 options = options,
             )
         }
+
+    fun exportSchedulePdf() {
+        viewModelScope.launch {
+            val student = uiState.value.activeStudent
+            val studentId = student?.id ?: return@launch
+            _exportingKey.value = "sched_pdf"
+            val exported = withContext(Dispatchers.IO) {
+                val (byDate, weekLabel) = loadWeekLessonsForExport(studentId, useNextWeek = false)
+                    ?: return@withContext null
+                val uri = SchedulePdfExporter.exportToUri(appContext, byDate, student.shortName, weekLabel)
+                val file = File(File(appContext.cacheDir, "exports"), "granit_schedule_${LocalDate.now()}.pdf")
+                ExportManager.exportedFromUri(file, uri, "application/pdf", "Расписание (PDF)")
+            }
+            _exportingKey.value = null
+            if (exported == null) {
+                _statusMessage.value = "Нет уроков за текущую неделю для экспорта"
+                return@launch
+            }
+            _pendingExport.value = exported
+        }
+    }
+
+    fun exportSchoolConfig() {
+        viewModelScope.launch {
+            val exported = withContext(Dispatchers.IO) {
+                val prefs = preferencesStore.getPreferences()
+                ConfigExchangeHelper.exportToFile(appContext, prefs)
+            }
+            _pendingExport.value = exported
+        }
+    }
+
+    fun importSchoolConfigFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                ConfigExchangeHelper.readFromUri(appContext, uri)
+            }
+            res.fold(
+                onSuccess = { cfg ->
+                    if (cfg.roundingThreshold.isFinite()) {
+                        preferencesStore.setRoundingThreshold(cfg.roundingThreshold.coerceIn(4.01, 4.99))
+                    }
+                    preferencesStore.resetWorkTypeWeights()
+                    cfg.workTypeWeights.forEach { (k, v) ->
+                        if (v.isFinite() && v > 0.0) {
+                            preferencesStore.setWorkTypeWeight(k, v)
+                        }
+                    }
+                    if (cfg.bellProfiles.isNotEmpty()) {
+                        preferencesStore.saveBellProfiles(cfg.bellProfiles)
+                    }
+                    if (cfg.customBells.isNotEmpty()) {
+                        preferencesStore.setCustomBells(cfg.customBells)
+                    }
+                    preferencesStore.setCustomBellsEnabled(cfg.customBellsEnabled)
+                    preferencesStore.setCustomBellDurations(cfg.customBellDurationMinutes, cfg.customBreakDurationMinutes)
+                    preferencesStore.setSaturdayProfileId(cfg.saturdayProfileId)
+                    WidgetUpdater.refreshAll(appContext)
+                    LessonAlarmScheduler.scheduleNext(appContext)
+                    _statusMessage.value = "Настройки звонков и весов импортированы"
+                },
+                onFailure = {
+                    _statusMessage.value = "Не удалось прочитать файл настроек школы"
+                },
+            )
+        }
+    }
+
+    fun exportNotesMarkdown() {
+        viewModelScope.launch {
+            val exported = withContext(Dispatchers.IO) {
+                val notes = repository.observeLessonNoteEntities().firstOrNull().orEmpty()
+                NotesMarkdownExporter.exportToFile(appContext, notes)
+            }
+            _pendingExport.value = exported
+        }
+    }
 
     fun exportScheduleIcs() {
         viewModelScope.launch {

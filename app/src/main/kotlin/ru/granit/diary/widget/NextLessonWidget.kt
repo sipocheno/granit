@@ -11,6 +11,7 @@ import androidx.glance.GlanceTheme
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -35,6 +36,11 @@ class NextLessonWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val cfg = WidgetDataReader.loadInstanceConfig(context, id)
         val snapshot = WidgetDataReader.loadNextLesson(studentIdOverride = cfg.studentId)
+        val progressPercent = if (snapshot.isInProgress) {
+            WidgetDataReader.computeCurrentLessonProgressPercent()
+        } else {
+            null
+        }
         val (_, darkTheme) = WidgetDataReader.loadGradePaletteConfig(context)
         val scale = cfg.fontScalePercent / 100f
         provideContent {
@@ -42,6 +48,7 @@ class NextLessonWidget : GlanceAppWidget() {
                 NextLessonContent(
                     context = context,
                     snapshot = snapshot,
+                    progressPercent = progressPercent,
                     scale = scale,
                     opacityPercent = cfg.opacityPercent,
                     darkTheme = darkTheme,
@@ -54,6 +61,7 @@ class NextLessonWidget : GlanceAppWidget() {
     private fun NextLessonContent(
         context: Context,
         snapshot: NextLessonSnapshot,
+        progressPercent: Int?,
         scale: Float,
         opacityPercent: Int,
         darkTheme: Boolean,
@@ -108,6 +116,15 @@ class NextLessonWidget : GlanceAppWidget() {
                     ),
                     maxLines = 1,
                     modifier = GlanceModifier.fillMaxWidth(),
+                )
+            }
+            if (progressPercent != null) {
+                Spacer(GlanceModifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = (progressPercent / 100f).coerceIn(0f, 1f),
+                    color = GlanceTheme.colors.primary,
+                    backgroundColor = GlanceTheme.colors.surfaceVariant,
+                    modifier = GlanceModifier.fillMaxWidth().height(4.dp),
                 )
             }
         }

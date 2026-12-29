@@ -718,11 +718,11 @@ private fun WhatsNewDialogIfUpgraded() {
                 text = buildString {
                     appendLine("• Автопроверка и установка обновлений с проверкой SHA-256")
                     appendLine("• Экспорт и восстановление сессии с паролем (AES-256-GCM)")
-                    appendLine("• Сохранение состояния всех вкладок и NavigationRail на планшетах")
-                    appendLine("• Кликабельные ссылки, поиск и отмена удаления в ДЗ")
-                    appendLine("• Поиск и фильтр весов в ленте оценок, шаринг дня и ДЗ")
-                    appendLine("• Тестовое уведомление, помощник для фона и свой порог округления")
-                    appendLine("• Темы обоев Gruvbox, ZIP-бэкап с фото и тихие часы на уроках")
+                    appendLine("• Сохранение состояния вкладок и NavigationRail на планшетах")
+                    appendLine("• Расписание в PDF, подсветка контрольных и кнопка «В календарь»")
+                    appendLine("• Обмен конфигом звонков/весов, заметки в Markdown и ZIP-бэкап с фото")
+                    appendLine("• Поиск в ДЗ и оценках, undo удаления, шаринг дня и прогресс в виджете")
+                    appendLine("• Темы обоев Gruvbox, тихие часы на уроках и тестовое уведомление")
                 }.trim(),
                 style = MaterialTheme.typography.bodyMedium,
             )

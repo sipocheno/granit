@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Room
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -497,19 +498,61 @@ fun LessonDetailsSheet(
                 }
             }
 
-            Button(
-                onClick = {
-                    onDismiss()
-                    onOpenSubject(lesson.subjectId, lesson.subjectName)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(14.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                Box(Modifier.size(8.dp))
-                Text(stringResource(R.string.diary_open_subject_grades))
+                OutlinedButton(
+                    onClick = {
+                        val startMillis = java.time.LocalDateTime.of(lesson.date, lesson.startTime)
+                            .atZone(ZoneId.systemDefault())
+                            .toInstant()
+                            .toEpochMilli()
+                        val endMillis = java.time.LocalDateTime.of(lesson.date, lesson.endTime)
+                            .atZone(ZoneId.systemDefault())
+                            .toInstant()
+                            .toEpochMilli()
+                        val calIntent = android.content.Intent(android.content.Intent.ACTION_INSERT).apply {
+                            data = android.provider.CalendarContract.Events.CONTENT_URI
+                            putExtra(android.provider.CalendarContract.Events.TITLE, lesson.subjectName)
+                            putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMillis)
+                            putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
+                            lesson.room?.let {
+                                putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, "Каб. $it")
+                            }
+                            val desc = buildList {
+                                lesson.topic?.let { add("Тема: $it") }
+                                lesson.homework?.takeIf { it.isMeaningful }?.let { add("ДЗ: ${it.text}") }
+                            }.joinToString("\n")
+                            if (desc.isNotBlank()) {
+                                putExtra(android.provider.CalendarContract.Events.DESCRIPTION, desc)
+                            }
+                        }
+                        try {
+                            context.startActivity(calIntent)
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Не найдено приложение календаря", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("В календарь", maxLines = 1)
+                }
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onOpenSubject(lesson.subjectId, lesson.subjectName)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Box(Modifier.size(8.dp))
+                    Text(stringResource(R.string.diary_open_subject_grades), maxLines = 1)
+                }
             }
         }
     }
