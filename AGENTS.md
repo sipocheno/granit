@@ -68,6 +68,6 @@ app              # Android Application: Compose Material 3, Navigation 3, Koin, 
 4. **Учителя** (`TeachersRoute`: поиск по фамилии и предмету)
 5. **Аналитика** (`AnalyticsRoute`: в обычном режиме `Обзор` | `Предметы`; в «Расширенном режиме» также `Время` | `Учёба`, включая календарь каникул)
 
-Вложенные экраны: `SubjectRoute` (калькулятор с коэффициентами `×1 / ×1.5 / ×2 / ×3`), `SettingsRoute` (коэффициенты по типам работ, звонки, уведомления, экспорт/бэкап), `AuthRoute` (WebView ЕСИА + демо-режим).
+Вложенные экраны: `SubjectRoute` (калькулятор с коэффициентами `×1 / ×1.5 / ×2 / ×3`), `SettingsRoute` (коэффициенты по типам работ, звонки, уведомления, экспорт/бэкап), `AuthRoute` (WebView ЕСИА; демо-режим доступен только в `debug`-сборках через `DemoSourceProvider`).
 
 Виджеты (Jetpack Glance): `NextLessonWidget`, `DayScheduleWidget`, `AverageGradesWidget`, `HomeworkWidget`. Плитка Quick Settings: `NextLessonTileService`.

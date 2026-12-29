@@ -197,7 +197,7 @@ class DiaryRepositoryImpl(
     private val sessionStorage: SessionStorage,
     private val preferencesStore: UserPreferencesStore,
     private val realSource: DiaryRemoteSource,
-    private val demoSource: DiaryRemoteSource,
+    private val demoSource: DiaryRemoteSource? = null,
 ) : DiaryRepository {
 
     override val sessionFlow: Flow<SessionCredentials?> = sessionStorage.sessionFlow
@@ -210,7 +210,7 @@ class DiaryRepositoryImpl(
     }
 
     private suspend fun activeSource(): DiaryRemoteSource =
-        if (sessionStorage.getSession()?.isDemoMode == true) demoSource else realSource
+        if (sessionStorage.getSession()?.isDemoMode == true && demoSource != null) demoSource else realSource
 
     override fun observeStudents(): Flow<List<Student>> =
         database.studentDao().observeStudents().map { list -> list.map { it.toDomain() } }

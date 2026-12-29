@@ -23,14 +23,12 @@ import ru.granit.diary.feature.subject.SubjectViewModel
 import ru.granit.diary.feature.teachers.TeachersViewModel
 import ru.granit.diary.provider.spb.api.SpbApiClient
 import ru.granit.diary.provider.spb.api.SpbFileDownloader
-import ru.granit.diary.provider.spb.mock.FakeSpbRemoteSource
 import ru.granit.diary.sync.EveningDigestWorker
 import ru.granit.diary.sync.GradesSyncWorker
 import ru.granit.diary.sync.NotificationHelper
 import ru.granit.diary.sync.SilentEsiaRefresher
 
 private val RealSourceQualifier = named("spbReal")
-private val DemoSourceQualifier = named("spbDemo")
 
 val storageModule = module {
     single { DiaryDatabase.create(androidContext()) }
@@ -41,7 +39,6 @@ val storageModule = module {
 
 val spbModule = module {
     single<DiaryRemoteSource>(RealSourceQualifier) { SpbApiClient(get()) }
-    single<DiaryRemoteSource>(DemoSourceQualifier) { FakeSpbRemoteSource() }
     single { SpbFileDownloader(get()) }
 }
 
@@ -52,7 +49,7 @@ val repositoryModule = module {
             sessionStorage = get(),
             preferencesStore = get(),
             realSource = get(RealSourceQualifier),
-            demoSource = get(DemoSourceQualifier),
+            demoSource = DemoSourceProvider.create(),
         )
     }
 }

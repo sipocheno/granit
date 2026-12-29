@@ -57,6 +57,7 @@ class AuthViewModel(
     }
 
     fun enterDemoMode() {
+        if (!ru.granit.diary.di.DemoSourceProvider.isAvailable) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repository.clearCacheOnly()
