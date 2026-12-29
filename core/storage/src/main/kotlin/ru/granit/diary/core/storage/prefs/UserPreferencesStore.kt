@@ -12,10 +12,12 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import ru.granit.diary.core.model.calculator.WorkTypeWeights
 import ru.granit.diary.core.model.entity.BellPresets
+import ru.granit.diary.core.model.entity.BellProfile
 import ru.granit.diary.core.model.entity.BellSlot
 
 enum class ThemeMode(val label: String) {
@@ -29,6 +31,14 @@ enum class GradeColorScheme(val label: String) {
     SOFT("Пастельная"),
     CONTRAST("Контрастная"),
 }
+
+@Serializable
+data class WidgetInstanceConfig(
+    val opacityPercent: Int = 100,
+    val fontScalePercent: Int = 100,
+    val hideCompletedHomework: Boolean = false,
+    val studentId: String? = null,
+)
 
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -46,6 +56,11 @@ data class UserPreferences(
     val notifyRemarks: Boolean = true,
     val eveningDigestEnabled: Boolean = false,
     val eveningDigestMinutes: Int = 19 * 60, // 19:00
+    val morningBriefingEnabled: Boolean = false,
+    val morningBriefingMinutesBefore: Int = 45,
+    val prioritySubjects: Set<String> = emptySet(),
+    val subjectGradeMaxOverrides: Map<String, Int> = emptyMap(),
+    val subjectNotificationSounds: Map<String, String> = emptyMap(),
     val liveLessonTimerEnabled: Boolean = false,
     val syncIntervalMinutes: Int = 60,
     val quietHoursEnabled: Boolean = true,
@@ -58,7 +73,10 @@ data class UserPreferences(
     val customBells: List<BellSlot> = BellPresets.STANDARD,
     val customBellDurationMinutes: Int = 45,
     val customBreakDurationMinutes: Int = 10,
+    val bellProfiles: List<BellProfile> = BellProfile.builtIn(),
+    val saturdayProfileId: String? = null,
     val widgetShowOnlyUndoneHomework: Boolean = false,
+    val widgetConfigs: Map<String, WidgetInstanceConfig> = emptyMap(),
 )
 
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -78,37 +96,22 @@ class UserPreferencesStore(private val context: Context) {
     private val dataStore get() = context.applicationContext.userPreferencesDataStore
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
-        val workTypeWeights = prefs[KEY_WORK_TYPE_WEIGHTS]
-            ?.let { raw ->
-                try {
-                    prefsJson.decodeFromString<Map<String, Double>>(raw)
-                } catch (e: Exception) {
-                    android.util.Log.w("GranitPrefs", "workTypeWeights parse failed: ${e.javaClass.simpleName}")
-                    null
-                }
-            }
-            .orEmpty()
-        val subjectTargets = prefs[KEY_SUBJECT_TARGETS]
-            ?.let { raw ->
-                try {
-                    prefsJson.decodeFromString<Map<String, Int>>(raw)
-                } catch (e: Exception) {
-                    android.util.Log.w("GranitPrefs", "subjectTargets parse failed: ${e.javaClass.simpleName}")
-                    null
-                }
-            }
+        val workTypeWeights = decodeMap<Double>(prefs[KEY_WORK_TYPE_WEIGHTS])
+        val subjectTargets = decodeMap<Int>(prefs[KEY_SUBJECT_TARGETS])
+        val subjectGradeMaxOverrides = decodeMap<Int>(prefs[KEY_SUBJECT_GRADE_MAX])
+        val subjectNotificationSounds = decodeMap<String>(prefs[KEY_SUBJECT_SOUNDS])
+        val prioritySubjects = prefs[KEY_PRIORITY_SUBJECTS]
+            ?.let { raw -> runCatching { prefsJson.decodeFromString<Set<String>>(raw) }.getOrNull() }
             .orEmpty()
         val customBells = prefs[KEY_CUSTOM_BELLS]
-            ?.let { raw ->
-                try {
-                    prefsJson.decodeFromString<List<BellSlot>>(raw)
-                } catch (e: Exception) {
-                    android.util.Log.w("GranitPrefs", "customBells parse failed: ${e.javaClass.simpleName}")
-                    null
-                }
-            }
+            ?.let { raw -> runCatching { prefsJson.decodeFromString<List<BellSlot>>(raw) }.getOrNull() }
             ?.takeIf { it.isNotEmpty() }
             ?: BellPresets.STANDARD
+        val bellProfiles = prefs[KEY_BELL_PROFILES]
+            ?.let { raw -> runCatching { prefsJson.decodeFromString<List<BellProfile>>(raw) }.getOrNull() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: BellProfile.builtIn()
+        val widgetConfigs = decodeMap<WidgetInstanceConfig>(prefs[KEY_WIDGET_CONFIGS])
 
         UserPreferences(
             themeMode = prefs[KEY_THEME_MODE]
@@ -130,6 +133,11 @@ class UserPreferencesStore(private val context: Context) {
             notifyRemarks = prefs[KEY_NOTIFY_REMARKS] ?: true,
             eveningDigestEnabled = prefs[KEY_EVENING_DIGEST_ENABLED] ?: false,
             eveningDigestMinutes = (prefs[KEY_EVENING_DIGEST_MINUTES] ?: (19 * 60)).coerceIn(18 * 60, 21 * 60),
+            morningBriefingEnabled = prefs[KEY_MORNING_BRIEFING_ENABLED] ?: false,
+            morningBriefingMinutesBefore = (prefs[KEY_MORNING_BRIEFING_MINUTES_BEFORE] ?: 45).coerceIn(15, 120),
+            prioritySubjects = prioritySubjects,
+            subjectGradeMaxOverrides = subjectGradeMaxOverrides,
+            subjectNotificationSounds = subjectNotificationSounds,
             liveLessonTimerEnabled = prefs[KEY_LIVE_LESSON_TIMER_ENABLED] ?: false,
             syncIntervalMinutes = (prefs[KEY_SYNC_INTERVAL_MINUTES] ?: 60).coerceIn(30, 180),
             quietHoursEnabled = prefs[KEY_QUIET_HOURS_ENABLED] ?: true,
@@ -142,9 +150,21 @@ class UserPreferencesStore(private val context: Context) {
             customBells = customBells,
             customBellDurationMinutes = (prefs[KEY_CUSTOM_BELL_DURATION] ?: 45).coerceIn(25, 60),
             customBreakDurationMinutes = (prefs[KEY_CUSTOM_BREAK_DURATION] ?: 10).coerceIn(5, 30),
+            bellProfiles = bellProfiles,
+            saturdayProfileId = prefs[KEY_SATURDAY_PROFILE_ID],
             widgetShowOnlyUndoneHomework = prefs[KEY_WIDGET_SHOW_ONLY_UNDONE_HW] ?: false,
+            widgetConfigs = widgetConfigs,
         )
     }
+
+    private inline fun <reified V> decodeMap(raw: String?): Map<String, V> =
+        raw?.let {
+            try {
+                prefsJson.decodeFromString<Map<String, V>>(it)
+            } catch (_: Exception) {
+                null
+            }
+        }.orEmpty()
 
     suspend fun getPreferences(): UserPreferences = preferencesFlow.first()
 
@@ -194,13 +214,49 @@ class UserPreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun setMorningBriefing(enabled: Boolean, minutesBefore: Int? = null) {
+        dataStore.edit {
+            it[KEY_MORNING_BRIEFING_ENABLED] = enabled
+            if (minutesBefore != null) {
+                it[KEY_MORNING_BRIEFING_MINUTES_BEFORE] = minutesBefore.coerceIn(15, 120)
+            }
+        }
+    }
+
+    suspend fun togglePrioritySubject(subjectId: String) {
+        if (subjectId.isBlank()) return
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_PRIORITY_SUBJECTS]
+                ?.let { runCatching { prefsJson.decodeFromString<Set<String>>(it) }.getOrNull() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            if (!current.add(subjectId)) current.remove(subjectId)
+            prefs[KEY_PRIORITY_SUBJECTS] = prefsJson.encodeToString(current)
+        }
+    }
+
+    suspend fun setSubjectGradeMaxOverride(subjectId: String, maxValue: Int?) {
+        if (subjectId.isBlank()) return
+        dataStore.edit { prefs ->
+            val current = decodeMap<Int>(prefs[KEY_SUBJECT_GRADE_MAX]).toMutableMap()
+            if (maxValue == null || maxValue !in 2..5) current.remove(subjectId) else current[subjectId] = maxValue
+            prefs[KEY_SUBJECT_GRADE_MAX] = prefsJson.encodeToString(current)
+        }
+    }
+
+    suspend fun setSubjectNotificationSound(subjectId: String, soundUri: String?) {
+        if (subjectId.isBlank()) return
+        dataStore.edit { prefs ->
+            val current = decodeMap<String>(prefs[KEY_SUBJECT_SOUNDS]).toMutableMap()
+            if (soundUri.isNullOrBlank()) current.remove(subjectId) else current[subjectId] = soundUri
+            prefs[KEY_SUBJECT_SOUNDS] = prefsJson.encodeToString(current)
+        }
+    }
+
     suspend fun setSubjectTarget(subjectId: String, targetGrade: Int?) {
         if (subjectId.isBlank()) return
         dataStore.edit { prefs ->
-            val current = prefs[KEY_SUBJECT_TARGETS]
-                ?.let { runCatching { prefsJson.decodeFromString<Map<String, Int>>(it) }.getOrNull() }
-                ?.toMutableMap()
-                ?: mutableMapOf()
+            val current = decodeMap<Int>(prefs[KEY_SUBJECT_TARGETS]).toMutableMap()
             if (targetGrade == null || targetGrade !in 3..5) {
                 current.remove(subjectId)
             } else {
@@ -217,8 +273,27 @@ class UserPreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun setSaturdayProfileId(profileId: String?) {
+        dataStore.edit {
+            if (profileId.isNullOrBlank()) it.remove(KEY_SATURDAY_PROFILE_ID) else it[KEY_SATURDAY_PROFILE_ID] = profileId
+        }
+    }
+
+    suspend fun saveBellProfiles(profiles: List<BellProfile>) {
+        if (profiles.isEmpty()) return
+        dataStore.edit { it[KEY_BELL_PROFILES] = prefsJson.encodeToString(profiles) }
+    }
+
     suspend fun setWidgetShowOnlyUndoneHomework(onlyUndone: Boolean) {
         dataStore.edit { it[KEY_WIDGET_SHOW_ONLY_UNDONE_HW] = onlyUndone }
+    }
+
+    suspend fun setWidgetInstanceConfig(appWidgetId: Int, config: WidgetInstanceConfig) {
+        dataStore.edit { prefs ->
+            val current = decodeMap<WidgetInstanceConfig>(prefs[KEY_WIDGET_CONFIGS]).toMutableMap()
+            current[appWidgetId.toString()] = config
+            prefs[KEY_WIDGET_CONFIGS] = prefsJson.encodeToString(current)
+        }
     }
 
     suspend fun setNotifyNewHomework(enabled: Boolean) {
@@ -265,10 +340,7 @@ class UserPreferencesStore(private val context: Context) {
         val key = WorkTypeWeights.normalize(workType)
         if (key.isEmpty()) return
         dataStore.edit { prefs ->
-            val current = prefs[KEY_WORK_TYPE_WEIGHTS]
-                ?.let { runCatching { prefsJson.decodeFromString<Map<String, Double>>(it) }.getOrNull() }
-                ?.toMutableMap()
-                ?: mutableMapOf()
+            val current = decodeMap<Double>(prefs[KEY_WORK_TYPE_WEIGHTS]).toMutableMap()
             if (weight == null || weight <= 0.0) {
                 current.remove(key)
             } else {
@@ -314,6 +386,11 @@ class UserPreferencesStore(private val context: Context) {
         val KEY_NOTIFY_REMARKS = booleanPreferencesKey("notify_remarks")
         val KEY_EVENING_DIGEST_ENABLED = booleanPreferencesKey("evening_digest_enabled")
         val KEY_EVENING_DIGEST_MINUTES = intPreferencesKey("evening_digest_minutes")
+        val KEY_MORNING_BRIEFING_ENABLED = booleanPreferencesKey("morning_briefing_enabled")
+        val KEY_MORNING_BRIEFING_MINUTES_BEFORE = intPreferencesKey("morning_briefing_minutes_before")
+        val KEY_PRIORITY_SUBJECTS = stringPreferencesKey("priority_subjects_json")
+        val KEY_SUBJECT_GRADE_MAX = stringPreferencesKey("subject_grade_max_json")
+        val KEY_SUBJECT_SOUNDS = stringPreferencesKey("subject_notification_sounds_json")
         val KEY_LIVE_LESSON_TIMER_ENABLED = booleanPreferencesKey("live_lesson_timer_enabled")
         val KEY_SYNC_INTERVAL_MINUTES = intPreferencesKey("sync_interval_minutes")
         val KEY_QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
@@ -326,6 +403,9 @@ class UserPreferencesStore(private val context: Context) {
         val KEY_CUSTOM_BELLS = stringPreferencesKey("custom_bells_json")
         val KEY_CUSTOM_BELL_DURATION = intPreferencesKey("custom_bell_duration_min")
         val KEY_CUSTOM_BREAK_DURATION = intPreferencesKey("custom_break_duration_min")
+        val KEY_BELL_PROFILES = stringPreferencesKey("bell_profiles_json")
+        val KEY_SATURDAY_PROFILE_ID = stringPreferencesKey("saturday_profile_id")
         val KEY_WIDGET_SHOW_ONLY_UNDONE_HW = booleanPreferencesKey("widget_show_only_undone_hw")
+        val KEY_WIDGET_CONFIGS = stringPreferencesKey("widget_configs_json")
     }
 }

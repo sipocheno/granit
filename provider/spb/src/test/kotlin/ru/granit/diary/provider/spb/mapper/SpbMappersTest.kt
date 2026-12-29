@@ -135,7 +135,7 @@ class SpbMappersTest {
             }
         """.trimIndent()
         val student = SpbMappers.parseStudentsJson(studentRaw).first()
-        assertEquals("7711", student.groupId)
+        assertEquals("7711", student.extras[ru.granit.diary.provider.spb.SpbExtraKeys.GROUP_ID])
 
         val gradesRaw = """
             {

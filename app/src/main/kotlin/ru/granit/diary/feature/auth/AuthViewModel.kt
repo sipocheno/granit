@@ -9,6 +9,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.contract.DiaryResult
+import ru.granit.diary.core.model.contract.PortalAuthConfig
+import ru.granit.diary.core.model.contract.PortalDescriptor
+import ru.granit.diary.core.model.contract.PortalIds
+import ru.granit.diary.core.model.contract.PortalRegistry
 import ru.granit.diary.core.model.contract.SessionCredentials
 import ru.granit.diary.core.model.entity.Student
 import ru.granit.diary.data.DiaryRepository
@@ -21,6 +25,9 @@ enum class AuthStep {
 
 data class AuthUiState(
     val step: AuthStep = AuthStep.WELCOME,
+    val availablePortals: List<PortalDescriptor> = emptyList(),
+    val selectedPortalId: String = PortalIds.SPB,
+    val activeAuthConfig: PortalAuthConfig? = null,
     val isLoading: Boolean = false,
     val students: List<Student> = emptyList(),
     val errorMessage: String? = null,
@@ -29,13 +36,40 @@ data class AuthUiState(
 
 class AuthViewModel(
     private val repository: DiaryRepository,
+    private val portalRegistry: PortalRegistry,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AuthUiState())
+    private val _uiState = MutableStateFlow(
+        AuthUiState(
+            availablePortals = portalRegistry.interactive().map { it.descriptor },
+            selectedPortalId = portalRegistry.defaultPortalId,
+            activeAuthConfig = portalRegistry.getOrDefault(portalRegistry.defaultPortalId).authConfig,
+        ),
+    )
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
-    fun openEsiaLogin() {
-        _uiState.update { it.copy(step = AuthStep.WEB_LOGIN, isLoading = false, errorMessage = null) }
+    fun selectPortal(portalId: String) {
+        val provider = portalRegistry.get(portalId) ?: return
+        _uiState.update {
+            it.copy(
+                selectedPortalId = provider.descriptor.id,
+                activeAuthConfig = provider.authConfig,
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun openEsiaLogin(portalId: String = _uiState.value.selectedPortalId) {
+        val provider = portalRegistry.getOrDefault(portalId)
+        _uiState.update {
+            it.copy(
+                step = AuthStep.WEB_LOGIN,
+                selectedPortalId = provider.descriptor.id,
+                activeAuthConfig = provider.authConfig,
+                isLoading = false,
+                errorMessage = null,
+            )
+        }
     }
 
     fun backToWelcome() {
@@ -63,6 +97,7 @@ class AuthViewModel(
             repository.clearCacheOnly()
             repository.saveSession(
                 SessionCredentials(
+                    providerId = PortalIds.DEMO,
                     isDemoMode = true,
                     updatedAtEpochMillis = System.currentTimeMillis(),
                 ),
@@ -91,12 +126,14 @@ class AuthViewModel(
 
     fun onCookiesCaptured(cookies: Map<String, String>, userAgent: String) {
         if (_uiState.value.isLoading) return
+        val portalId = _uiState.value.selectedPortalId
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val previousSession = repository.getSession()
             // Сначала проверяем новые куки, не очищая кэш и не затирая прежнюю рабочую сессию при ошибке
             repository.saveSession(
                 SessionCredentials(
+                    providerId = portalId,
                     cookies = cookies,
                     userAgent = userAgent,
                     isDemoMode = false,
@@ -116,7 +153,7 @@ class AuthViewModel(
                             )
                         }
                     } else {
-                        if (previousSession != null && previousSession.isDemoMode) {
+                        if (previousSession != null && (previousSession.isDemoMode || previousSession.resolvedProviderId != portalId)) {
                             repository.clearCacheOnly()
                         }
                         if (students.size == 1) {

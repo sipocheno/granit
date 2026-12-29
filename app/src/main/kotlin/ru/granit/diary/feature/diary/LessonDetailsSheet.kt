@@ -1,5 +1,19 @@
 package ru.granit.diary.feature.diary
 
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.platform.LocalContext
+import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
+import ru.granit.diary.data.LocalPhotoStore
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +60,8 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,12 +93,18 @@ fun LessonDetailsSheet(
     noteText: String,
     reminderAtEpochMillis: Long?,
     downloadingAttachmentId: String?,
+    notePhotos: List<PersonalAttachmentEntity> = emptyList(),
+    onAddNotePhoto: (localPath: String, displayName: String) -> Unit = { _, _ -> },
+    onOpenNotePhoto: (PersonalAttachmentEntity) -> Unit = {},
+    onDeleteNotePhoto: (PersonalAttachmentEntity) -> Unit = {},
     onSaveNote: (text: String, reminderAtEpochMillis: Long?) -> Unit,
     onDownloadAttachment: (Attachment) -> Unit,
     onDismiss: () -> Unit,
     onToggleHomework: (homeworkId: String, completed: Boolean) -> Unit,
     onOpenSubject: (subjectId: String, subjectName: String) -> Unit,
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberBottomSheetState(
         SheetValue.Hidden,
         setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -93,6 +115,28 @@ fun LessonDetailsSheet(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var pickedDateMillis by remember(lesson.id) { mutableStateOf<Long?>(null) }
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!spoken.isNullOrBlank()) {
+            draftNote = if (draftNote.isBlank()) spoken else "${draftNote.trim()} $spoken"
+        }
+    }
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val saved = LocalPhotoStore.copyFromUriAsync(context, uri)
+                if (saved != null) {
+                    onAddNotePhoto(saved.first, saved.second)
+                } else {
+                    Toast.makeText(context, "Не удалось сохранить фото", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -336,11 +380,59 @@ fun LessonDetailsSheet(
                     value = draftNote,
                     onValueChange = { draftNote = it },
                     placeholder = { Text("Например: принести форму, циркуль или доклад") },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Надиктуйте заметку к уроку")
+                                }
+                                try {
+                                    speechLauncher.launch(intent)
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "Голосовой ввод недоступен", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Rounded.Mic, contentDescription = "Голосовой ввод")
+                        }
+                    },
                     minLines = 2,
                     maxLines = 4,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AssistChip(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                        label = { Text("Прикрепить фото") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                    )
+                    notePhotos.forEach { photo ->
+                        AssistChip(
+                            onClick = { onOpenNotePhoto(photo) },
+                            label = { Text(photo.displayName, maxLines = 1) },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { onDeleteNotePhoto(photo) },
+                                    modifier = Modifier.size(20.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Удалить фото", modifier = Modifier.size(14.dp))
+                                }
+                            },
+                        )
+                    }
+                }
                 val zone = remember { ZoneId.systemDefault() }
                 val today18 = remember(lesson.id) {
                     LocalDateTime.of(java.time.LocalDate.now(), LocalTime.of(18, 0))
@@ -429,8 +521,15 @@ fun LessonDetailsSheet(
     }
 
     if (showDatePicker) {
+        val localDateForPicker = draftReminder?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()
+        } ?: java.time.LocalDate.now()
+        val initialUtcMillis = localDateForPicker
+            .atStartOfDay(ZoneId.of("UTC"))
+            .toInstant()
+            .toEpochMilli()
         val dateState = rememberDatePickerState(
-            initialSelectedDateMillis = draftReminder ?: System.currentTimeMillis(),
+            initialSelectedDateMillis = initialUtcMillis,
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },

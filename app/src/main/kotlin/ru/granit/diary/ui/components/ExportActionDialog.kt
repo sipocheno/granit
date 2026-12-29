@@ -1,9 +1,13 @@
 package ru.granit.diary.ui.components
 
+import android.app.WallpaperManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -14,11 +18,13 @@ import androidx.compose.ui.unit.dp
 import ru.granit.diary.R
 import ru.granit.diary.data.ExportedFile
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExportActionDialog(
     exported: ExportedFile,
     onSave: () -> Unit,
     onShare: () -> Unit,
+    onSetWallpaper: ((flags: Int) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val destinationHint = if (exported.isImage) {
@@ -30,7 +36,7 @@ fun ExportActionDialog(
         onDismissRequest = onDismiss,
         title = { Text(exported.title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = exported.fileName,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
@@ -40,6 +46,32 @@ fun ExportActionDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (exported.isImage && onSetWallpaper != null) {
+                    Text(
+                        text = "Установить как обои:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        AssistChip(
+                            onClick = { onSetWallpaper(WallpaperManager.FLAG_LOCK) },
+                            label = { Text("Блокировка") },
+                        )
+                        AssistChip(
+                            onClick = { onSetWallpaper(WallpaperManager.FLAG_SYSTEM) },
+                            label = { Text("Рабочий стол") },
+                        )
+                        AssistChip(
+                            onClick = {
+                                onSetWallpaper(WallpaperManager.FLAG_LOCK or WallpaperManager.FLAG_SYSTEM)
+                            },
+                            label = { Text("Оба экрана") },
+                        )
+                    }
+                }
             }
         },
         confirmButton = {

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Гранит</string>
-    <string name="app_tagline">Электронный дневник Санкт-Петербурга</string>
 
     <!-- Нижняя навигация -->
     <string name="tab_diary">Дневник</string>
@@ -89,7 +88,6 @@
     <string name="subject_chart_title">Динамика среднего балла</string>
     <string name="subject_history_title">История оценок</string>
     <string name="subject_no_grades">Пока нет оценок за выбранный период</string>
-    <string name="subject_virtual_label">Виртуальные</string>
 
     <!-- Домашка -->
     <string name="homework_title">Домашка</string>
@@ -100,8 +98,6 @@
     <string name="homework_personal_badge">Личное</string>
     <string name="homework_empty">Здесь пока пусто — все задания выполнены или ничего не задано</string>
     <string name="homework_add_title">Личное задание</string>
-    <string name="homework_add_subject">Предмет</string>
-    <string name="homework_add_date">Дата</string>
     <string name="homework_add_text">Текст задания</string>
     <string name="homework_add_text_hint">Например: принести циркуль или повторить § 14</string>
 
@@ -161,11 +157,6 @@
     <string name="tile_next_lesson_label">Следующий урок</string>
 
     <!-- Аналитика: вкладки -->
-    <string name="analytics_tab_overview">Обзор</string>
-    <string name="analytics_tab_subjects">Предметы</string>
-    <string name="analytics_tab_time">Время</string>
-    <string name="analytics_tab_study">Учёба</string>
-    <string name="analytics_calendar_title">Учебный год и каникулы</string>
 
     <!-- Настройки: расширенные функции -->
     <string name="settings_section_weights">Коэффициенты по типам работ</string>
@@ -186,9 +177,16 @@
     <string name="settings_evening_digest_desc">Напоминать о числе уроков и несделанных ДЗ на завтра</string>
     <string name="settings_section_export">Экспорт и бэкап</string>
     <string name="settings_export_pdf">Сводка оценок (PDF)</string>
-    <string name="settings_export_schedule_vertical">Расписание — обои (вертикально)</string>
-    <string name="settings_export_schedule_horizontal">Расписание — обои (горизонтально)</string>
     <string name="settings_export_ics">Расписание в календарь (.ics)</string>
     <string name="settings_export_backup">Сохранить бэкап (JSON)</string>
     <string name="settings_import_backup">Восстановить из бэкапа (JSON)</string>
+
+    <!-- Ярлыки приложения -->
+    <string name="shortcut_add_hw_short">Добавить ДЗ</string>
+    <string name="shortcut_add_hw_long">Добавить личное ДЗ</string>
+    <string name="shortcut_search_short">Поиск</string>
+    <string name="shortcut_search_long">Поиск по дневнику</string>
+    <string name="attendance_filter_special">Зачёты</string>
+    <string name="diary_changes_title">Изменения расписания</string>
+    <string name="diary_changes_empty">За последнюю неделю изменений не было</string>
 </resources>

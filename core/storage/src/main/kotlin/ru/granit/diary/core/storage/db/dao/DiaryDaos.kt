@@ -8,13 +8,9 @@ import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 import ru.granit.diary.core.storage.db.entity.FinalGradeEntity
 import ru.granit.diary.core.storage.db.entity.GradeEntity
-import ru.granit.diary.core.storage.db.entity.GradeWeightOverrideEntity
-import ru.granit.diary.core.storage.db.entity.HomeworkCheckEntity
 import ru.granit.diary.core.storage.db.entity.HomeworkEntity
 import ru.granit.diary.core.storage.db.entity.LessonEntity
-import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 import ru.granit.diary.core.storage.db.entity.PeriodEntity
-import ru.granit.diary.core.storage.db.entity.PersonalHomeworkEntity
 import ru.granit.diary.core.storage.db.entity.StudentEntity
 import ru.granit.diary.core.storage.db.entity.SyncMetaEntity
 import ru.granit.diary.core.storage.db.entity.TeacherEntity
@@ -29,6 +25,9 @@ interface StudentDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<StudentEntity>)
+
+    @Query("DELETE FROM students WHERE providerId = :providerId")
+    suspend fun deleteByProvider(providerId: String)
 
     @Query("DELETE FROM students")
     suspend fun deleteAll()
@@ -225,33 +224,12 @@ interface HomeworkDao {
         toEpochDay: Long,
     ): Flow<List<HomeworkEntity>>
 
-    @Query("SELECT * FROM homework_checks")
-    fun observeChecks(): Flow<List<HomeworkCheckEntity>>
-
-    @Query("SELECT * FROM homework_checks")
-    suspend fun getAllChecks(): List<HomeworkCheckEntity>
-
     @Query("SELECT * FROM homeworks WHERE studentId = :studentId AND dateEpochDay BETWEEN :fromEpochDay AND :toEpochDay ORDER BY dateEpochDay ASC, subjectName ASC")
     suspend fun getHomeworksSnapshot(
         studentId: String,
         fromEpochDay: Long,
         toEpochDay: Long,
     ): List<HomeworkEntity>
-
-    @Query("SELECT * FROM personal_homeworks WHERE studentId = :studentId ORDER BY dateEpochDay ASC, createdAtEpochMillis DESC")
-    fun observePersonalHomeworks(studentId: String): Flow<List<PersonalHomeworkEntity>>
-
-    @Query("SELECT * FROM personal_homeworks WHERE studentId = :studentId ORDER BY dateEpochDay ASC, createdAtEpochMillis DESC")
-    suspend fun getAllPersonalHomeworks(studentId: String): List<PersonalHomeworkEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertCheck(check: HomeworkCheckEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertPersonalHomework(item: PersonalHomeworkEntity)
-
-    @Query("DELETE FROM personal_homeworks WHERE id = :id")
-    suspend fun deletePersonalHomework(id: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHomeworks(items: List<HomeworkEntity>)
@@ -310,49 +288,4 @@ interface TeacherDao {
 
     @Query("DELETE FROM teachers")
     suspend fun deleteAll()
-}
-
-@Dao
-interface GradeWeightDao {
-    @Query("SELECT * FROM grade_weight_overrides")
-    fun observeAll(): Flow<List<GradeWeightOverrideEntity>>
-
-    @Query("SELECT * FROM grade_weight_overrides")
-    suspend fun getAll(): List<GradeWeightOverrideEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(item: GradeWeightOverrideEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(items: List<GradeWeightOverrideEntity>)
-
-    @Query("DELETE FROM grade_weight_overrides WHERE gradeId = :gradeId")
-    suspend fun delete(gradeId: String)
-
-    @Query("DELETE FROM grade_weight_overrides")
-    suspend fun deleteAll()
-}
-
-@Dao
-interface LessonNoteDao {
-    @Query("SELECT * FROM lesson_notes")
-    fun observeAll(): Flow<List<LessonNoteEntity>>
-
-    @Query("SELECT * FROM lesson_notes")
-    suspend fun getAll(): List<LessonNoteEntity>
-
-    @Query("SELECT * FROM lesson_notes WHERE reminderAtEpochMillis IS NOT NULL")
-    suspend fun getNotesWithReminders(): List<LessonNoteEntity>
-
-    @Query("SELECT * FROM lesson_notes WHERE lessonId = :lessonId LIMIT 1")
-    fun observeForLesson(lessonId: String): Flow<LessonNoteEntity?>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(item: LessonNoteEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(items: List<LessonNoteEntity>)
-
-    @Query("DELETE FROM lesson_notes WHERE lessonId = :lessonId")
-    suspend fun delete(lessonId: String)
 }

@@ -1,6 +1,8 @@
 package ru.granit.diary.core.model.calculator
 
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Правила и разрешение пользовательских коэффициентов по типам работ.
@@ -36,16 +38,16 @@ object WorkTypeWeights {
         workTypeWeights: Map<String, Double>,
         gradeOverrideWeight: Double? = null,
     ): Double {
-        if (gradeOverrideWeight != null && gradeOverrideWeight > 0.0) {
+        if (gradeOverrideWeight != null && gradeOverrideWeight.isFinite() && gradeOverrideWeight > 0.0) {
             return gradeOverrideWeight
         }
         val key = workType?.let(::normalize).orEmpty()
         if (key.isNotEmpty()) {
             val mapped = workTypeWeights[key]
                 ?: workTypeWeights.entries.firstOrNull { normalize(it.key) == key }?.value
-            if (mapped != null && mapped > 0.0) return mapped
+            if (mapped != null && mapped.isFinite() && mapped > 0.0) return mapped
         }
-        return portalWeight.takeIf { it > 0.0 } ?: 1.0
+        return portalWeight.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
     }
 
     /**
@@ -65,10 +67,12 @@ object WorkTypeWeights {
     }
 
     fun formatWeight(weight: Double): String {
-        val rounded = if (kotlin.math.abs(weight - weight.toInt()) < 0.01) {
-            weight.toInt().toString()
+        val safe = if (weight.isFinite() && weight > 0.0) weight else 1.0
+        val nearestInt = safe.roundToInt()
+        val rounded = if (abs(safe - nearestInt) < 0.01) {
+            nearestInt.toString()
         } else {
-            String.format(RU_LOCALE, "%.1f", weight)
+            String.format(RU_LOCALE, "%.1f", safe)
         }
         return "×$rounded"
     }

@@ -36,6 +36,7 @@ class EveningDigestWorker(
             val today = LocalDate.now()
             val nextDay = DateFormatting.nextSchoolDay(today, prefs.weekDays)
             val lessons = repository.getLessonsForDate(studentId, nextDay)
+                .filter { !it.isCancelled }
             val hw = repository.getHomeworksForDate(studentId, nextDay)
             val undone = hw.count { !it.isCompleted }
             if (lessons.isNotEmpty() || undone > 0) {

@@ -2,11 +2,17 @@ package ru.granit.diary.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.core.graphics.createBitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +86,8 @@ fun AttachmentPreviewDialog(
     var pageCount by remember(attachment.localFile) { mutableIntStateOf(0) }
     var isLoading by remember(attachment.localFile) { mutableStateOf(true) }
     var errorText by remember(attachment.localFile) { mutableStateOf<String?>(null) }
+    var zoomScale by remember(attachment.localFile, pageIndex) { mutableFloatStateOf(1f) }
+    var panOffset by remember(attachment.localFile, pageIndex) { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(attachment.localFile, pageIndex) {
         isLoading = true
@@ -95,7 +103,7 @@ fun AttachmentPreviewDialog(
                                 val safeIdx = pageIndex.coerceIn(0, total - 1)
                                 renderer.openPage(safeIdx).use { page ->
                                     val scale = (1280f / page.width.coerceAtLeast(1)).coerceIn(1f, 3f)
-                                    val bmp = Bitmap.createBitmap(
+                                    val bmp = createBitmap(
                                         (page.width * scale).toInt(),
                                         (page.height * scale).toInt(),
                                         Bitmap.Config.ARGB_8888,
@@ -189,19 +197,31 @@ fun AttachmentPreviewDialog(
                         modifier = Modifier.padding(24.dp),
                     )
                     bmp != null -> {
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
+                                .pointerInput(attachment.localFile, pageIndex) {
+                                    detectTransformGestures { _, pan, zoom, _ ->
+                                        val nextScale = (zoomScale * zoom).coerceIn(1f, 4f)
+                                        zoomScale = nextScale
+                                        panOffset = if (nextScale <= 1.01f) Offset.Zero else panOffset + pan
+                                    }
+                                }
                                 .padding(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            contentAlignment = Alignment.Center,
                         ) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
                                 contentDescription = attachment.fileName,
-                                contentScale = ContentScale.FillWidth,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = zoomScale
+                                        scaleY = zoomScale
+                                        translationX = panOffset.x
+                                        translationY = panOffset.y
+                                    }
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color.White),
                             )

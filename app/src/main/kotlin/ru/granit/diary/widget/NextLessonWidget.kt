@@ -33,10 +33,19 @@ import ru.granit.diary.MainActivity
 class NextLessonWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetDataReader.loadNextLesson()
+        val cfg = WidgetDataReader.loadInstanceConfig(context, id)
+        val snapshot = WidgetDataReader.loadNextLesson(studentIdOverride = cfg.studentId)
+        val (_, darkTheme) = WidgetDataReader.loadGradePaletteConfig(context)
+        val scale = cfg.fontScalePercent / 100f
         provideContent {
             GlanceTheme {
-                NextLessonContent(context = context, snapshot = snapshot)
+                NextLessonContent(
+                    context = context,
+                    snapshot = snapshot,
+                    scale = scale,
+                    opacityPercent = cfg.opacityPercent,
+                    darkTheme = darkTheme,
+                )
             }
         }
     }
@@ -45,6 +54,9 @@ class NextLessonWidget : GlanceAppWidget() {
     private fun NextLessonContent(
         context: Context,
         snapshot: NextLessonSnapshot,
+        scale: Float,
+        opacityPercent: Int,
+        darkTheme: Boolean,
     ) {
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -53,7 +65,7 @@ class NextLessonWidget : GlanceAppWidget() {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(GlanceTheme.colors.widgetBackground)
+                .then(WidgetBackgroundFactory.modifier(context, opacityPercent, darkTheme, 20f))
                 .cornerRadius(20.dp)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .clickable(actionStartActivity(launchIntent)),
@@ -80,7 +92,7 @@ class NextLessonWidget : GlanceAppWidget() {
                 text = snapshot.title,
                 style = TextStyle(
                     color = GlanceTheme.colors.onSurface,
-                    fontSize = 14.sp,
+                    fontSize = (14f * scale).sp,
                     fontWeight = FontWeight.Bold,
                 ),
                 maxLines = 2,

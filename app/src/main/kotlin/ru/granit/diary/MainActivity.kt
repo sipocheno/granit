@@ -36,10 +36,12 @@ class MainActivity : ComponentActivity() {
     private val preferencesStore: UserPreferencesStore by inject()
     private val sessionStorage: SessionStorage by inject()
     private val pendingDeepLink = MutableStateFlow<NavKey?>(null)
+    private val pendingAction = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val initialTab = extractTargetRoute(intent) ?: DiaryRoute
+        pendingAction.value = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_ACTION)
         lifecycleScope.launch(Dispatchers.IO) {
             LessonAlarmScheduler.scheduleNext(applicationContext)
         }
@@ -52,6 +54,7 @@ class MainActivity : ComponentActivity() {
                 initialValue = SentinelLoadingSession,
             )
             val deepLink by pendingDeepLink.collectAsStateWithLifecycle()
+            val action by pendingAction.collectAsStateWithLifecycle()
 
             GranitTheme(
                 themeMode = prefs.themeMode,
@@ -72,6 +75,8 @@ class MainActivity : ComponentActivity() {
                             initialTab = initialTab,
                             pendingDeepLink = deepLink,
                             onConsumeDeepLink = { pendingDeepLink.value = null },
+                            pendingAction = action,
+                            onConsumeAction = { pendingAction.value = null },
                         )
                     }
                 }
@@ -84,6 +89,9 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         extractTargetRoute(intent)?.let { target ->
             pendingDeepLink.value = target
+        }
+        intent.getStringExtra(NotificationHelper.EXTRA_OPEN_ACTION)?.let { action ->
+            pendingAction.value = action
         }
     }
 

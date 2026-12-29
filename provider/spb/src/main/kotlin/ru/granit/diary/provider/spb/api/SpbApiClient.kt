@@ -14,6 +14,7 @@ import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.contract.DiaryRemoteSource
@@ -27,8 +28,10 @@ import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.model.entity.PeriodType
 import ru.granit.diary.core.model.entity.Student
 import ru.granit.diary.core.model.entity.Teacher
+import ru.granit.diary.provider.spb.SpbExtraKeys
 import ru.granit.diary.provider.spb.mapper.SpbMappers
 import ru.granit.diary.provider.spb.session.SessionExpiredDetector
+import ru.granit.diary.provider.spb.session.SpbCookieRotator
 import ru.granit.diary.provider.spb.session.SpbSessionConfig
 
 /**
@@ -63,12 +66,25 @@ class SpbApiClient internal constructor(
         )
         if (result is DiaryResult.Success) {
             result.data.forEach { st ->
-                if (st.groupId.isNotBlank()) {
-                    educationToGroupId[st.id] = st.groupId
+                val groupId = st.extras[SpbExtraKeys.GROUP_ID].orEmpty()
+                if (groupId.isNotBlank()) {
+                    educationToGroupId[st.id] = groupId
                 }
             }
         }
         return result
+    }
+
+    override suspend fun checkSession(): DiaryResult<Boolean> {
+        val result = executeJsonGet(
+            path = SpbEndpoints.RELATED_STUDENTS,
+            params = listOf("p_page" to "1"),
+            parser = { raw -> SpbMappers.parseStudentsJson(raw) },
+        )
+        return when (result) {
+            is DiaryResult.Success -> DiaryResult.Success(true)
+            is DiaryResult.Failure -> DiaryResult.Failure(result.error)
+        }
     }
 
     override suspend fun fetchTeachers(studentId: String): DiaryResult<List<Teacher>> =
@@ -115,10 +131,10 @@ class SpbApiClient internal constructor(
         }
         val teachersBySubject = loadTeachersBySubject(studentId)
 
-        val lessonsByDates = if (!groupId.isNullOrBlank()) {
+        val (lessonsByDates, datesSessionExpired) = if (!groupId.isNullOrBlank()) {
             fetchLessonsByDatesPaginated(studentId, groupId, from, to, subjectNames, teachersBySubject)
         } else {
-            emptyList()
+            emptyList<Lesson>() to false
         }
 
         val eduParams = listOf(
@@ -163,6 +179,7 @@ class SpbApiClient internal constructor(
         }
 
         return when {
+            datesSessionExpired -> DiaryResult.Failure(DiaryError.SessionExpired)
             scheduleResult is DiaryResult.Failure && scheduleResult.error is DiaryError.SessionExpired -> scheduleResult
             lessonsEduResult is DiaryResult.Failure && lessonsEduResult.error is DiaryError.SessionExpired -> lessonsEduResult
             scheduleResult is DiaryResult.Success || lessonsEduResult is DiaryResult.Success -> DiaryResult.Success(emptyList())
@@ -206,11 +223,9 @@ class SpbApiClient internal constructor(
                     allGrades += result.data.second
                 }
                 is DiaryResult.Failure -> {
-                    return if (allGrades.isNotEmpty()) {
-                        DiaryResult.Success(allGrades.distinctBy { it.id })
-                    } else {
-                        result
-                    }
+                    // Не возвращаем неполный список при ошибке пагинации, чтобы DiaryRepository
+                    // не удалил существующие оценки периода из локального кэша Room.
+                    return result
                 }
             }
             page++
@@ -310,8 +325,9 @@ class SpbApiClient internal constructor(
         to: LocalDate,
         subjectNames: Map<String, String>,
         teachersBySubject: Map<String, String>,
-    ): List<Lesson> {
+    ): Pair<List<Lesson>, Boolean> {
         val collected = mutableListOf<Lesson>()
+        var sessionExpired = false
         var page = 1
         var totalPages = 1
         while (page <= totalPages && page <= 10) {
@@ -342,11 +358,16 @@ class SpbApiClient internal constructor(
                     totalPages = result.data.first
                     collected += result.data.second
                 }
-                is DiaryResult.Failure -> break
+                is DiaryResult.Failure -> {
+                    if (result.error is DiaryError.SessionExpired) {
+                        sessionExpired = true
+                    }
+                    break
+                }
             }
             page++
         }
-        return collected
+        return collected to sessionExpired
     }
 
     private fun buildFallbackPeriods(today: LocalDate): List<Period> {
@@ -358,7 +379,8 @@ class SpbApiClient internal constructor(
         val h1 = Period("h1", "1 полуг.", "1 полугодие", PeriodType.SEMESTER, q1.startDate, q2.endDate)
         val h2 = Period("h2", "2 полуг.", "2 полугодие", PeriodType.SEMESTER, q3.startDate, q4.endDate)
         val yr = Period("year", "Год", "Учебный год", PeriodType.YEAR, q1.startDate, q4.endDate)
-        val current = listOf(q1, q2, q3, q4).firstOrNull { !today.isBefore(it.startDate) && !today.isAfter(it.endDate) } ?: q2
+        val fallbackCurrent = if (today.monthValue in 6..8) q4 else q1
+        val current = listOf(q1, q2, q3, q4).firstOrNull { !today.isBefore(it.startDate) && !today.isAfter(it.endDate) } ?: fallbackCurrent
         return listOf(q1, q2, q3, q4, h1, h2, yr).map { it.copy(isCurrent = it.id == current.id) }
     }
 
@@ -379,14 +401,16 @@ class SpbApiClient internal constructor(
                 headers.forEach { (key, value) -> header(key, value) }
                 params.forEach { (key, value) -> parameter(key, value) }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: IOException) {
             return DiaryResult.Failure(DiaryError.NetworkUnavailable)
         } catch (t: Throwable) {
             return DiaryResult.Failure(DiaryError.Unknown(t.message))
         }
 
-        // Скользящее обновление кук сессии (X-JWT-Token, sso-key) из Set-Cookie
-        val rotated = persistRotatedCookies(response.headers.getAll(HttpHeaders.SetCookie).orEmpty())
+        // Потокобезопасное скользящее обновление кук сессии (X-JWT-Token, sso-key) из Set-Cookie
+        val rotated = SpbCookieRotator.persist(sessionStorage, response.headers.getAll(HttpHeaders.SetCookie).orEmpty())
 
         val bodyText = try {
             response.bodyAsText()
@@ -420,36 +444,6 @@ class SpbApiClient internal constructor(
         } catch (e: IllegalArgumentException) {
             DiaryResult.Failure(DiaryError.ParseError(e.message))
         }
-    }
-
-    private suspend fun persistRotatedCookies(setCookieHeaders: List<String>): Boolean {
-        if (setCookieHeaders.isEmpty()) return false
-        val current = sessionStorage.getSession() ?: return false
-        if (current.isDemoMode) return false
-
-        val updates = mutableMapOf<String, String>()
-        for (rawHeader in setCookieHeaders) {
-            val pair = rawHeader.substringBefore(";").trim()
-            val eqIdx = pair.indexOf('=')
-            if (eqIdx <= 0) continue
-            val name = pair.substring(0, eqIdx).trim()
-            val value = pair.substring(eqIdx + 1).trim().trim('"')
-            if (name.isEmpty() || value.isEmpty()) continue
-            val lower = value.lowercase()
-            if (lower == "deleted" || lower == "null" || lower == "none") continue
-            if (current.cookies[name] != value) {
-                updates[name] = value
-            }
-        }
-        if (updates.isEmpty()) return false
-
-        sessionStorage.saveSession(
-            current.copy(
-                cookies = current.cookies + updates,
-                updatedAtEpochMillis = System.currentTimeMillis(),
-            ),
-        )
-        return true
     }
 
     companion object {

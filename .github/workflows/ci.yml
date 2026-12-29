@@ -8,6 +8,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -23,8 +27,26 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run tests and build debug APK
-        run: ./gradlew test assembleDebug --no-daemon
+      - name: Run unit tests, build debug APK and run lint
+        run: ./gradlew test assembleDebug lintDebug --no-daemon
+
+      - name: Upload test & lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports
+          if-no-files-found: ignore
+          path: |
+            **/build/reports/lint-results-*.html
+            **/build/reports/lint-results-*.xml
+            **/build/reports/tests/test*/**
+
+      - name: Upload debug APK
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: granit-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
 
   release-build:
     needs: build-and-test

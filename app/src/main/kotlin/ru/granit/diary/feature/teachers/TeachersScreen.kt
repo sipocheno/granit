@@ -323,6 +323,47 @@ private fun TeacherDetailsSheetContent(
             }
         }
 
+        if (item.periodTrends.size >= 2) {
+            Text(
+                text = "Динамика по четвертям",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    item.periodTrends.forEach { trend ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = trend.periodTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = trend.average?.let(DateFormatting::formatAverage) ?: "—",
+                                style = MaterialTheme.typography.titleMedium.tabular().copy(fontWeight = FontWeight.Bold),
+                                color = palette.forAverage(trend.average, threshold).content,
+                            )
+                            Text(
+                                text = "${trend.gradesCount} оц.",
+                                style = MaterialTheme.typography.labelSmall.tabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (item.subjectStats.isNotEmpty()) {
             Text(
                 text = "Предметы",

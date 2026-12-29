@@ -126,12 +126,6 @@ fun LessonCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        androidx.compose.foundation.layout.Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(ru.granit.diary.ui.theme.SubjectColors.colorFor(lesson.subjectName)),
-                        )
                         Text(
                             text = lesson.subjectName,
                             style = MaterialTheme.typography.titleMedium.copy(

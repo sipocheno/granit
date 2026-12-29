@@ -42,8 +42,8 @@ fun StudentEntity.toDomain(): Student = Student(
     shortName = shortName,
     className = className,
     schoolName = schoolName,
-    educationId = educationId,
-    groupId = groupId,
+    providerId = providerId,
+    extras = runCatching { storageJson.decodeFromString<Map<String, String>>(extrasJson) }.getOrDefault(emptyMap()),
 )
 
 fun Student.toEntity(): StudentEntity = StudentEntity(
@@ -52,8 +52,8 @@ fun Student.toEntity(): StudentEntity = StudentEntity(
     shortName = shortName,
     className = className,
     schoolName = schoolName,
-    educationId = educationId,
-    groupId = groupId,
+    providerId = providerId,
+    extrasJson = if (extras.isEmpty()) "{}" else storageJson.encodeToString(extras),
 )
 
 fun PeriodEntity.toDomain(): Period = Period(

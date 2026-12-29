@@ -57,8 +57,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.granit.diary.R
+import ru.granit.diary.core.model.contract.PortalAuthConfig
+import ru.granit.diary.core.model.contract.PortalDescriptor
 import ru.granit.diary.core.model.entity.Student
-import ru.granit.diary.provider.spb.session.SpbSessionConfig
 
 @Composable
 fun AuthScreen(
@@ -84,16 +85,29 @@ fun AuthScreen(
 
     when (state.step) {
         AuthStep.WELCOME -> WelcomeContent(
+            portals = state.availablePortals,
+            selectedPortalId = state.selectedPortalId,
+            onSelectPortal = viewModel::selectPortal,
             isLoading = state.isLoading,
             errorMessage = state.errorMessage,
-            onEsiaClick = viewModel::openEsiaLogin,
+            onEsiaClick = { viewModel.openEsiaLogin(state.selectedPortalId) },
             onDemoClick = viewModel::enterDemoMode,
             onBack = onCancel,
         )
-        AuthStep.WEB_LOGIN -> EsiaWebViewContent(
-            onBack = viewModel::backToWelcome,
-            onCookiesCaptured = viewModel::onCookiesCaptured,
-        )
+        AuthStep.WEB_LOGIN -> {
+            val config = state.activeAuthConfig
+            if (config != null) {
+                PortalWebViewContent(
+                    authConfig = config,
+                    portalName = state.availablePortals.firstOrNull { it.id == state.selectedPortalId }?.shortName
+                        ?: stringResource(R.string.auth_webview_title),
+                    onBack = viewModel::backToWelcome,
+                    onCookiesCaptured = viewModel::onCookiesCaptured,
+                )
+            } else {
+                LaunchedEffect(Unit) { viewModel.backToWelcome() }
+            }
+        }
         AuthStep.STUDENT_PICKER -> StudentPickerContent(
             students = state.students,
             isLoading = state.isLoading,
@@ -108,6 +122,9 @@ fun AuthScreen(
 
 @Composable
 private fun WelcomeContent(
+    portals: List<PortalDescriptor>,
+    selectedPortalId: String,
+    onSelectPortal: (String) -> Unit,
     isLoading: Boolean,
     errorMessage: String?,
     onEsiaClick: () -> Unit,
@@ -197,6 +214,51 @@ private fun WelcomeContent(
                     }
                 }
 
+                if (portals.size > 1) {
+                    Spacer(Modifier.height(16.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        portals.forEach { portal ->
+                            val isSelected = portal.id == selectedPortalId
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSelectPortal(portal.id) },
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                    Text(
+                                        text = portal.displayName,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                    Text(
+                                        text = portal.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (errorMessage != null) {
                     Spacer(Modifier.height(16.dp))
                     Surface(
@@ -259,7 +321,9 @@ private fun WelcomeContent(
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun EsiaWebViewContent(
+private fun PortalWebViewContent(
+    authConfig: PortalAuthConfig,
+    portalName: String,
     onBack: () -> Unit,
     onCookiesCaptured: (Map<String, String>, String) -> Unit,
 ) {
@@ -269,7 +333,7 @@ private fun EsiaWebViewContent(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.auth_webview_title)) },
+                title = { Text(portalName) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -297,7 +361,7 @@ private fun EsiaWebViewContent(
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.userAgentString = SpbSessionConfig.DEFAULT_USER_AGENT
+                        settings.userAgentString = authConfig.defaultUserAgent
                         cookieManager.setAcceptThirdPartyCookies(this, true)
                         val ua = settings.userAgentString
 
@@ -309,16 +373,12 @@ private fun EsiaWebViewContent(
                             private fun tryCaptureCookies(url: String?) {
                                 if (url == null || captured) return
                                 val lowerUrl = url.lowercase()
-                                val isPortalHost = url.startsWith(SpbSessionConfig.BASE_URL)
-                                val isAuthFlow = "/login" in lowerUrl ||
-                                    "/auth" in lowerUrl ||
-                                    "/esia" in lowerUrl ||
-                                    "/callback" in lowerUrl ||
-                                    "esia.gosuslugi.ru" in lowerUrl
+                                val isPortalHost = url.startsWith(authConfig.baseUrl)
+                                val isAuthFlow = authConfig.authFlowMarkers.any { it in lowerUrl }
                                 if (!isPortalHost || isAuthFlow) return
 
                                 cookieManager.flush()
-                                val rawCookie = cookieManager.getCookie(SpbSessionConfig.BASE_URL).orEmpty()
+                                val rawCookie = cookieManager.getCookie(authConfig.baseUrl).orEmpty()
                                 val parsed = rawCookie.split(";")
                                     .mapNotNull { part ->
                                         val idx = part.indexOf('=')
@@ -326,15 +386,13 @@ private fun EsiaWebViewContent(
                                         part.substring(0, idx).trim() to part.substring(idx + 1).trim()
                                     }
                                     .toMap()
-                                // Ждём реальные авторизационные куки портала, чтобы не захватить промежуточные куки до завершения входа ЕСИА
-                                val hasAuthCookie = parsed.keys.any { key ->
-                                    val k = key.lowercase()
-                                    k == "x-jwt-token" || k == "sso-key" || "jwt" in k
-                                }
-                                val isAppSection = "/estimate" in lowerUrl ||
-                                    "/journal" in lowerUrl ||
-                                    "/diary" in lowerUrl ||
-                                    "/profile" in lowerUrl
+                                // Ждём реальные авторизационные куки портала, чтобы не захватить промежуточные куки до завершения входа
+                                val hasAuthCookie = authConfig.authCookieMarkers.isNotEmpty() &&
+                                    parsed.keys.any { key ->
+                                        val k = key.lowercase()
+                                        authConfig.authCookieMarkers.any { marker -> k == marker || marker in k }
+                                    }
+                                val isAppSection = authConfig.appSectionMarkers.any { it in lowerUrl }
                                 if (hasAuthCookie || (isAppSection && parsed.isNotEmpty())) {
                                     captured = true
                                     onCookiesCaptured(parsed, ua)
@@ -356,7 +414,7 @@ private fun EsiaWebViewContent(
                                 request: WebResourceRequest?,
                             ): Boolean = false
                         }
-                        loadUrl(SpbSessionConfig.LOGIN_URL)
+                        loadUrl(authConfig.loginUrl)
                     }
                 },
             )

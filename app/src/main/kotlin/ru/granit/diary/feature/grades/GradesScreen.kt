@@ -40,6 +40,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +57,7 @@ import ru.granit.diary.core.model.calculator.GradeDistribution
 import ru.granit.diary.core.model.calculator.RussianPlural
 import ru.granit.diary.core.model.entity.Grade
 import ru.granit.diary.data.DateFormatting
+import ru.granit.diary.navigation.granitSharedBounds
 import ru.granit.diary.ui.components.AverageBadge
 import ru.granit.diary.ui.components.GradeBadge
 import ru.granit.diary.ui.components.PeriodChipsRow
@@ -135,39 +139,52 @@ fun GradesScreen(
                 }
             }
 
+            val isWide = ru.granit.diary.ui.theme.rememberIsWideWindow()
+            var wideSelectedSubjectId by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = viewModel::refresh,
                 modifier = Modifier.weight(1f),
             ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    when (state.viewMode) {
-                        GradesViewMode.BY_SUBJECT -> {
-                            item(key = "summary") {
-                                GradesSummaryCard(
-                                    average = state.overallAverage,
-                                    threshold = state.roundingThreshold,
-                                    distribution = state.distribution,
-                                )
-                            }
-                            if (state.subjects.isEmpty()) {
-                                item(key = "empty") { EmptyGradesPlaceholder() }
-                            } else {
-                                items(state.subjects, key = { it.subjectId }) { row ->
-                                    SubjectRowCard(
-                                        row = row,
+                Row(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when (state.viewMode) {
+                            GradesViewMode.BY_SUBJECT -> {
+                                item(key = "summary") {
+                                    GradesSummaryCard(
+                                        average = state.overallAverage,
                                         threshold = state.roundingThreshold,
-                                        onClick = {
-                                            onOpenSubject(row.subjectId, row.subjectName, state.selectedPeriodId)
-                                        },
+                                        distribution = state.distribution,
                                     )
                                 }
+                                if (state.honorRollForecast.totalSubjects > 0) {
+                                    item(key = "honor_forecast") {
+                                        HonorRollForecastCard(forecast = state.honorRollForecast)
+                                    }
+                                }
+                                if (state.subjects.isEmpty()) {
+                                    item(key = "empty") { EmptyGradesPlaceholder() }
+                                } else {
+                                    items(state.subjects, key = { it.subjectId }) { row ->
+                                        SubjectRowCard(
+                                            row = row,
+                                            threshold = state.roundingThreshold,
+                                            onClick = {
+                                                if (isWide) {
+                                                    wideSelectedSubjectId = row.subjectId
+                                                } else {
+                                                    onOpenSubject(row.subjectId, row.subjectName, state.selectedPeriodId)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                             }
-                        }
 
                         GradesViewMode.FEED -> {
                             item(key = "summary") {
@@ -216,6 +233,11 @@ fun GradesScreen(
                                         onClick = { viewModel.selectAttendanceFilter(AttendanceFilter.REMARKS) },
                                         label = { Text(stringResource(R.string.attendance_remarks)) },
                                     )
+                                    FilterChip(
+                                        selected = state.attendanceFilter == AttendanceFilter.SPECIAL,
+                                        onClick = { viewModel.selectAttendanceFilter(AttendanceFilter.SPECIAL) },
+                                        label = { Text(stringResource(R.string.attendance_filter_special)) },
+                                    )
                                 }
                             }
                             if (state.attendanceItems.isEmpty()) {
@@ -244,8 +266,142 @@ fun GradesScreen(
                                 }
                             }
                         }
+                        }
+                    }
+
+                    if (isWide && state.viewMode == GradesViewMode.BY_SUBJECT) {
+                        val wideSubject = state.subjects.firstOrNull { it.subjectId == wideSelectedSubjectId }
+                            ?: state.subjects.firstOrNull()
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .fillMaxSize()
+                                .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 16.dp),
+                        ) {
+                            if (wideSubject == null) {
+                                Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                                    ru.granit.diary.ui.components.EmptyStateCard(
+                                        title = "Выберите предмет",
+                                        subtitle = "Здесь отобразятся оценки и переход в калькулятор",
+                                    )
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = wideSubject.subjectName,
+                                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        AverageBadge(average = wideSubject.average, threshold = state.roundingThreshold)
+                                    }
+                                    wideSubject.projectedFinal?.let { proj ->
+                                        Text(
+                                            text = stringResource(R.string.subject_projected_final, proj),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        wideSubject.grades.take(10).forEach { g ->
+                                            GradeBadge(rawValue = g.rawValue, numericValue = g.value, size = 32.dp)
+                                        }
+                                    }
+                                    androidx.compose.material3.Button(
+                                        onClick = {
+                                            onOpenSubject(wideSubject.subjectId, wideSubject.subjectName, state.selectedPeriodId)
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                    ) {
+                                        Text("Открыть калькулятор оценок")
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HonorRollForecastCard(
+    forecast: HonorRollForecast,
+) {
+    val palette = LocalGradePalette.current
+    val (headline, badgeColor) = when {
+        forecast.isExcellentTrack -> "Идёте на отличника" to palette.five
+        forecast.isGoodTrack -> "Идёте на хорошиста" to palette.four
+        forecast.borderlineToFour > 0 -> "Есть шанс выйти без троек" to palette.three
+        else -> "Прогноз четверти по предметам" to palette.neutral
+    }
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = headline,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = badgeColor.content,
+                )
+                Text(
+                    text = "${forecast.totalSubjects} предм.",
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "5: ${forecast.projectedFives}",
+                    style = MaterialTheme.typography.labelMedium.tabular().copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.five.content,
+                )
+                Text(
+                    text = "4: ${forecast.projectedFours}",
+                    style = MaterialTheme.typography.labelMedium.tabular().copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.four.content,
+                )
+                if (forecast.projectedThreesOrLess > 0) {
+                    Text(
+                        text = "≤3: ${forecast.projectedThreesOrLess}",
+                        style = MaterialTheme.typography.labelMedium.tabular().copy(fontWeight = FontWeight.SemiBold),
+                        color = palette.three.content,
+                    )
+                }
+            }
+            val hint = buildList {
+                if (forecast.borderlineToFive > 0) add("рядом с «5»: ${forecast.borderlineToFive}")
+                if (forecast.borderlineToFour > 0) add("рядом с «4»: ${forecast.borderlineToFour}")
+            }.joinToString(" · ")
+            if (hint.isNotBlank()) {
+                Text(
+                    text = "На границе — $hint",
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -376,6 +532,7 @@ private fun SubjectRowCard(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.granitSharedBounds("subject_${row.subjectId}"),
                 )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),

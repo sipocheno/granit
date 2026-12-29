@@ -48,10 +48,22 @@ private val HW_DONE_KEY = ActionParameters.Key<Boolean>("homework_done")
 class HomeworkWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetDataReader.loadTomorrowHomework()
+        val cfg = WidgetDataReader.loadInstanceConfig(context, id)
+        val snapshot = WidgetDataReader.loadTomorrowHomework(
+            studentIdOverride = cfg.studentId,
+            hideCompletedOverride = cfg.hideCompletedHomework,
+        )
+        val (_, darkTheme) = WidgetDataReader.loadGradePaletteConfig(context)
+        val scale = cfg.fontScalePercent / 100f
         provideContent {
             GlanceTheme {
-                HomeworkWidgetContent(context = context, snapshot = snapshot)
+                HomeworkWidgetContent(
+                    context = context,
+                    snapshot = snapshot,
+                    scale = scale,
+                    opacityPercent = cfg.opacityPercent,
+                    darkTheme = darkTheme,
+                )
             }
         }
     }
@@ -60,6 +72,9 @@ class HomeworkWidget : GlanceAppWidget() {
     private fun HomeworkWidgetContent(
         context: Context,
         snapshot: HomeworkWidgetSnapshot,
+        scale: Float,
+        opacityPercent: Int,
+        darkTheme: Boolean,
     ) {
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -69,7 +84,7 @@ class HomeworkWidget : GlanceAppWidget() {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(GlanceTheme.colors.widgetBackground)
+                .then(WidgetBackgroundFactory.modifier(context, opacityPercent, darkTheme, 20f))
                 .cornerRadius(20.dp)
                 .padding(14.dp),
         ) {
@@ -83,7 +98,7 @@ class HomeworkWidget : GlanceAppWidget() {
                     text = snapshot.headerTitle,
                     style = TextStyle(
                         color = GlanceTheme.colors.primary,
-                        fontSize = 13.sp,
+                        fontSize = (13f * scale).sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 1,
@@ -122,7 +137,7 @@ class HomeworkWidget : GlanceAppWidget() {
                 }
             } else {
                 snapshot.items.take(5).forEach { hw ->
-                    HomeworkWidgetRow(hw = hw)
+                    HomeworkWidgetRow(hw = hw, scale = scale)
                     Spacer(GlanceModifier.height(4.dp))
                 }
             }
@@ -130,7 +145,7 @@ class HomeworkWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun HomeworkWidgetRow(hw: Homework) {
+    private fun HomeworkWidgetRow(hw: Homework, scale: Float) {
         val nextState = !hw.isCompleted
         Row(
             modifier = GlanceModifier
@@ -162,7 +177,7 @@ class HomeworkWidget : GlanceAppWidget() {
                     text = hw.subjectName,
                     style = TextStyle(
                         color = if (hw.isCompleted) GlanceTheme.colors.onSurfaceVariant else GlanceTheme.colors.onSurface,
-                        fontSize = 12.sp,
+                        fontSize = (12f * scale).sp,
                         fontWeight = FontWeight.Bold,
                         textDecoration = if (hw.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                     ),
@@ -172,7 +187,7 @@ class HomeworkWidget : GlanceAppWidget() {
                     text = hw.text.replace("\n", " "),
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = (11f * scale).sp,
                         textDecoration = if (hw.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                     ),
                     maxLines = 1,

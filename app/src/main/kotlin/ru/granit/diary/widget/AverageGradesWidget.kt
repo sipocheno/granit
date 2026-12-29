@@ -31,25 +31,20 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import ru.granit.diary.MainActivity
+import ru.granit.diary.core.storage.prefs.GradeColorScheme
 import ru.granit.diary.sync.NotificationHelper
+import ru.granit.diary.ui.theme.buildGradePalette
 
-internal fun widgetGradeColor(rawValue: String, numericValue: Int?): Color =
-    when (rawValue.trim().lowercase()) {
-        "5" -> Color(0xFF22C55E)
-        "4" -> Color(0xFF3B82F6)
-        "3" -> Color(0xFFEAB308)
-        "2" -> Color(0xFFEF4444)
-        "!" -> Color(0xFFA855F7)
-        "н", "б", "уп" -> Color(0xFFEC4899)
-        "о" -> Color(0xFF06B6D4)
-        else -> when (numericValue) {
-            5 -> Color(0xFF22C55E)
-            4 -> Color(0xFF3B82F6)
-            3 -> Color(0xFFEAB308)
-            2 -> Color(0xFFEF4444)
-            else -> Color(0xFF94A3B8)
-        }
-    }
+internal fun widgetGradeColors(
+    rawValue: String,
+    numericValue: Int?,
+    scheme: GradeColorScheme = GradeColorScheme.CLASSIC,
+    darkTheme: Boolean = false,
+): Pair<Color, Color> {
+    val palette = buildGradePalette(scheme = scheme, darkTheme = darkTheme, harmonizeTarget = null)
+    val pair = palette.forRawGrade(rawValue, numericValue)
+    return pair.container to pair.content
+}
 
 /**
  * Виджет рабочего стола «Оценки» — общий средний балл и последние оценки.
@@ -57,10 +52,20 @@ internal fun widgetGradeColor(rawValue: String, numericValue: Int?): Color =
 class AverageGradesWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetDataReader.loadAverageGrades()
+        val cfg = WidgetDataReader.loadInstanceConfig(context, id)
+        val snapshot = WidgetDataReader.loadAverageGrades(studentIdOverride = cfg.studentId)
+        val (scheme, darkTheme) = WidgetDataReader.loadGradePaletteConfig(context)
+        val scale = cfg.fontScalePercent / 100f
         provideContent {
             GlanceTheme {
-                AverageGradesContent(context = context, snapshot = snapshot)
+                AverageGradesContent(
+                    context = context,
+                    snapshot = snapshot,
+                    scheme = scheme,
+                    darkTheme = darkTheme,
+                    scale = scale,
+                    opacityPercent = cfg.opacityPercent,
+                )
             }
         }
     }
@@ -69,6 +74,10 @@ class AverageGradesWidget : GlanceAppWidget() {
     private fun AverageGradesContent(
         context: Context,
         snapshot: AverageGradesSnapshot,
+        scheme: GradeColorScheme,
+        darkTheme: Boolean,
+        scale: Float,
+        opacityPercent: Int,
     ) {
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -78,7 +87,7 @@ class AverageGradesWidget : GlanceAppWidget() {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(GlanceTheme.colors.widgetBackground)
+                .then(WidgetBackgroundFactory.modifier(context, opacityPercent, darkTheme, 20f))
                 .cornerRadius(20.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .clickable(actionStartActivity(launchIntent)),
@@ -97,7 +106,7 @@ class AverageGradesWidget : GlanceAppWidget() {
                 text = snapshot.averageText,
                 style = TextStyle(
                     color = GlanceTheme.colors.primary,
-                    fontSize = 26.sp,
+                    fontSize = (26f * scale).sp,
                     fontWeight = FontWeight.Bold,
                 ),
                 maxLines = 1,
@@ -107,18 +116,18 @@ class AverageGradesWidget : GlanceAppWidget() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     snapshot.recentGrades.forEachIndexed { idx, grade ->
                         if (idx > 0) Spacer(GlanceModifier.width(4.dp))
-                        val badgeColor = widgetGradeColor(grade.rawValue, grade.value)
+                        val (badgeBg, badgeFg) = widgetGradeColors(grade.rawValue, grade.value, scheme, darkTheme)
                         Box(
                             modifier = GlanceModifier
                                 .size(22.dp)
                                 .cornerRadius(6.dp)
-                                .background(ColorProvider(badgeColor)),
+                                .background(ColorProvider(badgeBg)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = grade.rawValue,
                                 style = TextStyle(
-                                    color = ColorProvider(Color.White),
+                                    color = ColorProvider(badgeFg),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                 ),

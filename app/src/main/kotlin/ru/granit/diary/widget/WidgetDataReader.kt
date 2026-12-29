@@ -1,7 +1,10 @@
 package ru.granit.diary.widget
 
 import android.content.Context
+import androidx.glance.GlanceId
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.updateAll
+import ru.granit.diary.core.storage.prefs.WidgetInstanceConfig
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
@@ -13,6 +16,8 @@ import ru.granit.diary.core.model.calculator.RussianPlural
 import ru.granit.diary.core.model.entity.Grade
 import ru.granit.diary.core.model.entity.Homework
 import ru.granit.diary.core.model.entity.Lesson
+import ru.granit.diary.core.storage.prefs.GradeColorScheme
+import ru.granit.diary.core.storage.prefs.ThemeMode
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
@@ -47,8 +52,30 @@ object WidgetDataReader : KoinComponent {
     private val repository: DiaryRepository by inject()
     private val preferencesStore: UserPreferencesStore by inject()
 
-    suspend fun loadNextLesson(): NextLessonSnapshot {
-        val studentId = repository.getSession()?.selectedStudentId
+    suspend fun loadGradePaletteConfig(context: Context): Pair<GradeColorScheme, Boolean> {
+        val prefs = preferencesStore.getPreferences()
+        val isDark = when (prefs.themeMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> {
+                val night = context.resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                night == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            }
+        }
+        return prefs.gradeColorScheme to isDark
+    }
+
+    suspend fun loadInstanceConfig(context: Context, id: GlanceId): WidgetInstanceConfig {
+        val prefs = preferencesStore.getPreferences()
+        val appWidgetId = runCatching {
+            GlanceAppWidgetManager(context).getAppWidgetId(id)
+        }.getOrDefault(-1)
+        return prefs.widgetConfigs[appWidgetId.toString()] ?: WidgetInstanceConfig()
+    }
+
+    suspend fun loadNextLesson(studentIdOverride: String? = null): NextLessonSnapshot {
+        val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
             ?: return NextLessonSnapshot(
                 title = "Гранит",
                 subtitle = "Войдите в дневник",
@@ -110,8 +137,8 @@ object WidgetDataReader : KoinComponent {
         }
     }
 
-    suspend fun loadDaySchedule(): DayScheduleSnapshot {
-        val studentId = repository.getSession()?.selectedStudentId
+    suspend fun loadDaySchedule(studentIdOverride: String? = null): DayScheduleSnapshot {
+        val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
             ?: return DayScheduleSnapshot(
                 headerTitle = "Дневник «Гранит»",
                 lessons = emptyList(),
@@ -155,8 +182,11 @@ object WidgetDataReader : KoinComponent {
         return ((elapsedSeconds * 100L) / totalSeconds).toInt().coerceIn(0, 100)
     }
 
-    suspend fun loadTomorrowHomework(): HomeworkWidgetSnapshot {
-        val studentId = repository.getSession()?.selectedStudentId
+    suspend fun loadTomorrowHomework(
+        studentIdOverride: String? = null,
+        hideCompletedOverride: Boolean = false,
+    ): HomeworkWidgetSnapshot {
+        val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
             ?: return HomeworkWidgetSnapshot(headerTitle = "Домашка", items = emptyList())
         val prefs = preferencesStore.getPreferences()
         val today = LocalDate.now()
@@ -169,7 +199,7 @@ object WidgetDataReader : KoinComponent {
             DateFormatting.nextSchoolDay(today, prefs.weekDays)
         }
         val rawItems = repository.getHomeworksForDate(studentId, targetDate)
-        val filtered = if (prefs.widgetShowOnlyUndoneHomework) {
+        val filtered = if (prefs.widgetShowOnlyUndoneHomework || hideCompletedOverride) {
             rawItems.filter { !it.isCompleted }
         } else {
             rawItems
@@ -179,8 +209,8 @@ object WidgetDataReader : KoinComponent {
         return HomeworkWidgetSnapshot(headerTitle = header, items = items)
     }
 
-    suspend fun loadAverageGrades(): AverageGradesSnapshot {
-        val studentId = repository.getSession()?.selectedStudentId
+    suspend fun loadAverageGrades(studentIdOverride: String? = null): AverageGradesSnapshot {
+        val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
             ?: return AverageGradesSnapshot(averageText = "—", periodTitle = "Гранит", recentGrades = emptyList())
         val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
         val current = periods.firstOrNull { it.isCurrent } ?: periods.firstOrNull()

@@ -54,6 +54,7 @@ import ru.granit.diary.R
 import ru.granit.diary.core.model.calculator.AveragePoint
 import ru.granit.diary.core.model.calculator.GradeCalculator
 import ru.granit.diary.data.DateFormatting
+import ru.granit.diary.navigation.granitSharedBounds
 import ru.granit.diary.ui.components.GradeBadge
 import ru.granit.diary.ui.theme.LocalGradePalette
 import ru.granit.diary.ui.theme.tabular
@@ -80,6 +81,7 @@ fun SubjectScreen(
                     Text(
                         text = state.subjectName,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.granitSharedBounds("subject_${state.subjectId}"),
                     )
                 },
                 navigationIcon = {

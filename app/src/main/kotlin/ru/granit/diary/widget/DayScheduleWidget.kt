@@ -29,6 +29,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import ru.granit.diary.MainActivity
+import ru.granit.diary.core.storage.prefs.GradeColorScheme
 import ru.granit.diary.data.DateFormatting
 
 /**
@@ -38,10 +39,20 @@ import ru.granit.diary.data.DateFormatting
 class DayScheduleWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetDataReader.loadDaySchedule()
+        val cfg = WidgetDataReader.loadInstanceConfig(context, id)
+        val snapshot = WidgetDataReader.loadDaySchedule(studentIdOverride = cfg.studentId)
+        val (scheme, darkTheme) = WidgetDataReader.loadGradePaletteConfig(context)
+        val scale = cfg.fontScalePercent / 100f
         provideContent {
             GlanceTheme {
-                DayScheduleContent(context = context, snapshot = snapshot)
+                DayScheduleContent(
+                    context = context,
+                    snapshot = snapshot,
+                    scheme = scheme,
+                    darkTheme = darkTheme,
+                    scale = scale,
+                    opacityPercent = cfg.opacityPercent,
+                )
             }
         }
     }
@@ -50,6 +61,10 @@ class DayScheduleWidget : GlanceAppWidget() {
     private fun DayScheduleContent(
         context: Context,
         snapshot: DayScheduleSnapshot,
+        scheme: GradeColorScheme,
+        darkTheme: Boolean,
+        scale: Float,
+        opacityPercent: Int,
     ) {
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -58,7 +73,7 @@ class DayScheduleWidget : GlanceAppWidget() {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(GlanceTheme.colors.widgetBackground)
+                .then(WidgetBackgroundFactory.modifier(context, opacityPercent, darkTheme, 22f))
                 .cornerRadius(22.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .clickable(actionStartActivity(launchIntent)),
@@ -103,7 +118,7 @@ class DayScheduleWidget : GlanceAppWidget() {
                             text = if (lesson.isCancelled) "${lesson.subjectName} (отменён)" else lesson.subjectName,
                             style = TextStyle(
                                 color = if (lesson.isCancelled) GlanceTheme.colors.onSurfaceVariant else GlanceTheme.colors.onSurface,
-                                fontSize = 12.sp,
+                                fontSize = (12f * scale).sp,
                                 fontWeight = FontWeight.Medium,
                             ),
                             maxLines = 2,
@@ -128,7 +143,7 @@ class DayScheduleWidget : GlanceAppWidget() {
                                     Text(
                                         text = grade.rawValue,
                                         style = TextStyle(
-                                            color = ColorProvider(widgetGradeColor(grade.rawValue, grade.value)),
+                                            color = ColorProvider(widgetGradeColors(grade.rawValue, grade.value, scheme, darkTheme).second),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                         ),

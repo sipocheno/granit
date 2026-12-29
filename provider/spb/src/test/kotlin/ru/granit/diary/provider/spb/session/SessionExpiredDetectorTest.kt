@@ -42,6 +42,17 @@ class SessionExpiredDetectorTest {
     }
 
     @Test
+    fun `detects maintenance html page as portal maintenance not session expired`() {
+        val error = SessionExpiredDetector.detectHttpError(
+            statusCode = 200,
+            locationHeader = null,
+            contentType = "text/html; charset=utf-8",
+            bodyPreview = "<!DOCTYPE html><html><body>На портале ведутся технические работы</body></html>",
+        )
+        assertEquals(DiaryError.PortalMaintenance, error)
+    }
+
+    @Test
     fun `normal JSON 200 returns no error`() {
         val error = SessionExpiredDetector.detectHttpError(200, null, "application/json", "{\"data\":{}}")
         assertNull(error)

@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import androidx.core.net.toUri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -39,14 +41,54 @@ class NotificationHelper(private val context: Context) {
         channels.forEach { manager.createNotificationChannel(it) }
     }
 
-    fun showNewGradesNotification(grades: List<Grade>) {
+    fun ensureSubjectGradeChannel(
+        subjectId: String,
+        subjectName: String,
+        soundUri: String?,
+        isPriority: Boolean,
+    ): String {
+        if (soundUri.isNullOrBlank() && !isPriority) return CHANNEL_GRADES_ID
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val prefix = "granit_subj_${subjectId}_"
+        val channelId = "${prefix}${soundUri?.hashCode() ?: 0}_${if (isPriority) "hi" else "def"}"
+        if (manager.getNotificationChannel(channelId) == null) {
+            // Удаляем устаревшие каналы этого же предмета, чтобы они не копились в настройках системы
+            manager.notificationChannels
+                .filter { it.id.startsWith(prefix) && it.id != channelId }
+                .forEach { manager.deleteNotificationChannel(it.id) }
+            val importance = if (isPriority) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT
+            val channel = NotificationChannel(channelId, "Оценки: $subjectName", importance).apply {
+                description = "Персональные уведомления по предмету «$subjectName»"
+                if (!soundUri.isNullOrBlank()) {
+                    val attrs = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    try {
+                        setSound(soundUri.toUri(), attrs)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            manager.createNotificationChannel(channel)
+        }
+        return channelId
+    }
+
+    fun showNewGradesNotification(
+        grades: List<Grade>,
+        prioritySubjects: Set<String> = emptySet(),
+        subjectSounds: Map<String, String> = emptyMap(),
+    ) {
         if (grades.isEmpty() || !canPostNotifications()) return
         ensureChannels()
 
         val bySubject = grades.groupBy { it.subjectId }
-        val mgr = NotificationManagerCompat.from(context)
         bySubject.forEach { (subjectId, subjectGrades) ->
             val subjectName = subjectGrades.first().subjectName
+            val isPriority = subjectId in prioritySubjects
+            val customSound = subjectSounds[subjectId]
+            val channelId = ensureSubjectGradeChannel(subjectId, subjectName, customSound, isPriority)
             val groupKey = "granit_group_grades"
             val notifId = 1100 + (subjectId.hashCode() and 0x0FFF)
             val openSubject = subjectPendingIntent(notifId, subjectId, subjectName)
@@ -60,16 +102,20 @@ class NotificationHelper(private val context: Context) {
             } else {
                 subjectGrades.joinToString(", ") { it.rawValue }
             }
-            val n = NotificationCompat.Builder(context, CHANNEL_GRADES_ID)
+            val n = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(context.getString(R.string.notification_new_grade_title, subjectName))
+                .setContentTitle(
+                    if (isPriority) "★ ${context.getString(R.string.notification_new_grade_title, subjectName)}"
+                    else context.getString(R.string.notification_new_grade_title, subjectName),
+                )
                 .setContentText(text)
+                .setPriority(if (isPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
                 .setGroup(groupKey)
                 .setContentIntent(openSubject)
                 .addAction(0, context.getString(R.string.notification_open_subject), openSubject)
                 .build()
-            mgr.notify(notifId, n)
+            safeNotify(notifId, n)
         }
 
         if (bySubject.size > 1) {
@@ -82,7 +128,7 @@ class NotificationHelper(private val context: Context) {
                 .setAutoCancel(true)
                 .setContentIntent(tabPendingIntent(NOTIFICATION_ID_GRADES, TAB_GRADES))
                 .build()
-            mgr.notify(NOTIFICATION_ID_GRADES, summary)
+            safeNotify(NOTIFICATION_ID_GRADES, summary)
         }
     }
 
@@ -106,14 +152,13 @@ class NotificationHelper(private val context: Context) {
                 .setContentIntent(openSubject)
                 .addAction(0, context.getString(R.string.notification_open_subject), openSubject)
                 .build()
-            mgr.notify(notifId, n)
+            safeNotify(notifId, n)
         }
     }
 
     fun showNewHomeworkNotification(items: List<Homework>) {
         if (items.isEmpty() || !canPostNotifications()) return
         ensureChannels()
-        val mgr = NotificationManagerCompat.from(context)
         val openHw = tabPendingIntent(NOTIFICATION_ID_HOMEWORK, TAB_HOMEWORK)
         if (items.size == 1) {
             val hw = items.first()
@@ -138,7 +183,7 @@ class NotificationHelper(private val context: Context) {
                 .addAction(0, context.getString(R.string.notification_open_subject), openSubject)
                 .addAction(0, context.getString(R.string.action_done), markDonePending)
                 .build()
-            mgr.notify(NOTIFICATION_ID_HOMEWORK, n)
+            safeNotify(NOTIFICATION_ID_HOMEWORK, n)
         } else {
             val inbox = NotificationCompat.InboxStyle()
             items.take(5).forEach { inbox.addLine("${it.subjectName}: ${it.text.take(60)}") }
@@ -150,14 +195,13 @@ class NotificationHelper(private val context: Context) {
                 .setAutoCancel(true)
                 .setContentIntent(openHw)
                 .build()
-            mgr.notify(NOTIFICATION_ID_HOMEWORK, n)
+            safeNotify(NOTIFICATION_ID_HOMEWORK, n)
         }
     }
 
     fun showScheduleChangesNotification(changes: List<ScheduleChange>) {
         if (changes.isEmpty() || !canPostNotifications()) return
         ensureChannels()
-        val mgr = NotificationManagerCompat.from(context)
         val openDiary = tabPendingIntent(NOTIFICATION_ID_SCHEDULE, TAB_DIARY)
         val inbox = NotificationCompat.InboxStyle()
         changes.take(5).forEach { inbox.addLine(it.description) }
@@ -176,7 +220,7 @@ class NotificationHelper(private val context: Context) {
                 subjectPendingIntent(NOTIFICATION_ID_SCHEDULE + 1, first.subjectId, first.subjectName),
             )
         }
-        mgr.notify(NOTIFICATION_ID_SCHEDULE, builder.build())
+        safeNotify(NOTIFICATION_ID_SCHEDULE, builder.build())
     }
 
     fun showEveningDigestNotification(
@@ -201,7 +245,31 @@ class NotificationHelper(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(tabPendingIntent(NOTIFICATION_ID_DIGEST, TAB_HOMEWORK))
             .build()
-        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_DIGEST, n)
+        safeNotify(NOTIFICATION_ID_DIGEST, n)
+    }
+
+    fun showMorningBriefingNotification(
+        lessonsCount: Int,
+        firstLessonSummary: String,
+        remindersText: String?,
+    ) {
+        if (!canPostNotifications()) return
+        ensureChannels()
+        val body = buildString {
+            append("${RussianPlural.lessons(lessonsCount)} · $firstLessonSummary")
+            if (!remindersText.isNullOrBlank()) {
+                append("\n$remindersText")
+            }
+        }
+        val n = NotificationCompat.Builder(context, CHANNEL_DIGEST_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
+            .setContentTitle("Утренний брифинг")
+            .setContentText("${RussianPlural.lessons(lessonsCount)} · $firstLessonSummary")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(tabPendingIntent(NOTIFICATION_ID_MORNING, TAB_DIARY))
+            .build()
+        safeNotify(NOTIFICATION_ID_MORNING, n)
     }
 
     fun showLessonNoteReminder(lessonId: String, text: String) {
@@ -217,7 +285,7 @@ class NotificationHelper(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(tabPendingIntent(notifId, TAB_DIARY))
             .build()
-        NotificationManagerCompat.from(context).notify(notifId, n)
+        safeNotify(notifId, n)
     }
 
     fun updateLessonTimerNotification(
@@ -264,7 +332,15 @@ class NotificationHelper(private val context: Context) {
                 builder.setProgress(100, safeProgress, false)
             }
         }
-        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_LESSON_TIMER, builder.build())
+        safeNotify(NOTIFICATION_ID_LESSON_TIMER, builder.build())
+    }
+
+    private fun safeNotify(id: Int, notification: android.app.Notification) {
+        if (!canPostNotifications()) return
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+        } catch (_: SecurityException) {
+        }
     }
 
     fun cancelLessonTimerNotification() {
@@ -327,8 +403,12 @@ class NotificationHelper(private val context: Context) {
         const val NOTIFICATION_ID_SCHEDULE = 1003
         const val NOTIFICATION_ID_DIGEST = 1004
         const val NOTIFICATION_ID_LESSON_TIMER = 1005
+        const val NOTIFICATION_ID_MORNING = 1006
 
         const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val EXTRA_OPEN_ACTION = "extra_open_action"
+        const val ACTION_ADD_HOMEWORK = "add_homework"
+        const val ACTION_SEARCH = "search"
         const val EXTRA_OPEN_SUBJECT_ID = "extra_open_subject_id"
         const val EXTRA_OPEN_SUBJECT_NAME = "extra_open_subject_name"
         const val TAB_DIARY = "diary"

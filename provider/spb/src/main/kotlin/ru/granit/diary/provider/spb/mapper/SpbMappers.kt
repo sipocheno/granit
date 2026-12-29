@@ -24,6 +24,8 @@ import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.model.entity.PeriodType
 import ru.granit.diary.core.model.entity.Student
 import ru.granit.diary.core.model.entity.Teacher
+import ru.granit.diary.core.model.contract.PortalIds
+import ru.granit.diary.provider.spb.SpbExtraKeys
 import ru.granit.diary.provider.spb.api.SpbEndpoints
 import ru.granit.diary.provider.spb.session.SpbSessionConfig
 
@@ -80,12 +82,16 @@ internal object SpbMappers {
                         shortName = shortName,
                         className = groupName,
                         schoolName = instName,
-                        educationId = eduId,
-                        groupId = groupId,
+                        providerId = PortalIds.SPB,
+                        extras = buildMap {
+                            put(SpbExtraKeys.EDUCATION_ID, eduId)
+                            if (groupId.isNotBlank()) put(SpbExtraKeys.GROUP_ID, groupId)
+                        },
                     )
                 }
             } else {
                 val eduId = child.pickStr("education_id", "id")
+                val groupId = child.pickStr("group_id")
                 if (eduId.isNotBlank() && seenIds.add(eduId)) {
                     result += Student(
                         id = eduId,
@@ -93,8 +99,11 @@ internal object SpbMappers {
                         shortName = shortName,
                         className = child.pickStr("group_name", "class_name"),
                         schoolName = child.pickStr("institution_name", "school_name"),
-                        educationId = eduId,
-                        groupId = child.pickStr("group_id"),
+                        providerId = PortalIds.SPB,
+                        extras = buildMap {
+                            put(SpbExtraKeys.EDUCATION_ID, eduId)
+                            if (groupId.isNotBlank()) put(SpbExtraKeys.GROUP_ID, groupId)
+                        },
                     )
                 }
             }

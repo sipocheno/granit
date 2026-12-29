@@ -94,6 +94,9 @@ object GradeCalculator {
         virtualGrades = virtualGrades.map { VirtualGrade(it, 1.0) },
     )
 
+    private fun safeWeight(weight: Double): Double =
+        if (weight.isFinite() && weight > 0.0) weight else 1.0
+
     fun calculateAverageWeighted(
         grades: List<Grade>,
         excludedGradeIds: Set<String> = emptySet(),
@@ -106,14 +109,14 @@ object GradeCalculator {
             if (grade.id in excludedGradeIds) continue
             val value = grade.value ?: continue
             if (value !in 2..5) continue
-            val weight = grade.weight.takeIf { it > 0.0 } ?: 1.0
+            val weight = safeWeight(grade.weight)
             weightedSum += value * weight
             totalWeight += weight
         }
 
         for (virtual in virtualGrades) {
             if (virtual.value !in 2..5) continue
-            val w = virtual.weight.takeIf { it > 0.0 } ?: 1.0
+            val w = safeWeight(virtual.weight)
             weightedSum += virtual.value * w
             totalWeight += w
         }
@@ -270,13 +273,13 @@ object GradeCalculator {
             if (grade.id in excludedGradeIds) continue
             val value = grade.value ?: continue
             if (value !in 2..5) continue
-            val weight = grade.weight.takeIf { it > 0.0 } ?: 1.0
+            val weight = safeWeight(grade.weight)
             weightedSum += value * weight
             totalWeight += weight
         }
         for (virtual in virtualGrades) {
             if (virtual.value !in 2..5) continue
-            val w = virtual.weight.takeIf { it > 0.0 } ?: 1.0
+            val w = safeWeight(virtual.weight)
             weightedSum += virtual.value * w
             totalWeight += w
         }
@@ -353,7 +356,7 @@ object GradeCalculator {
         var totalWeight = 0.0
         return numericSorted.mapIndexed { index, grade ->
             val value = requireNotNull(grade.value)
-            val weight = grade.weight.takeIf { it > 0.0 } ?: 1.0
+            val weight = safeWeight(grade.weight)
             weightedSum += value * weight
             totalWeight += weight
             AveragePoint(

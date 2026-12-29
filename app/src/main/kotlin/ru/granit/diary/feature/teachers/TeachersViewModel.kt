@@ -15,10 +15,18 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.calculator.GradeCalculator
 import ru.granit.diary.core.model.entity.Period
+import ru.granit.diary.core.model.entity.PeriodType
 import ru.granit.diary.core.model.entity.Teacher
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiarySnapshots
+
+data class TeacherPeriodTrend(
+    val periodId: String,
+    val periodTitle: String,
+    val average: Double?,
+    val gradesCount: Int,
+)
 
 data class TeacherSubjectStat(
     val subjectId: String,
@@ -36,6 +44,7 @@ data class TeacherItemUi(
     val absencesCount: Int = 0,
     val remarksCount: Int = 0,
     val subjectStats: List<TeacherSubjectStat> = emptyList(),
+    val periodTrends: List<TeacherPeriodTrend> = emptyList(),
 )
 
 data class TeachersUiState(
@@ -75,16 +84,30 @@ class TeachersViewModel(
         else repository.observeGradesInRange(sid, period.startDate, period.endDate)
     }
 
+    private val allPeriodGradesFlow = combine(studentIdFlow, periodSelectionFlow) { sid, sel ->
+        sid to sel.periods
+    }.flatMapLatest { (sid, periods) ->
+        if (sid == null || periods.isEmpty()) flowOf(emptyList())
+        else {
+            val from = periods.minOf { it.startDate }
+            val to = periods.maxOf { it.endDate }
+            repository.observeGradesInRange(sid, from, to)
+        }
+    }
+
     val uiState: StateFlow<TeachersUiState> = combine(
         teachersFlow,
-        gradesFlow,
+        combine(gradesFlow, allPeriodGradesFlow) { g, allG -> g to allG },
         periodSelectionFlow,
         combine(_query, _selectedTeacherId, _isRefreshing) { a, b, c -> Triple(a, b, c) },
         preferencesStore.preferencesFlow,
-    ) { teachers, grades, sel, (query, selectedId, refreshing), prefs ->
+    ) { teachers, (grades, allGrades), sel, (query, selectedId, refreshing), prefs ->
         val activePeriod = sel.active
         val q = query.trim().lowercase()
         val gradesBySubjectName = grades.groupBy { it.subjectName.lowercase() }
+        val nonYearPeriods = sel.periods
+            .filter { it.type != PeriodType.YEAR }
+            .sortedBy { it.startDate }
 
         val enriched = teachers
             .filter { t ->
@@ -94,8 +117,23 @@ class TeachersViewModel(
                     t.subjects.any { q in it.lowercase() }
             }
             .map { teacher ->
+                val subjectNamesLower = teacher.subjects.map { it.lowercase() }.toSet()
                 val matchedGrades = teacher.subjects
                     .flatMap { s -> gradesBySubjectName[s.lowercase()].orEmpty() }
+                val periodTrends = nonYearPeriods.mapNotNull { period ->
+                    val pGrades = allGrades.filter { g ->
+                        g.subjectName.lowercase() in subjectNamesLower &&
+                            !g.date.isBefore(period.startDate) &&
+                            !g.date.isAfter(period.endDate)
+                    }
+                    val count = pGrades.count { it.isNumeric }
+                    if (count == 0) null else TeacherPeriodTrend(
+                        periodId = period.id,
+                        periodTitle = period.title,
+                        average = GradeCalculator.calculateAverage(pGrades),
+                        gradesCount = count,
+                    )
+                }
                 val subjectStats = teacher.subjects.map { subjName ->
                     val list = gradesBySubjectName[subjName.lowercase()].orEmpty()
                     val first = list.firstOrNull()
@@ -126,6 +164,7 @@ class TeachersViewModel(
                     absencesCount = matchedGrades.count { it.isAbsence },
                     remarksCount = matchedGrades.count { it.isRemark },
                     subjectStats = subjectStats,
+                    periodTrends = periodTrends,
                 )
             }
 

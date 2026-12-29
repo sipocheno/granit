@@ -1,6 +1,10 @@
 package ru.granit.diary.sync
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.core.content.edit
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -8,10 +12,12 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.firstOrNull
+import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
@@ -44,7 +50,8 @@ class GradesSyncWorker(
             endMinutes = prefs.quietHoursEndMinutes,
         )
 
-        val monday = DateFormatting.mondayOf(LocalDate.now())
+        val today = LocalDate.now()
+        val monday = DateFormatting.mondayOf(today)
         val weekResult = repository.syncWeek(
             studentId = studentId,
             weekStart = monday,
@@ -55,6 +62,15 @@ class GradesSyncWorker(
             notificationHelper.showScheduleChangesNotification(weekResult.changes)
         }
 
+        // Предзагрузка соседних недель по Wi-Fi, чтобы перелистывание в «Дневнике» было мгновенным
+        if (isUnmeteredWifi(applicationContext)) {
+            repository.syncWeek(studentId = studentId, weekStart = monday.plusWeeks(1), force = false)
+            repository.syncWeek(studentId = studentId, weekStart = monday.minusWeeks(1), force = false)
+        }
+
+        var transientError = weekResult.error is DiaryError.NetworkUnavailable ||
+            weekResult.error is DiaryError.PortalMaintenance
+
         val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
         val currentPeriod = periods.firstOrNull { it.isCurrent } ?: periods.firstOrNull()
         if (currentPeriod != null) {
@@ -64,15 +80,20 @@ class GradesSyncWorker(
                 detectNewGrades = prefs.notificationsEnabled && (prefs.notifyNewGrades || prefs.notifyRemarks),
                 force = true,
             )
+            if (gradesResult.error is DiaryError.NetworkUnavailable || gradesResult.error is DiaryError.PortalMaintenance) {
+                transientError = true
+            }
             if (!quiet && prefs.notificationsEnabled) {
-                val maxGrade = prefs.notifyGradeMaxValue
-                val filteredGrades = if (maxGrade != null) {
-                    gradesResult.newGrades.filter { (it.value ?: 5) <= maxGrade }
-                } else {
-                    gradesResult.newGrades
+                val filteredGrades = gradesResult.newGrades.filter { grade ->
+                    val maxGrade = prefs.subjectGradeMaxOverrides[grade.subjectId] ?: prefs.notifyGradeMaxValue
+                    maxGrade == null || (grade.value ?: 5) <= maxGrade
                 }
                 if (prefs.notifyNewGrades && filteredGrades.isNotEmpty()) {
-                    notificationHelper.showNewGradesNotification(filteredGrades)
+                    notificationHelper.showNewGradesNotification(
+                        grades = filteredGrades,
+                        prioritySubjects = prefs.prioritySubjects,
+                        subjectSounds = prefs.subjectNotificationSounds,
+                    )
                 }
                 if (prefs.notifyRemarks && gradesResult.newRemarks.isNotEmpty()) {
                     notificationHelper.showRemarksNotification(gradesResult.newRemarks)
@@ -82,13 +103,21 @@ class GradesSyncWorker(
 
         val hwResult = repository.syncHomework(
             studentId = studentId,
-            from = LocalDate.now(),
-            to = LocalDate.now().plusDays(14),
+            from = today,
+            to = today.plusDays(14),
             force = true,
             detectNew = prefs.notificationsEnabled && prefs.notifyNewHomework,
         )
+        if (hwResult.error is DiaryError.NetworkUnavailable || hwResult.error is DiaryError.PortalMaintenance) {
+            transientError = true
+        }
         if (!quiet && prefs.notificationsEnabled && prefs.notifyNewHomework && hwResult.newHomeworks.isNotEmpty()) {
             notificationHelper.showNewHomeworkNotification(hwResult.newHomeworks)
+        }
+
+        // Умный утренний брифинг за N минут до первого урока (один раз в день)
+        if (prefs.notificationsEnabled && prefs.morningBriefingEnabled && !quiet) {
+            maybeSendMorningBriefing(studentId, today, prefs.morningBriefingMinutesBefore)
         }
 
         if (prefs.liveLessonTimerEnabled) {
@@ -105,11 +134,57 @@ class GradesSyncWorker(
 
         WidgetUpdater.refreshAll(applicationContext)
         LessonAlarmScheduler.scheduleNext(applicationContext)
+
+        if (transientError && runAttemptCount < MAX_RETRY_ATTEMPTS) {
+            return Result.retry()
+        }
         return Result.success()
+    }
+
+    private suspend fun maybeSendMorningBriefing(
+        studentId: String,
+        today: LocalDate,
+        minutesBefore: Int,
+    ) {
+        val prefsKey = applicationContext.getSharedPreferences(BRIEFING_PREFS, Context.MODE_PRIVATE)
+        val lastSentDay = prefsKey.getLong(KEY_LAST_DAY, -1L)
+        if (lastSentDay == today.toEpochDay()) return
+
+        val lessons = repository.getLessonsForDate(studentId, today)
+            .filter { !it.isCancelled }
+            .sortedBy { it.number }
+        val first = lessons.firstOrNull() ?: return
+        val now = LocalTime.now()
+        val minsToFirst = Duration.between(now, first.startTime).toMinutes()
+        if (minsToFirst in 10..minutesBefore.toLong()) {
+            val notesMap = repository.observeLessonNotes().firstOrNull().orEmpty()
+            val noteHints = lessons.mapNotNull { l ->
+                notesMap[l.id]?.takeIf { it.isNotBlank() }?.let { "${l.subjectName}: $it" }
+            }.take(2).joinToString("; ")
+            val firstDesc = "${first.subjectName} в ${DateFormatting.formatTime(first.startTime)}" +
+                (first.room?.let { " (каб. $it)" } ?: "")
+            notificationHelper.showMorningBriefingNotification(
+                lessonsCount = lessons.size,
+                firstLessonSummary = firstDesc,
+                remindersText = noteHints.takeIf { it.isNotBlank() },
+            )
+            prefsKey.edit { putLong(KEY_LAST_DAY, today.toEpochDay()) }
+        }
+    }
+
+    private fun isUnmeteredWifi(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     companion object {
         const val UNIQUE_WORK_NAME = "granit_grades_periodic_sync"
+        private const val MAX_RETRY_ATTEMPTS = 3
+        private const val BRIEFING_PREFS = "granit_briefing_state"
+        private const val KEY_LAST_DAY = "last_sent_epoch_day"
     }
 }
 
@@ -133,6 +208,7 @@ object SyncScheduler {
 
         val request = PeriodicWorkRequestBuilder<GradesSyncWorker>(safeMinutes, TimeUnit.MINUTES)
             .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
             .build()
 
         manager.enqueueUniquePeriodicWork(

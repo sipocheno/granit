@@ -1,16 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
-        android:shortcutId="shortcut_diary"
+        android:shortcutId="shortcut_add_homework"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/tab_diary"
-        android:shortcutLongLabel="@string/tab_diary">
+        android:shortcutShortLabel="@string/shortcut_add_hw_short"
+        android:shortcutLongLabel="@string/shortcut_add_hw_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="ru.granit.diary"
             android:targetClass="ru.granit.diary.MainActivity">
-            <extra android:name="open_tab" android:value="diary" />
+            <extra android:name="extra_open_tab" android:value="homework" />
+            <extra android:name="extra_open_action" android:value="add_homework" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_search"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ru.granit.diary"
+            android:targetClass="ru.granit.diary.MainActivity">
+            <extra android:name="extra_open_tab" android:value="diary" />
+            <extra android:name="extra_open_action" android:value="search" />
         </intent>
     </shortcut>
     <shortcut
@@ -23,20 +38,20 @@
             android:action="android.intent.action.VIEW"
             android:targetPackage="ru.granit.diary"
             android:targetClass="ru.granit.diary.MainActivity">
-            <extra android:name="open_tab" android:value="grades" />
+            <extra android:name="extra_open_tab" android:value="grades" />
         </intent>
     </shortcut>
     <shortcut
-        android:shortcutId="shortcut_homework"
+        android:shortcutId="shortcut_diary"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/tab_homework"
-        android:shortcutLongLabel="@string/tab_homework">
+        android:shortcutShortLabel="@string/tab_diary"
+        android:shortcutLongLabel="@string/tab_diary">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="ru.granit.diary"
             android:targetClass="ru.granit.diary.MainActivity">
-            <extra android:name="open_tab" android:value="homework" />
+            <extra android:name="extra_open_tab" android:value="diary" />
         </intent>
     </shortcut>
 </shortcuts>

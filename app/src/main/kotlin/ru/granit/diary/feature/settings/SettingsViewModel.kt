@@ -37,6 +37,9 @@ import ru.granit.diary.data.ExportManager
 import ru.granit.diary.data.ExportedFile
 import ru.granit.diary.data.PdfSubjectRow
 import ru.granit.diary.data.ScheduleImageOrientation
+import ru.granit.diary.data.SubjectOption
+import ru.granit.diary.data.WallpaperOptions
+import ru.granit.diary.data.WallpaperTheme
 import java.io.File
 import ru.granit.diary.sync.EveningDigestScheduler
 import ru.granit.diary.sync.LessonAlarmScheduler
@@ -48,6 +51,8 @@ import ru.granit.diary.widget.WidgetUpdater
 data class SettingsUiState(
     val preferences: UserPreferences = UserPreferences(),
     val activeStudent: Student? = null,
+    val subjects: List<SubjectOption> = emptyList(),
+    val bellProfileDates: Map<Long, String> = emptyMap(),
     val workTypes: List<String> = WorkTypeWeights.DEFAULT_WORK_TYPES,
     val isDemoMode: Boolean = false,
     val sessionExpired: Boolean = false,
@@ -55,6 +60,7 @@ data class SettingsUiState(
     val loggedOutSignal: Boolean = false,
     val statusMessage: String? = null,
     val pendingExport: ExportedFile? = null,
+    val exportingKey: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -68,26 +74,38 @@ class SettingsViewModel(
     private val _loggedOut = MutableStateFlow(false)
     private val _statusMessage = MutableStateFlow<String?>(null)
     private val _pendingExport = MutableStateFlow<ExportedFile?>(null)
+    private val _exportingKey = MutableStateFlow<String?>(null)
 
     private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
     private val workTypesFlow = studentIdFlow.flatMapLatest { sid ->
         if (sid == null) flowOf(emptyList()) else repository.observeDistinctWorkTypes(sid)
     }
+    private val subjectsFlow = studentIdFlow.flatMapLatest { sid ->
+        if (sid == null) flowOf(emptyList()) else repository.observeSubjects(sid)
+    }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesStore.preferencesFlow,
         repository.sessionFlow,
-        repository.observeStudents(),
-        workTypesFlow,
-        combine(repository.observeSyncStatus(), _cacheCleared, _loggedOut, _statusMessage, _pendingExport) { sync, c, l, m, exp ->
-            SettingsSignals(sync.lastError is DiaryError.SessionExpired, c, l, m, exp)
+        combine(repository.observeStudents(), subjectsFlow, repository.observeBellProfileDates()) { st, sb, bd ->
+            Triple(st, sb, bd)
         },
-    ) { prefs, session, students, discoveredTypes, signals ->
+        workTypesFlow,
+        combine(
+            repository.observeSyncStatus(),
+            combine(_cacheCleared, _loggedOut) { c, l -> c to l },
+            combine(_statusMessage, _pendingExport, _exportingKey) { m, exp, ek -> Triple(m, exp, ek) },
+        ) { sync, (c, l), (m, exp, ek) ->
+            SettingsSignals(sync.lastError is DiaryError.SessionExpired, c, l, m, exp, ek)
+        },
+    ) { prefs, session, (students, subjects, bellDates), discoveredTypes, signals ->
         val activeStudent = students.firstOrNull { it.id == session?.selectedStudentId }
             ?: students.firstOrNull()
         SettingsUiState(
             preferences = prefs,
             activeStudent = activeStudent,
+            subjects = subjects,
+            bellProfileDates = bellDates,
             workTypes = WorkTypeWeights.mergeWorkTypeNames(discoveredTypes),
             isDemoMode = session?.isDemoMode == true,
             sessionExpired = signals.sessionExpired,
@@ -95,6 +113,7 @@ class SettingsViewModel(
             loggedOutSignal = signals.loggedOut,
             statusMessage = signals.statusMessage,
             pendingExport = signals.pendingExport,
+            exportingKey = signals.exportingKey,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -103,7 +122,10 @@ class SettingsViewModel(
     )
 
     fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { preferencesStore.setThemeMode(mode) }
+        viewModelScope.launch {
+            preferencesStore.setThemeMode(mode)
+            WidgetUpdater.refreshAll(appContext)
+        }
     }
 
     fun setDynamicColor(enabled: Boolean) {
@@ -111,7 +133,10 @@ class SettingsViewModel(
     }
 
     fun setGradeColorScheme(scheme: GradeColorScheme) {
-        viewModelScope.launch { preferencesStore.setGradeColorScheme(scheme) }
+        viewModelScope.launch {
+            preferencesStore.setGradeColorScheme(scheme)
+            WidgetUpdater.refreshAll(appContext)
+        }
     }
 
     fun setRoundingThreshold(threshold: Double) {
@@ -284,6 +309,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             val student = uiState.value.activeStudent
             val studentId = student?.id ?: return@launch
+            _exportingKey.value = "pdf"
             val exported = withContext(Dispatchers.IO) {
                 val prefs = preferencesStore.getPreferences()
                 val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
@@ -320,6 +346,7 @@ class SettingsViewModel(
                 val file = File(File(appContext.cacheDir, "exports"), "granit_grades_${LocalDate.now()}.pdf")
                 ExportManager.exportedFromUri(file, uri, "application/pdf", "Сводка оценок (PDF)")
             }
+            _exportingKey.value = null
             if (exported == null) {
                 _statusMessage.value = "Нет оценок за выбранный период для экспорта"
                 return@launch
@@ -328,16 +355,69 @@ class SettingsViewModel(
         }
     }
 
+    fun exportGradeCard(darkTheme: Boolean) {
+        viewModelScope.launch {
+            val student = uiState.value.activeStudent
+            val studentId = student?.id ?: return@launch
+            _exportingKey.value = if (darkTheme) "card_dark" else "card_light"
+            val exported = withContext(Dispatchers.IO) {
+                val prefs = preferencesStore.getPreferences()
+                val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
+                val explicit = repository.selectedPeriodIdFlow.value
+                val active = periods.firstOrNull { it.id == explicit }
+                    ?: periods.firstOrNull { it.isCurrent }
+                    ?: periods.firstOrNull()
+                    ?: return@withContext null
+                val grades = repository.observeGradesInRange(studentId, active.startDate, active.endDate)
+                    .firstOrNull().orEmpty()
+                if (grades.isEmpty()) return@withContext null
+                val summary = GradeCalculator.summarize(grades, prefs.roundingThreshold)
+                val rows = grades
+                    .groupBy { it.subjectId }
+                    .values
+                    .map { list ->
+                        val subjName = list.first().subjectName
+                        val s = GradeCalculator.summarize(list, prefs.roundingThreshold)
+                        PdfSubjectRow(subjName, s.average, s.projectedFinal, "")
+                    }
+                    .sortedBy { it.subjectName }
+                val uri = ExportManager.exportGradeCardPng(
+                    context = appContext,
+                    studentName = student.shortName,
+                    periodTitle = active.fullTitle,
+                    overallAverage = summary.average,
+                    rows = rows,
+                    darkTheme = darkTheme,
+                )
+                val tag = if (darkTheme) "dark" else "light"
+                val file = File(File(appContext.cacheDir, "exports"), "granit_grades_${tag}_${LocalDate.now()}.png")
+                ExportManager.exportedFromUri(file, uri, "image/png", "Карточка оценок")
+            }
+            _exportingKey.value = null
+            if (exported == null) {
+                _statusMessage.value = "Нет оценок за выбранный период для карточки"
+                return@launch
+            }
+            _pendingExport.value = exported
+        }
+    }
+
     fun exportScheduleImage(orientation: ScheduleImageOrientation) {
+        exportScheduleWallpaper(WallpaperOptions(orientation = orientation))
+    }
+
+    fun exportScheduleWallpaper(options: WallpaperOptions) {
         viewModelScope.launch {
             val student = uiState.value.activeStudent
             val studentId = student?.id ?: return@launch
             val prefs = preferencesStore.getPreferences()
+            _exportingKey.value = if (options.orientation == ScheduleImageOrientation.VERTICAL) "wp_v" else "wp_h"
             val exported = withContext(Dispatchers.IO) {
                 val today = LocalDate.now()
-                val monday = DateFormatting.mondayOf(today).let { m ->
+                val baseMonday = DateFormatting.mondayOf(today).let { m ->
                     if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) m.plusWeeks(1) else m
                 }
+                val monday = if (options.useNextWeek) baseMonday.plusWeeks(1) else baseMonday
                 val daysCount = if (prefs.weekDays == 6 || prefs.showSunday) 6 else 5
                 val endDay = monday.plusDays((daysCount - 1).toLong())
                 val lessons = repository.getLessonsInRange(studentId, monday, endDay)
@@ -353,19 +433,111 @@ class SettingsViewModel(
                     lessonsByDate = byDate,
                     studentName = student.shortName,
                     weekLabel = weekLabel,
-                    orientation = orientation,
+                    options = options,
                 )
-                val suffix = if (orientation == ScheduleImageOrientation.VERTICAL) "vertical" else "horizontal"
-                val file = File(File(appContext.cacheDir, "exports"), "granit_schedule_${suffix}_${LocalDate.now()}.png")
-                ExportManager.exportedFromUri(file, uri, "image/png", "Обои расписания (${orientation.label})")
+                val suffix = if (options.orientation == ScheduleImageOrientation.VERTICAL) "vertical" else "horizontal"
+                val file = File(File(appContext.cacheDir, "exports"), "granit_schedule_${suffix}_${options.theme.name.lowercase()}_$today.png")
+                ExportManager.exportedFromUri(file, uri, "image/png", "Обои расписания (${options.orientation.label})")
             }
+            _exportingKey.value = null
             if (exported == null) {
-                _statusMessage.value = "Нет уроков за текущую неделю для экспорта"
+                _statusMessage.value = if (options.useNextWeek) {
+                    "Нет уроков на следующей неделе для экспорта"
+                } else {
+                    "Нет уроков за текущую неделю для экспорта"
+                }
                 return@launch
             }
             _pendingExport.value = exported
         }
     }
+
+    fun setPendingExportAsWallpaper(flags: Int) {
+        val exported = _pendingExport.value ?: return
+        _pendingExport.value = null
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                ExportManager.setWallpaperFromUri(appContext, exported.uri, flags)
+            }
+            _statusMessage.value = res.fold(
+                onSuccess = { "Обои установлены" },
+                onFailure = { "Не удалось установить обои" },
+            )
+        }
+    }
+
+    fun setMorningBriefing(enabled: Boolean, minutesBefore: Int? = null) {
+        viewModelScope.launch {
+            preferencesStore.setMorningBriefing(enabled, minutesBefore)
+        }
+    }
+
+    fun setSaturdayProfileId(profileId: String?) {
+        viewModelScope.launch {
+            preferencesStore.setSaturdayProfileId(profileId)
+            WidgetUpdater.refreshAll(appContext)
+            LessonAlarmScheduler.scheduleNext(appContext)
+        }
+    }
+
+    fun setBellProfileForDate(date: LocalDate, profileId: String?) {
+        viewModelScope.launch {
+            repository.setBellProfileForDate(date, profileId)
+            WidgetUpdater.refreshAll(appContext)
+            LessonAlarmScheduler.scheduleNext(appContext)
+            _statusMessage.value = if (profileId == null) {
+                "Удалён профиль на ${DateFormatting.dayMonthShort(date)}"
+            } else {
+                "Профиль применён на ${DateFormatting.dayMonthShort(date)}"
+            }
+        }
+    }
+
+    fun setBellProfileForToday(profileId: String?) = setBellProfileForDate(LocalDate.now(), profileId)
+
+    fun togglePrioritySubject(subjectId: String) {
+        viewModelScope.launch {
+            preferencesStore.togglePrioritySubject(subjectId)
+        }
+    }
+
+    fun setSubjectNotificationSound(subjectId: String, soundUri: String?) {
+        viewModelScope.launch {
+            preferencesStore.setSubjectNotificationSound(subjectId, soundUri)
+            _statusMessage.value = if (soundUri.isNullOrBlank()) {
+                "Восстановлен стандартный звук уведомлений"
+            } else {
+                "Звук уведомлений для предмета обновлён"
+            }
+        }
+    }
+
+    suspend fun renderWallpaperPreview(options: WallpaperOptions): android.graphics.Bitmap? =
+        withContext(Dispatchers.IO) {
+            val student = uiState.value.activeStudent ?: return@withContext null
+            val prefs = preferencesStore.getPreferences()
+            val today = LocalDate.now()
+            val baseMonday = DateFormatting.mondayOf(today).let { m ->
+                if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) m.plusWeeks(1) else m
+            }
+            val monday = if (options.useNextWeek) baseMonday.plusWeeks(1) else baseMonday
+            val daysCount = if (prefs.weekDays == 6 || prefs.showSunday) 6 else 5
+            val endDay = monday.plusDays((daysCount - 1).toLong())
+            val lessons = repository.getLessonsInRange(student.id, monday, endDay)
+            if (lessons.isEmpty()) return@withContext null
+            val byDate = linkedMapOf<LocalDate, List<ru.granit.diary.core.model.entity.Lesson>>()
+            (0 until daysCount).forEach { offset ->
+                val d = monday.plusDays(offset.toLong())
+                byDate[d] = lessons.filter { it.date == d }.sortedBy { it.number }
+            }
+            val weekLabel = "${DateFormatting.dayMonthShort(monday)} — ${DateFormatting.dayMonthShort(endDay)}"
+            ExportManager.renderScheduleWallpaperBitmap(
+                lessonsByDate = byDate,
+                studentName = student.shortName,
+                weekLabel = weekLabel,
+                options = options,
+            )
+        }
 
     fun exportScheduleIcs() {
         viewModelScope.launch {
@@ -497,4 +669,5 @@ private data class SettingsSignals(
     val loggedOut: Boolean,
     val statusMessage: String?,
     val pendingExport: ExportedFile?,
+    val exportingKey: String?,
 )

@@ -6,6 +6,7 @@ import java.time.LocalTime
 import kotlinx.coroutines.delay
 import ru.granit.diary.core.model.contract.DiaryRemoteSource
 import ru.granit.diary.core.model.contract.DiaryResult
+import ru.granit.diary.core.model.contract.PortalIds
 import ru.granit.diary.core.model.entity.Attachment
 import ru.granit.diary.core.model.entity.FinalGrade
 import ru.granit.diary.core.model.entity.Grade
@@ -74,7 +75,7 @@ class FakeSpbRemoteSource(
             shortName = "Алексей Морозов",
             className = "9 «Б»",
             schoolName = "ГБОУ Президентский ФМЛ № 239",
-            educationId = "demo-alexey",
+            providerId = PortalIds.DEMO,
         ),
         Student(
             id = "demo-darya",
@@ -82,7 +83,7 @@ class FakeSpbRemoteSource(
             shortName = "Дарья Морозова",
             className = "5 «А»",
             schoolName = "ГБОУ гимназия № 116 Санкт-Петербурга",
-            educationId = "demo-darya",
+            providerId = PortalIds.DEMO,
         ),
     )
 

@@ -1,5 +1,6 @@
 package ru.granit.diary.feature.grades
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,7 +35,19 @@ enum class AttendanceFilter {
     ALL,
     ABSENCES,
     REMARKS,
+    SPECIAL,
 }
+
+data class HonorRollForecast(
+    val totalSubjects: Int = 0,
+    val projectedFives: Int = 0,
+    val projectedFours: Int = 0,
+    val projectedThreesOrLess: Int = 0,
+    val borderlineToFive: Int = 0,
+    val borderlineToFour: Int = 0,
+    val isExcellentTrack: Boolean = false,
+    val isGoodTrack: Boolean = false,
+)
 
 data class SubjectGradeRow(
     val subjectId: String,
@@ -60,6 +73,8 @@ data class GradesUiState(
     val absencesCount: Int = 0,
     val latesCount: Int = 0,
     val remarksCount: Int = 0,
+    val specialMarksCount: Int = 0,
+    val honorRollForecast: HonorRollForecast = HonorRollForecast(),
     val isRefreshing: Boolean = false,
     val syncError: DiaryError? = null,
     val lastSyncEpochMillis: Long? = null,
@@ -69,10 +84,19 @@ data class GradesUiState(
 class GradesViewModel(
     private val repository: DiaryRepository,
     preferencesStore: UserPreferencesStore,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val _viewMode = MutableStateFlow(GradesViewMode.BY_SUBJECT)
-    private val _attendanceFilter = MutableStateFlow(AttendanceFilter.ALL)
+    private val _viewMode = MutableStateFlow(
+        savedStateHandle.get<String>(KEY_VIEW_MODE)
+            ?.let { runCatching { GradesViewMode.valueOf(it) }.getOrNull() }
+            ?: GradesViewMode.BY_SUBJECT,
+    )
+    private val _attendanceFilter = MutableStateFlow(
+        savedStateHandle.get<String>(KEY_ATT_FILTER)
+            ?.let { runCatching { AttendanceFilter.valueOf(it) }.getOrNull() }
+            ?: AttendanceFilter.ALL,
+    )
     private val _isRefreshing = MutableStateFlow(false)
 
     private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
@@ -122,15 +146,34 @@ class GradesViewModel(
             }
             .sortedBy { it.subjectName }
 
-        val nonNumeric = grades.filter { it.isAttendanceMark || it.isRemark }.sortedByDescending { it.date }
+        val nonNumeric = grades.filter { it.isAttendanceMark || it.isRemark || it.isSpecialMark }.sortedByDescending { it.date }
         val absences = nonNumeric.count { it.isAbsence }
         val lates = nonNumeric.count { it.isLate }
         val remarks = nonNumeric.count { it.isRemark }
+        val specials = nonNumeric.count { it.isSpecialMark }
         val filteredAttendance = when (attFilter) {
             AttendanceFilter.ALL -> nonNumeric
             AttendanceFilter.ABSENCES -> nonNumeric.filter { it.isAbsence || it.isLate }
             AttendanceFilter.REMARKS -> nonNumeric.filter { it.isRemark }
+            AttendanceFilter.SPECIAL -> nonNumeric.filter { it.isSpecialMark }
         }
+
+        val withProjected = rows.filter { (it.finalGrade?.value ?: it.projectedFinal) != null }
+        val fives = withProjected.count { (it.finalGrade?.value ?: it.projectedFinal) == 5 }
+        val fours = withProjected.count { (it.finalGrade?.value ?: it.projectedFinal) == 4 }
+        val threesOrLess = withProjected.count { (it.finalGrade?.value ?: it.projectedFinal ?: 5) <= 3 }
+        val borderToFive = rows.count { it.projectedFinal == 4 && it.borderStatus == BorderStatus.CHANCE_UP }
+        val borderToFour = rows.count { it.projectedFinal == 3 && it.borderStatus == BorderStatus.CHANCE_UP }
+        val forecast = HonorRollForecast(
+            totalSubjects = withProjected.size,
+            projectedFives = fives,
+            projectedFours = fours,
+            projectedThreesOrLess = threesOrLess,
+            borderlineToFive = borderToFive,
+            borderlineToFour = borderToFour,
+            isExcellentTrack = withProjected.isNotEmpty() && fives == withProjected.size,
+            isGoodTrack = withProjected.isNotEmpty() && threesOrLess == 0,
+        )
 
         val orderedPeriods = periods.sortedWith(
             compareBy<Period> { it.type.ordinal }.thenBy { it.startDate }.thenBy { it.id },
@@ -149,6 +192,8 @@ class GradesViewModel(
             absencesCount = absences,
             latesCount = lates,
             remarksCount = remarks,
+            specialMarksCount = specials,
+            honorRollForecast = forecast,
             isRefreshing = refreshing,
             syncError = syncStatus.lastError,
             lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,
@@ -180,10 +225,12 @@ class GradesViewModel(
 
     fun selectViewMode(mode: GradesViewMode) {
         _viewMode.value = mode
+        savedStateHandle[KEY_VIEW_MODE] = mode.name
     }
 
     fun selectAttendanceFilter(filter: AttendanceFilter) {
         _attendanceFilter.value = filter
+        savedStateHandle[KEY_ATT_FILTER] = filter.name
     }
 
     fun refresh() {
@@ -197,3 +244,6 @@ class GradesViewModel(
         }
     }
 }
+
+private const val KEY_VIEW_MODE = "grades_view_mode"
+private const val KEY_ATT_FILTER = "grades_att_filter"

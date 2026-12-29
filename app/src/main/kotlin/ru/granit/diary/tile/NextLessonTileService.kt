@@ -26,9 +26,11 @@ class NextLessonTileService : TileService() {
             val snap = WidgetDataReader.loadNextLesson()
             val tile = qsTile ?: return@launch
             tile.label = snap.title
-            tile.subtitle = listOf(snap.subtitle, snap.statusText)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                tile.subtitle = listOf(snap.subtitle, snap.statusText)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+            }
             tile.state = if (snap.isInProgress) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             tile.updateTile()
         }
@@ -48,7 +50,7 @@ class NextLessonTileService : TileService() {
             )
             startActivityAndCollapse(pendingIntent)
         } else {
-            @Suppress("DEPRECATION")
+            @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
             startActivityAndCollapse(intent)
         }
     }

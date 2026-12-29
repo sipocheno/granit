@@ -141,4 +141,16 @@ class GradeCalculatorTest {
         assertEquals(4.5, points[1].average, 1e-9)
         assertEquals(4.0, points[2].average, 1e-9)
     }
+
+    @Test
+    fun `non-finite weights fall back safely to 1_0`() {
+        val grades = listOf(
+            grade("1", 5, weight = Double.NaN),
+            grade("2", 3, weight = Double.POSITIVE_INFINITY),
+            grade("3", 4, weight = -2.0),
+        )
+        val summary = GradeCalculator.summarize(grades)
+        assertNotNull(summary.average)
+        assertEquals(4.0, summary.average, 1e-9)
+    }
 }

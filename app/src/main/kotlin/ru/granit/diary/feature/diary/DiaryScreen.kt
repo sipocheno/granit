@@ -23,8 +23,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Weekend
 import androidx.lifecycle.Lifecycle
@@ -143,6 +151,8 @@ fun DiaryScreen(
         }
     }
 
+    var isChangesSheetOpen by remember { mutableStateOf(false) }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -201,6 +211,30 @@ fun DiaryScreen(
                             Icon(Icons.Rounded.Today, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.size(4.dp))
                             Text(stringResource(R.string.action_today))
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            isChangesSheetOpen = true
+                            viewModel.markScheduleChangesRead()
+                        },
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (state.unreadChangesCount > 0) {
+                                    Badge {
+                                        Text(
+                                            text = state.unreadChangesCount.coerceAtMost(99).toString(),
+                                            style = MaterialTheme.typography.labelSmall.tabular(),
+                                        )
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Notifications,
+                                contentDescription = stringResource(R.string.diary_changes_title),
+                            )
                         }
                     }
                     IconButton(onClick = viewModel::openSearch) {
@@ -381,7 +415,56 @@ fun DiaryScreen(
                                             }
                                         }
                                         wideLesson.homework?.takeIf { it.isMeaningful }?.let { hw ->
-                                            Text(text = "ДЗ: ${hw.text}", style = MaterialTheme.typography.bodyMedium)
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    Text(
+                                                        text = hw.text,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    Switch(
+                                                        checked = hw.isCompleted,
+                                                        onCheckedChange = { viewModel.toggleHomework(hw.id, it) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        val existingNote = state.lessonNotes[wideLesson.id].orEmpty()
+                                        var wideDraftNote by remember(wideLesson.id, existingNote) { mutableStateOf(existingNote) }
+                                        OutlinedTextField(
+                                            value = wideDraftNote,
+                                            onValueChange = { wideDraftNote = it },
+                                            label = { Text("Личная заметка") },
+                                            minLines = 2,
+                                            maxLines = 5,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        if (wideDraftNote.trim() != existingNote.trim()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.End,
+                                            ) {
+                                                TextButton(
+                                                    onClick = {
+                                                        viewModel.saveLessonNote(
+                                                            wideLesson.id,
+                                                            wideDraftNote,
+                                                            state.lessonNoteReminders[wideLesson.id],
+                                                        )
+                                                    },
+                                                ) {
+                                                    Text(stringResource(R.string.action_save))
+                                                }
+                                            }
                                         }
                                         FilledTonalButton(
                                             onClick = { onOpenSubject(wideLesson.subjectId, wideLesson.subjectName, state.currentPeriodId) },
@@ -398,7 +481,7 @@ fun DiaryScreen(
         }
     }
 
-    val isWideScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 840
+    val isWideScreen = ru.granit.diary.ui.theme.rememberIsWideWindow()
     if (!isWideScreen) {
         state.selectedLesson?.let { lesson ->
             LessonDetailsSheet(
@@ -406,6 +489,10 @@ fun DiaryScreen(
                 noteText = state.lessonNotes[lesson.id].orEmpty(),
                 reminderAtEpochMillis = state.lessonNoteReminders[lesson.id],
                 downloadingAttachmentId = state.downloadingAttachmentId,
+                notePhotos = state.personalAttachments[lesson.id].orEmpty(),
+                onAddNotePhoto = { path, name -> viewModel.addNoteAttachment(lesson.id, path, name) },
+                onOpenNotePhoto = viewModel::openPersonalAttachment,
+                onDeleteNotePhoto = { photo -> viewModel.deleteNoteAttachment(photo.id, photo.localPath) },
                 onSaveNote = { text, reminder -> viewModel.saveLessonNote(lesson.id, text, reminder) },
                 onDownloadAttachment = viewModel::downloadAndOpenAttachment,
                 onDismiss = viewModel::closeLessonDetails,
@@ -421,14 +508,80 @@ fun DiaryScreen(
             results = state.searchResults,
             onQueryChange = viewModel::updateSearchQuery,
             onSelectHit = { hit ->
-                viewModel.closeSearch()
-                hit.date?.let { viewModel.selectDate(it) }
-                if (!hit.subjectId.isNullOrBlank()) {
-                    onOpenSubject(hit.subjectId, hit.subjectName, state.currentPeriodId)
+                if (!hit.lessonId.isNullOrBlank() && hit.date != null) {
+                    viewModel.openLessonFromSearch(hit)
+                } else {
+                    viewModel.closeSearch()
+                    hit.date?.let { viewModel.selectDate(it) }
+                    if (!hit.subjectId.isNullOrBlank()) {
+                        onOpenSubject(hit.subjectId, hit.subjectName, state.currentPeriodId)
+                    }
                 }
             },
             onDismiss = viewModel::closeSearch,
         )
+    }
+
+    if (isChangesSheetOpen) {
+        val changesSheetState = rememberBottomSheetState(
+            SheetValue.Hidden,
+            setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
+        ModalBottomSheet(
+            onDismissRequest = { isChangesSheetOpen = false },
+            sheetState = changesSheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.diary_changes_title),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                )
+                if (state.scheduleChanges.isEmpty()) {
+                    ru.granit.diary.ui.components.EmptyStateCard(
+                        title = stringResource(R.string.diary_changes_empty),
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        items(state.scheduleChanges, key = { it.id }) { change ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    isChangesSheetOpen = false
+                                    viewModel.selectDate(LocalDate.ofEpochDay(change.dateEpochDay))
+                                },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "${DateFormatting.weekdayAndDate(LocalDate.ofEpochDay(change.dateEpochDay))} · ${change.lessonNumber}-й урок",
+                                        style = MaterialTheme.typography.labelSmall.tabular(),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = change.description,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     state.previewAttachment?.let { preview ->

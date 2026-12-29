@@ -1,7 +1,24 @@
 package ru.granit.diary.feature.settings
 
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,8 +28,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.graphics.toArgb
+import ru.granit.diary.data.ScheduleImageOrientation
+import ru.granit.diary.data.WallpaperOptions
+import ru.granit.diary.data.WallpaperTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -80,6 +104,29 @@ fun SettingsScreen(
     var bellsExpanded by remember { mutableStateOf(false) }
     var editingQuietStart by remember { mutableStateOf(false) }
     var editingQuietEnd by remember { mutableStateOf(false) }
+    var selectedSection by remember { mutableStateOf("all") }
+    var showWallpaperDialog by remember { mutableStateOf(false) }
+    var showBellDatePicker by remember { mutableStateOf(false) }
+    var pendingBellDate by remember { mutableStateOf<LocalDate?>(null) }
+    var subjectSoundsExpanded by remember { mutableStateOf(false) }
+    var ringtoneTargetSubjectId by remember { mutableStateOf<String?>(null) }
+    val primaryArgb = MaterialTheme.colorScheme.primary.toArgb()
+
+    val ringtoneLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        val subjectId = ringtoneTargetSubjectId
+        ringtoneTargetSubjectId = null
+        if (subjectId != null && res.resultCode == Activity.RESULT_OK) {
+            val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                res.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                res.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            viewModel.setSubjectNotificationSound(subjectId, uri?.toString())
+        }
+    }
 
     val importBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -136,8 +183,34 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            item(key = "section_filter") {
+                val tabs = listOf(
+                    "all" to "Все",
+                    "appearance" to "Вид",
+                    "weights" to "Веса",
+                    "bells" to "Звонки",
+                    "notify" to "Уведомления",
+                    "export" to "Экспорт",
+                    "account" to "Аккаунт",
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    tabs.forEach { (key, label) ->
+                        FilterChip(
+                            selected = selectedSection == key,
+                            onClick = { selectedSection = key },
+                            label = { Text(label, maxLines = 1) },
+                        )
+                    }
+                }
+            }
+
             // 1. Оформление
-            item(key = "appearance") {
+            if (selectedSection == "all" || selectedSection == "appearance") item(key = "appearance") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_appearance)) {
                     Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.labelLarge)
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -177,14 +250,16 @@ fun SettingsScreen(
                         }
                     }
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .horizontalScroll(rememberScrollState()),
                     ) {
-                        listOf("5" to 5, "4" to 4, "3" to 3, "2" to 2, "!" to null, "н" to null, "б" to null, "о" to null).forEach { (label, num) ->
+                        listOf("5" to 5, "4" to 4, "3" to 3, "2" to 2, "!" to null, "н" to null, "о" to null, "зач" to null, "осв" to null).forEach { (label, num) ->
                             GradeBadge(
                                 rawValue = label,
                                 numericValue = num,
-                                size = 32.dp,
+                                size = if (label.length > 2) 38.dp else 32.dp,
                             )
                         }
                     }
@@ -201,7 +276,7 @@ fun SettingsScreen(
             }
 
             // 2. Коэффициенты по типам работ (ПРИОРИТЕТНАЯ ЗАДАЧА №1)
-            item(key = "work_type_weights") {
+            if (selectedSection == "all" || selectedSection == "weights") item(key = "work_type_weights") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_weights)) {
                     Text(
                         text = stringResource(R.string.settings_weights_desc),
@@ -378,9 +453,78 @@ fun SettingsScreen(
             }
 
             // 4. Расписание звонков (в расширенном режиме или если уже включено)
-            if (prefs.advancedModeEnabled || prefs.customBellsEnabled) {
+            if ((prefs.advancedModeEnabled || prefs.customBellsEnabled || selectedSection == "bells") && (selectedSection == "all" || selectedSection == "bells")) {
                 item(key = "bells") {
                     SettingsGroupCard(title = stringResource(R.string.settings_section_bells)) {
+                        Text(
+                            text = "Профиль звонков на сегодня",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            FilterChip(
+                                selected = false,
+                                onClick = { viewModel.setBellProfileForToday(null) },
+                                label = { Text("Сбросить") },
+                            )
+                            prefs.bellProfiles.forEach { profile ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { viewModel.setBellProfileForToday(profile.id) },
+                                    label = { Text(profile.name) },
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Профиль для субботы",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            FilterChip(
+                                selected = prefs.saturdayProfileId == null,
+                                onClick = { viewModel.setSaturdayProfileId(null) },
+                                label = { Text("Обычный") },
+                            )
+                            prefs.bellProfiles.forEach { profile ->
+                                FilterChip(
+                                    selected = prefs.saturdayProfileId == profile.id,
+                                    onClick = { viewModel.setSaturdayProfileId(profile.id) },
+                                    label = { Text(profile.name) },
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = { showBellDatePicker = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Rounded.DateRange, contentDescription = null)
+                            Text("  Назначить профиль на дату из календаря…", modifier = Modifier.weight(1f))
+                        }
+                        if (state.bellProfileDates.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                state.bellProfileDates.forEach { (epochDay, profileId) ->
+                                    val date = LocalDate.ofEpochDay(epochDay)
+                                    val profileName = prefs.bellProfiles.firstOrNull { it.id == profileId }?.name ?: profileId
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { viewModel.setBellProfileForDate(date, null) },
+                                        label = { Text("${DateFormatting.dayMonthShort(date)}: $profileName") },
+                                        trailingIcon = {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Удалить дату", modifier = Modifier.padding(start = 2.dp).size(14.dp))
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                         SwitchRow(
                             title = stringResource(R.string.settings_custom_bells),
                             subtitle = stringResource(R.string.settings_custom_bells_desc),
@@ -479,7 +623,7 @@ fun SettingsScreen(
             }
 
             // 5. Уведомления
-            item(key = "notifications") {
+            if (selectedSection == "all" || selectedSection == "notify") item(key = "notifications") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_notifications)) {
                     SwitchRow(
                         title = stringResource(R.string.settings_notifications_enabled),
@@ -530,6 +674,60 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                        if (prefs.notifyNewGrades && state.subjects.isNotEmpty()) {
+                            TextButton(
+                                onClick = { subjectSoundsExpanded = !subjectSoundsExpanded },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null)
+                                Text(
+                                    text = if (subjectSoundsExpanded) "  Скрыть звуки по предметам" else "  Приоритет и звуки по предметам",
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (subjectSoundsExpanded) {
+                                state.subjects.forEach { subj ->
+                                    val isPriority = subj.id in prefs.prioritySubjects
+                                    val hasCustomSound = !prefs.subjectNotificationSounds[subj.id].isNullOrBlank()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = subj.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        IconButton(onClick = { viewModel.togglePrioritySubject(subj.id) }) {
+                                            Icon(
+                                                imageVector = if (isPriority) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                                contentDescription = if (isPriority) "Убрать приоритет" else "Сделать приоритетным",
+                                                tint = if (isPriority) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        FilterChip(
+                                            selected = hasCustomSound,
+                                            onClick = {
+                                                ringtoneTargetSubjectId = subj.id
+                                                val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+                                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Звук: ${subj.name}")
+                                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                                                }
+                                                try {
+                                                    ringtoneLauncher.launch(intent)
+                                                } catch (_: Exception) {
+                                                    ringtoneTargetSubjectId = null
+                                                }
+                                            },
+                                            label = { Text(if (hasCustomSound) "Свой звук" else "Звук") },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -549,6 +747,26 @@ fun SettingsScreen(
                         checked = prefs.widgetShowOnlyUndoneHomework,
                         onCheckedChange = viewModel::setWidgetShowOnlyUndoneHomework,
                     )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    SwitchRow(
+                        title = "Утренний брифинг",
+                        subtitle = "За ${prefs.morningBriefingMinutesBefore} мин до первого урока: расписание и заметки",
+                        checked = prefs.morningBriefingEnabled,
+                        onCheckedChange = { viewModel.setMorningBriefing(it) },
+                    )
+                    if (prefs.morningBriefingEnabled) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(30, 45, 60).forEach { mins ->
+                                FilterChip(
+                                    selected = prefs.morningBriefingMinutesBefore == mins,
+                                    onClick = { viewModel.setMorningBriefing(true, mins) },
+                                    label = { Text("За $mins мин") },
+                                )
+                            }
+                        }
+                    }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
@@ -613,29 +831,38 @@ fun SettingsScreen(
             }
 
             // 6. Экспорт и бэкап
-            item(key = "export") {
+            if (selectedSection == "all" || selectedSection == "export") item(key = "export") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_export)) {
-                    TextButton(onClick = viewModel::exportGradesPdf, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.settings_export_pdf), modifier = Modifier.fillMaxWidth())
-                    }
-                    TextButton(
-                        onClick = { viewModel.exportScheduleImage(ru.granit.diary.data.ScheduleImageOrientation.VERTICAL) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.settings_export_schedule_vertical), modifier = Modifier.fillMaxWidth())
-                    }
-                    TextButton(
-                        onClick = { viewModel.exportScheduleImage(ru.granit.diary.data.ScheduleImageOrientation.HORIZONTAL) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.settings_export_schedule_horizontal), modifier = Modifier.fillMaxWidth())
-                    }
-                    TextButton(onClick = viewModel::exportScheduleIcs, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.settings_export_ics), modifier = Modifier.fillMaxWidth())
-                    }
-                    TextButton(onClick = viewModel::exportBackupJson, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.settings_export_backup), modifier = Modifier.fillMaxWidth())
-                    }
+                    ExportActionRow(
+                        label = stringResource(R.string.settings_export_pdf),
+                        loading = state.exportingKey == "pdf",
+                        onClick = viewModel::exportGradesPdf,
+                    )
+                    ExportActionRow(
+                        label = "Карточка оценок (тёмная тема)",
+                        loading = state.exportingKey == "card_dark",
+                        onClick = { viewModel.exportGradeCard(darkTheme = true) },
+                    )
+                    ExportActionRow(
+                        label = "Карточка оценок (светлая тема)",
+                        loading = state.exportingKey == "card_light",
+                        onClick = { viewModel.exportGradeCard(darkTheme = false) },
+                    )
+                    ExportActionRow(
+                        label = "Конструктор обоев расписания…",
+                        loading = state.exportingKey == "wp_v" || state.exportingKey == "wp_h",
+                        onClick = { showWallpaperDialog = true },
+                    )
+                    ExportActionRow(
+                        label = stringResource(R.string.settings_export_ics),
+                        loading = false,
+                        onClick = viewModel::exportScheduleIcs,
+                    )
+                    ExportActionRow(
+                        label = stringResource(R.string.settings_export_backup),
+                        loading = false,
+                        onClick = viewModel::exportBackupJson,
+                    )
                     TextButton(
                         onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
                         modifier = Modifier.fillMaxWidth(),
@@ -646,7 +873,7 @@ fun SettingsScreen(
             }
 
             // 7. Аккаунт и данные
-            item(key = "account") {
+            if (selectedSection == "all" || selectedSection == "account") item(key = "account") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_account)) {
                     state.activeStudent?.let { student ->
                         Column {
@@ -703,7 +930,83 @@ fun SettingsScreen(
             exported = pending,
             onSave = viewModel::savePendingExportLocally,
             onShare = viewModel::sharePendingExport,
+            onSetWallpaper = if (pending.title.startsWith("Обои")) {
+                { flags -> viewModel.setPendingExportAsWallpaper(flags) }
+            } else {
+                null
+            },
             onDismiss = viewModel::dismissPendingExport,
+        )
+    }
+
+    if (showWallpaperDialog) {
+        WallpaperConstructorDialog(
+            accentColorArgb = primaryArgb,
+            renderPreview = viewModel::renderWallpaperPreview,
+            onExport = viewModel::exportScheduleWallpaper,
+            onDismiss = { showWallpaperDialog = false },
+        )
+    }
+
+    if (showBellDatePicker) {
+        val initialUtc = LocalDate.now().atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli()
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = initialUtc)
+        DatePickerDialog(
+            onDismissRequest = { showBellDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val millis = dateState.selectedDateMillis
+                        showBellDatePicker = false
+                        if (millis != null) {
+                            pendingBellDate = Instant.ofEpochMilli(millis).atZone(ZoneId.of("UTC")).toLocalDate()
+                        }
+                    },
+                ) { Text("Далее") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBellDatePicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        ) {
+            DatePicker(state = dateState)
+        }
+    }
+
+    pendingBellDate?.let { targetDate ->
+        AlertDialog(
+            onDismissRequest = { pendingBellDate = null },
+            title = { Text("Профиль на ${DateFormatting.weekdayAndDate(targetDate)}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    prefs.bellProfiles.forEach { profile ->
+                        TextButton(
+                            onClick = {
+                                viewModel.setBellProfileForDate(targetDate, profile.id)
+                                pendingBellDate = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(profile.name, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            viewModel.setBellProfileForDate(targetDate, null)
+                            pendingBellDate = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Сбросить (как обычно)", modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pendingBellDate = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
         )
     }
 
@@ -749,6 +1052,30 @@ fun SettingsScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun ExportActionRow(
+    label: String,
+    loading: Boolean,
+    onClick: () -> Unit,
+) {
+    TextButton(
+        onClick = onClick,
+        enabled = !loading,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = label, modifier = Modifier.weight(1f))
+            if (loading) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+        }
     }
 }
 

@@ -3,17 +3,28 @@ package ru.granit.diary.core.model.contract
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Сохранённые данные сессии ЕСИА / портала СПб или признак демо-режима.
+ * Сохранённые данные сессии портала (куки, токены или доп. поля провайдера).
  */
 data class SessionCredentials(
+    val providerId: String = PortalIds.SPB,
     val cookies: Map<String, String> = emptyMap(),
     val userAgent: String = "",
     val selectedStudentId: String? = null,
-    val isDemoMode: Boolean = false,
+    val isDemoMode: Boolean = providerId == PortalIds.DEMO,
     val updatedAtEpochMillis: Long = 0L,
+    val extras: Map<String, String> = emptyMap(),
 ) {
+    val resolvedProviderId: String
+        get() = if (isDemoMode) PortalIds.DEMO else providerId.ifBlank { PortalIds.SPB }
+
     val isAuthorized: Boolean
-        get() = isDemoMode || cookies.isNotEmpty()
+        get() = isDemoMode || cookies.isNotEmpty() || extras.containsKey(EXTRA_ACCESS_TOKEN)
+
+    companion object {
+        const val EXTRA_ACCESS_TOKEN = "access_token"
+        const val EXTRA_REFRESH_TOKEN = "refresh_token"
+        const val EXTRA_BASE_URL = "base_url"
+    }
 }
 
 /**

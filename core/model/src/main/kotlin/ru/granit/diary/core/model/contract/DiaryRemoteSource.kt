@@ -11,7 +11,7 @@ import ru.granit.diary.core.model.entity.Teacher
 
 /**
  * Контракт удалённого источника данных дневника.
- * Реализация для портала СПб изолирована в модуле :provider:spb.
+ * Реализация для каждого портала изолирована в соответствующем модуле `:provider:<id>`.
  */
 interface DiaryRemoteSource {
     suspend fun fetchStudents(): DiaryResult<List<Student>>
@@ -44,4 +44,14 @@ interface DiaryRemoteSource {
         from: LocalDate,
         to: LocalDate,
     ): DiaryResult<List<Homework>>
+
+    /**
+     * Лёгкая проверка валидности текущей сессии (без загрузки всего расписания).
+     * Возвращает `Success(true)` если сессия активна, `Failure(SessionExpired)` если истекла.
+     */
+    suspend fun checkSession(): DiaryResult<Boolean> =
+        when (val result = fetchStudents()) {
+            is DiaryResult.Success -> DiaryResult.Success(true)
+            is DiaryResult.Failure -> DiaryResult.Failure(result.error)
+        }
 }

@@ -24,6 +24,7 @@ import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DiaryRepository
 
 data class SubjectUiState(
+    val subjectId: String = "",
     val subjectName: String = "",
     val grades: List<Grade> = emptyList(),
     val excludedGradeIds: Set<String> = emptySet(),
@@ -99,21 +100,22 @@ class SubjectViewModel(
         var tWeight = 0.0
         grades.forEach { g ->
             if (g.id !in excluded && g.isNumeric) {
-                val w = g.weight.takeIf { it > 0.0 } ?: 1.0
+                val w = g.weight.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
                 wSum += (g.value ?: 0) * w
                 tWeight += w
             }
         }
         virtual.forEach { v ->
-            val w = v.weight.takeIf { it > 0.0 } ?: 1.0
+            val w = v.weight.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
             wSum += v.value * w
             tWeight += w
         }
         val neededTarget5 = targetGrade?.let { GradeCalculator.calculateNeeded(wSum, tWeight, it, 5, threshold) }
         val neededTarget4 = targetGrade?.let { GradeCalculator.calculateNeeded(wSum, tWeight, it, 4, threshold) }
         val recommendedType = prefs.workTypeWeights.maxByOrNull { it.value }?.key
-            ?.replaceFirstChar { it.titlecase() }
+            ?.replaceFirstChar { it.titlecase(ru.granit.diary.data.DateFormatting.RU_LOCALE) }
         SubjectUiState(
+            subjectId = subjectId,
             subjectName = subjectName,
             grades = grades.sortedByDescending { it.date },
             excludedGradeIds = excluded,
@@ -134,7 +136,7 @@ class SubjectViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = SubjectUiState(subjectName = subjectName),
+        initialValue = SubjectUiState(subjectId = subjectId, subjectName = subjectName),
     )
 
     fun selectWeight(weight: Double) {

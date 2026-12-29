@@ -1,20 +1,28 @@
 package ru.granit.diary.core.storage.db.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
+import ru.granit.diary.core.model.contract.PortalIds
 
-@Entity(tableName = "students")
+@Entity(
+    tableName = "students",
+    indices = [Index(value = ["providerId"])],
+)
 data class StudentEntity(
     @PrimaryKey val id: String,
     val fullName: String,
     val shortName: String,
     val className: String,
     val schoolName: String,
-    val educationId: String,
-    val groupId: String = "",
+    val providerId: String = PortalIds.SPB,
+    val extrasJson: String = "{}",
 )
 
-@Entity(tableName = "periods")
+@Entity(
+    tableName = "periods",
+    indices = [Index(value = ["studentId"])],
+)
 data class PeriodEntity(
     @PrimaryKey val id: String,
     val studentId: String,
@@ -26,7 +34,13 @@ data class PeriodEntity(
     val isCurrent: Boolean,
 )
 
-@Entity(tableName = "lessons")
+@Entity(
+    tableName = "lessons",
+    indices = [
+        Index(value = ["studentId", "dateEpochDay"]),
+        Index(value = ["studentId", "subjectId"]),
+    ],
+)
 data class LessonEntity(
     @PrimaryKey val id: String,
     val studentId: String,
@@ -42,7 +56,14 @@ data class LessonEntity(
     val isCancelled: Boolean = false,
 )
 
-@Entity(tableName = "grades")
+@Entity(
+    tableName = "grades",
+    indices = [
+        Index(value = ["studentId", "periodId"]),
+        Index(value = ["studentId", "dateEpochDay"]),
+        Index(value = ["studentId", "subjectId"]),
+    ],
+)
 data class GradeEntity(
     @PrimaryKey val id: String,
     val studentId: String,
@@ -62,6 +83,7 @@ data class GradeEntity(
 @Entity(
     tableName = "final_grades",
     primaryKeys = ["studentId", "subjectId", "periodId"],
+    indices = [Index(value = ["studentId", "periodId"])],
 )
 data class FinalGradeEntity(
     val studentId: String,
@@ -72,7 +94,13 @@ data class FinalGradeEntity(
     val rawValue: String,
 )
 
-@Entity(tableName = "homeworks")
+@Entity(
+    tableName = "homeworks",
+    indices = [
+        Index(value = ["studentId", "dateEpochDay"]),
+        Index(value = ["studentId", "subjectId"]),
+    ],
+)
 data class HomeworkEntity(
     @PrimaryKey val id: String,
     val studentId: String,
@@ -82,31 +110,6 @@ data class HomeworkEntity(
     val dateEpochDay: Long,
     val text: String,
     val attachmentsJson: String,
-)
-
-/**
- * Отдельная таблица для локальных отметок выполнения ДЗ.
- * Синхронизация с порталом никогда не перезаписывает эту таблицу.
- */
-@Entity(tableName = "homework_checks")
-data class HomeworkCheckEntity(
-    @PrimaryKey val homeworkId: String,
-    val isCompleted: Boolean,
-    val updatedAtEpochMillis: Long,
-)
-
-/**
- * Отдельная таблица для личных заданий, добавленных пользователем вручную.
- */
-@Entity(tableName = "personal_homeworks")
-data class PersonalHomeworkEntity(
-    @PrimaryKey val id: String,
-    val studentId: String,
-    val subjectId: String,
-    val subjectName: String,
-    val dateEpochDay: Long,
-    val text: String,
-    val createdAtEpochMillis: Long,
 )
 
 /**
@@ -120,33 +123,14 @@ data class SyncMetaEntity(
     val lastErrorType: String?,
 )
 
-@Entity(tableName = "teachers")
+@Entity(
+    tableName = "teachers",
+    indices = [Index(value = ["studentId"])],
+)
 data class TeacherEntity(
     @PrimaryKey val id: String,
     val studentId: String,
     val fullName: String,
     val positionName: String?,
     val subjectsJson: String,
-)
-
-/**
- * Отдельная таблица для пользовательских коэффициентов (весов) оценок.
- * Синхронизация с порталом никогда не перезаписывает выбранные пользователем веса.
- */
-@Entity(tableName = "grade_weight_overrides")
-data class GradeWeightOverrideEntity(
-    @PrimaryKey val gradeId: String,
-    val weight: Double,
-    val updatedAtEpochMillis: Long,
-)
-
-/**
- * Отдельная таблица для личных заметок к урокам (например: «принести форму», «лабораторная»).
- */
-@Entity(tableName = "lesson_notes")
-data class LessonNoteEntity(
-    @PrimaryKey val lessonId: String,
-    val text: String,
-    val updatedAtEpochMillis: Long,
-    val reminderAtEpochMillis: Long? = null,
 )

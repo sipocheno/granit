@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "c7505b9beac944c782c8e863fb911bf8",
+    "identityHash": "b74d3d7b59adb385bd53cb199b3f43b7",
     "entities": [
       {
         "tableName": "students",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `fullName` TEXT NOT NULL, `shortName` TEXT NOT NULL, `className` TEXT NOT NULL, `schoolName` TEXT NOT NULL, `educationId` TEXT NOT NULL, `groupId` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `fullName` TEXT NOT NULL, `shortName` TEXT NOT NULL, `className` TEXT NOT NULL, `schoolName` TEXT NOT NULL, `providerId` TEXT NOT NULL, `extrasJson` TEXT NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -39,14 +39,14 @@
             "notNull": true
           },
           {
-            "fieldPath": "educationId",
-            "columnName": "educationId",
+            "fieldPath": "providerId",
+            "columnName": "providerId",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "groupId",
-            "columnName": "groupId",
+            "fieldPath": "extrasJson",
+            "columnName": "extrasJson",
             "affinity": "TEXT",
             "notNull": true
           }
@@ -56,7 +56,18 @@
           "columnNames": [
             "id"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_students_providerId",
+            "unique": false,
+            "columnNames": [
+              "providerId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_students_providerId` ON `${TABLE_NAME}` (`providerId`)"
+          }
+        ]
       },
       {
         "tableName": "periods",
@@ -116,7 +127,18 @@
           "columnNames": [
             "id"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_periods_studentId",
+            "unique": false,
+            "columnNames": [
+              "studentId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_periods_studentId` ON `${TABLE_NAME}` (`studentId`)"
+          }
+        ]
       },
       {
         "tableName": "lessons",
@@ -197,7 +219,29 @@
           "columnNames": [
             "id"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_lessons_studentId_dateEpochDay",
+            "unique": false,
+            "columnNames": [
+              "studentId",
+              "dateEpochDay"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_lessons_studentId_dateEpochDay` ON `${TABLE_NAME}` (`studentId`, `dateEpochDay`)"
+          },
+          {
+            "name": "index_lessons_studentId_subjectId",
+            "unique": false,
+            "columnNames": [
+              "studentId",
+              "subjectId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_lessons_studentId_subjectId` ON `${TABLE_NAME}` (`studentId`, `subjectId`)"
+          }
+        ]
       },
       {
         "tableName": "grades",
@@ -282,7 +326,39 @@
           "columnNames": [
             "id"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_grades_studentId_periodId",
+            "unique": false,
+            "columnNames": [
+              "studentId",
+              "periodId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_grades_studentId_periodId` ON `${TABLE_NAME}` (`studentId`, `periodId`)"
+          },
+          {
+            "name": "index_grades_studentId_dateEpochDay",
+            "unique": false,
+            "columnNames": [
+              "studentId",
+              "dateEpochDay"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_grades_studentId_dateEpochDay` ON `${TABLE_NAME}` (`studentId`, `dateEpochDay`)"
+          },
+          {
+            "name": "index_grades_studentId_subjectId",
+            "unique": false,
+            "columnNames": [
+              "studentId",
+              "subjectId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_grades_studentId_subjectId` ON `${TABLE_NAME}` (`studentId`, `subjectId`)"
+          }
+        ]
       },
       {
         "tableName": "final_grades",
@@ -331,7 +407,19 @@
             "subjectId",
             "periodId"
           ]
-        }
+        },
+        "indices": [
+          {
+            "name": "index_final_grades_studentId_periodId",
+            "unique": false,
+            "columnNames": [
+              "studentId",
+              "periodId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_final_grades_studentId_periodId` ON `${TABLE_NAME}` (`studentId`, `periodId`)"
+          }
+        ]
       },
       {
         "tableName": "homeworks",
@@ -390,91 +478,29 @@
           "columnNames": [
             "id"
           ]
-        }
-      },
-      {
-        "tableName": "homework_checks",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`homeworkId` TEXT NOT NULL, `isCompleted` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`homeworkId`))",
-        "fields": [
+        },
+        "indices": [
           {
-            "fieldPath": "homeworkId",
-            "columnName": "homeworkId",
-            "affinity": "TEXT",
-            "notNull": true
+            "name": "index_homeworks_studentId_dateEpochDay",
+            "unique": false,
+            "columnNames": [
+              "studentId",
+              "dateEpochDay"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_homeworks_studentId_dateEpochDay` ON `${TABLE_NAME}` (`studentId`, `dateEpochDay`)"
           },
           {
-            "fieldPath": "isCompleted",
-            "columnName": "isCompleted",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "updatedAtEpochMillis",
-            "columnName": "updatedAtEpochMillis",
-            "affinity": "INTEGER",
-            "notNull": true
+            "name": "index_homeworks_studentId_subjectId",
+            "unique": false,
+            "columnNames": [
+              "studentId",
+              "subjectId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_homeworks_studentId_subjectId` ON `${TABLE_NAME}` (`studentId`, `subjectId`)"
           }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "homeworkId"
-          ]
-        }
-      },
-      {
-        "tableName": "personal_homeworks",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `studentId` TEXT NOT NULL, `subjectId` TEXT NOT NULL, `subjectName` TEXT NOT NULL, `dateEpochDay` INTEGER NOT NULL, `text` TEXT NOT NULL, `createdAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "studentId",
-            "columnName": "studentId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "subjectId",
-            "columnName": "subjectId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "subjectName",
-            "columnName": "subjectName",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "dateEpochDay",
-            "columnName": "dateEpochDay",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "text",
-            "columnName": "text",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "createdAtEpochMillis",
-            "columnName": "createdAtEpochMillis",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        }
+        ]
       },
       {
         "tableName": "sync_meta",
@@ -548,77 +574,23 @@
           "columnNames": [
             "id"
           ]
-        }
-      },
-      {
-        "tableName": "grade_weight_overrides",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`gradeId` TEXT NOT NULL, `weight` REAL NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`gradeId`))",
-        "fields": [
+        },
+        "indices": [
           {
-            "fieldPath": "gradeId",
-            "columnName": "gradeId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "weight",
-            "columnName": "weight",
-            "affinity": "REAL",
-            "notNull": true
-          },
-          {
-            "fieldPath": "updatedAtEpochMillis",
-            "columnName": "updatedAtEpochMillis",
-            "affinity": "INTEGER",
-            "notNull": true
+            "name": "index_teachers_studentId",
+            "unique": false,
+            "columnNames": [
+              "studentId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_teachers_studentId` ON `${TABLE_NAME}` (`studentId`)"
           }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "gradeId"
-          ]
-        }
-      },
-      {
-        "tableName": "lesson_notes",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`lessonId` TEXT NOT NULL, `text` TEXT NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, `reminderAtEpochMillis` INTEGER, PRIMARY KEY(`lessonId`))",
-        "fields": [
-          {
-            "fieldPath": "lessonId",
-            "columnName": "lessonId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "text",
-            "columnName": "text",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "updatedAtEpochMillis",
-            "columnName": "updatedAtEpochMillis",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "reminderAtEpochMillis",
-            "columnName": "reminderAtEpochMillis",
-            "affinity": "INTEGER"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "lessonId"
-          ]
-        }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c7505b9beac944c782c8e863fb911bf8')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b74d3d7b59adb385bd53cb199b3f43b7')"
     ]
   }
 }

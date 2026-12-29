@@ -22,7 +22,14 @@ object SessionExpiredDetector {
         "вход через есиа",
         "name=\"login\"",
         "id=\"login-form\"",
-        "<!doctype html",
+        "action=\"/login\"",
+    )
+
+    private val htmlMaintenanceMarkers = listOf(
+        "технические работы",
+        "ведутся работы",
+        "сервис временно недоступен",
+        "портал временно недоступен",
     )
 
     fun detectHttpError(
@@ -45,11 +52,14 @@ object SessionExpiredDetector {
         }
         val lowerType = contentType?.lowercase().orEmpty()
         val lowerBody = bodyPreview.take(4096).lowercase()
-        if (lowerType.contains("text/html") || lowerBody.trimStart().startsWith("<!doctype html") || lowerBody.trimStart().startsWith("<html")) {
-            return if (htmlLoginMarkers.any { it in lowerBody }) {
-                DiaryError.SessionExpired
-            } else {
-                DiaryError.ParseError("Портал вернул HTML вместо JSON (HTTP $statusCode)")
+        val looksHtml = lowerType.contains("text/html") ||
+            lowerBody.trimStart().startsWith("<!doctype html") ||
+            lowerBody.trimStart().startsWith("<html")
+        if (looksHtml) {
+            return when {
+                htmlMaintenanceMarkers.any { it in lowerBody } -> DiaryError.PortalMaintenance
+                htmlLoginMarkers.any { it in lowerBody } -> DiaryError.SessionExpired
+                else -> DiaryError.ParseError("Портал вернул HTML вместо JSON (HTTP $statusCode)")
             }
         }
         return null

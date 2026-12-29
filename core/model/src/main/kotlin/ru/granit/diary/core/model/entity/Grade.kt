@@ -3,9 +3,10 @@ package ru.granit.diary.core.model.entity
 import java.time.LocalDate
 
 /**
- * Оценка или отметка о посещаемости.
+ * Оценка или отметка о посещаемости / зачёте.
  * Для числовых оценок [value] принимает значение 2..5.
- * Для отметок вроде «н», «б», «уп», «зач» [value] равен null, а отображаемый текст лежит в [rawValue].
+ * Для отметок вроде «н», «б», «уп», «зач», «незач», «осв» [value] равен null,
+ * а отображаемый текст лежит в [rawValue].
  */
 data class Grade(
     val id: String,
@@ -28,19 +29,29 @@ data class Grade(
     val isUnexcusedAbsence: Boolean get() = normalizedRaw == "н"
     val isLate: Boolean get() = normalizedRaw == "о"
     val isRemark: Boolean get() = normalizedRaw == "!"
+    val isCredit: Boolean get() = normalizedRaw in CREDIT_MARKS
+    val isNoCredit: Boolean get() = normalizedRaw in NO_CREDIT_MARKS
+    val isExempt: Boolean get() = normalizedRaw in EXEMPT_MARKS
+    val isSpecialMark: Boolean get() = isCredit || isNoCredit || isExempt
 
     val attendanceLabel: String?
-        get() = when (normalizedRaw) {
-            "н" -> "Пропуск"
-            "б" -> "Болезнь"
-            "уп" -> "Уважительная причина"
-            "о" -> "Опоздание"
-            "!" -> "Замечание"
+        get() = when {
+            normalizedRaw == "н" -> "Пропуск"
+            normalizedRaw == "б" -> "Болезнь"
+            normalizedRaw == "уп" -> "Уважительная причина"
+            normalizedRaw == "о" -> "Опоздание"
+            normalizedRaw == "!" -> "Замечание"
+            isCredit -> "Зачёт"
+            isNoCredit -> "Незачёт"
+            isExempt -> "Освобождён"
             else -> null
         }
 
     companion object {
         val ABSENCE_MARKS = setOf("н", "б", "уп")
+        val CREDIT_MARKS = setOf("зач", "зач.", "зачет", "зачёт", "зч")
+        val NO_CREDIT_MARKS = setOf("незач", "незач.", "незачет", "незачёт", "н/з", "нз")
+        val EXEMPT_MARKS = setOf("осв", "осв.", "освобожден", "освобождён", "освобождена")
     }
 }
 

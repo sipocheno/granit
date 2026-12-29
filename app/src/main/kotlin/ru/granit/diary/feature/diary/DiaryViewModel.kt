@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,13 +27,14 @@ import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.model.entity.Student
 import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
+import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
+import ru.granit.diary.core.storage.db.entity.ScheduleChangeEntity
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiarySearchHit
 import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
-import ru.granit.diary.provider.spb.api.SpbFileDownloader
 import ru.granit.diary.sync.LessonAlarmScheduler
 import ru.granit.diary.sync.LessonNoteReminderScheduler
 import ru.granit.diary.sync.SilentEsiaRefresher
@@ -68,6 +71,9 @@ data class DiaryUiState(
     val students: List<Student> = emptyList(),
     val activeStudentId: String? = null,
     val nextSchoolDayDate: LocalDate? = null,
+    val scheduleChanges: List<ScheduleChangeEntity> = emptyList(),
+    val unreadChangesCount: Int = 0,
+    val personalAttachments: Map<String, List<PersonalAttachmentEntity>> = emptyMap(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -75,7 +81,6 @@ class DiaryViewModel(
     private val appContext: Context,
     private val repository: DiaryRepository,
     preferencesStore: UserPreferencesStore,
-    private val fileDownloader: SpbFileDownloader,
     private val silentEsiaRefresher: SilentEsiaRefresher,
 ) : ViewModel() {
 
@@ -113,6 +118,14 @@ class DiaryViewModel(
         else repository.observeVacations(studentId)
     }
 
+    private val scheduleChangesFlow = activeStudentIdFlow.flatMapLatest { studentId ->
+        if (studentId == null) flowOf(emptyList())
+        else repository.observeScheduleChanges(studentId)
+    }
+
+    private val personalAttachmentsFlow = repository.observeAllPersonalAttachments()
+        .map { list -> list.filter { it.ownerKind == "lesson_note" }.groupBy { it.ownerId } }
+
     val uiState: StateFlow<DiaryUiState> = combine(
         _selectedDate,
         preferencesStore.preferencesFlow,
@@ -121,12 +134,14 @@ class DiaryViewModel(
             repository.observeSyncStatus(),
             repository.observeLessonNoteEntities(),
             repository.observeStudents(),
-            vacationsFlow,
+            combine(vacationsFlow, scheduleChangesFlow, personalAttachmentsFlow) { v, sc, pa ->
+                Triple(v, sc, pa)
+            },
             combine(_previewAttachment, _isSearchOpen, _searchQuery, _searchResults) { pa, open, q, res ->
                 DiaryExtraUi(pa, open, q, res)
             },
-        ) { sync, notes, students, vacations, extra ->
-            DiaryMetaBundle(sync, notes, students, vacations, extra)
+        ) { sync, notes, students, (vacations, changes, attachments), extra ->
+            DiaryMetaBundle(sync, notes, students, vacations, changes, attachments, extra)
         },
         combine(
             _isRefreshing,
@@ -194,6 +209,9 @@ class DiaryViewModel(
             students = meta.students,
             activeStudentId = ctrl.activeStudentId,
             nextSchoolDayDate = nextWithLessons,
+            scheduleChanges = meta.changes,
+            unreadChangesCount = meta.changes.count { !it.isRead },
+            personalAttachments = meta.noteAttachments,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -258,7 +276,7 @@ class DiaryViewModel(
         if (_downloadingAttachmentId.value != null) return
         viewModelScope.launch {
             _downloadingAttachmentId.value = attachment.id
-            when (val res = fileDownloader.download(attachment.url, attachment.title)) {
+            when (val res = repository.downloadAttachment(attachment.url, attachment.title)) {
                 is DiaryResult.Success -> {
                     val (file, uri, mime) = ExportManager.saveAttachmentToFile(appContext, res.data)
                     val preview = PreviewableAttachment(res.data.fileName, file, uri, mime)
@@ -325,6 +343,49 @@ class DiaryViewModel(
         }
     }
 
+    fun markScheduleChangesRead() {
+        viewModelScope.launch {
+            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
+            repository.markScheduleChangesRead(studentId)
+        }
+    }
+
+    fun openLessonFromSearch(hit: DiarySearchHit) {
+        _isSearchOpen.value = false
+        val targetDate = hit.date ?: return
+        selectDate(targetDate)
+        val lessonId = hit.lessonId
+        if (!lessonId.isNullOrBlank()) {
+            _selectedLessonId.value = lessonId
+        }
+    }
+
+    fun addNoteAttachment(lessonId: String, localPath: String, displayName: String) {
+        viewModelScope.launch {
+            repository.addPersonalAttachment("lesson_note", lessonId, localPath, displayName)
+        }
+    }
+
+    fun deleteNoteAttachment(id: String, localPath: String? = null) {
+        viewModelScope.launch {
+            repository.deletePersonalAttachment(id)
+            if (!localPath.isNullOrBlank()) {
+                withContext(Dispatchers.IO) {
+                    ru.granit.diary.data.LocalPhotoStore.deleteFile(localPath)
+                }
+            }
+        }
+    }
+
+    fun openPersonalAttachment(entity: PersonalAttachmentEntity) {
+        val preview = ru.granit.diary.data.LocalPhotoStore.toPreviewable(appContext, entity)
+        if (preview != null) {
+            _previewAttachment.value = preview
+        } else {
+            Toast.makeText(appContext, "Файл не найден", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun openLessonDetails(lesson: Lesson) {
         _selectedLessonId.value = lesson.id
     }
@@ -362,6 +423,8 @@ private data class DiaryMetaBundle(
     val notes: Map<String, LessonNoteEntity>,
     val students: List<Student>,
     val vacations: List<Period>,
+    val changes: List<ScheduleChangeEntity>,
+    val noteAttachments: Map<String, List<PersonalAttachmentEntity>>,
     val extra: DiaryExtraUi,
 )
 

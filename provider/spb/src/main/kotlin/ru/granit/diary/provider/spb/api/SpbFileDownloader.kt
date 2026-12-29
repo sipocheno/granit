@@ -8,17 +8,15 @@ import io.ktor.client.statement.readRawBytes
 import io.ktor.http.HttpHeaders
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.contract.DiaryResult
+import ru.granit.diary.core.model.contract.DownloadedFile
+import ru.granit.diary.core.model.contract.PortalAttachmentDownloader
 import ru.granit.diary.core.model.contract.SessionStorage
 import ru.granit.diary.provider.spb.session.SessionExpiredDetector
+import ru.granit.diary.provider.spb.session.SpbCookieRotator
 import ru.granit.diary.provider.spb.session.SpbSessionConfig
-
-data class DownloadedFile(
-    val fileName: String,
-    val contentType: String?,
-    val bytes: ByteArray,
-)
 
 /**
  * Загрузчик вложений ДЗ с портала FileKit (dnevnik2.petersburgedu.ru)
@@ -27,12 +25,12 @@ data class DownloadedFile(
 class SpbFileDownloader internal constructor(
     private val sessionStorage: SessionStorage,
     private val httpClient: HttpClient,
-) {
+) : PortalAttachmentDownloader {
     constructor(sessionStorage: SessionStorage) : this(
         sessionStorage = sessionStorage,
         httpClient = defaultClient(),
     )
-    suspend fun download(url: String, fallbackName: String): DiaryResult<DownloadedFile> {
+    override suspend fun download(url: String, fallbackName: String): DiaryResult<DownloadedFile> {
         val session = sessionStorage.getSession()
             ?: return DiaryResult.Failure(DiaryError.SessionExpired)
         if (session.isDemoMode) {
@@ -54,17 +52,23 @@ class SpbFileDownloader internal constructor(
                 }
                 header("Accept", "*/*")
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: IOException) {
             return DiaryResult.Failure(DiaryError.NetworkUnavailable)
         } catch (t: Throwable) {
             return DiaryResult.Failure(DiaryError.Unknown(t.message))
         }
 
-        persistRotatedCookies(response.headers.getAll(HttpHeaders.SetCookie).orEmpty())
+        SpbCookieRotator.persist(sessionStorage, response.headers.getAll(HttpHeaders.SetCookie).orEmpty())
 
         val contentType = response.headers[HttpHeaders.ContentType]
+        val finalUrl = response.call.request.url.toString().lowercase()
+        val redirectedToLogin = "/login" in finalUrl || "esia.gosuslugi.ru" in finalUrl
         if (response.status.value == 401 || response.status.value == 403 ||
-            response.status.value in 300..399 && response.headers[HttpHeaders.Location]?.contains("login") == true
+            redirectedToLogin ||
+            contentType?.contains("text/html", ignoreCase = true) == true ||
+            (response.status.value in 300..399 && response.headers[HttpHeaders.Location]?.contains("login") == true)
         ) {
             return DiaryResult.Failure(DiaryError.SessionExpired)
         }
@@ -92,32 +96,6 @@ class SpbFileDownloader internal constructor(
                 bytes = bytes,
             ),
         )
-    }
-
-    private suspend fun persistRotatedCookies(setCookieHeaders: List<String>) {
-        if (setCookieHeaders.isEmpty()) return
-        val current = sessionStorage.getSession() ?: return
-        if (current.isDemoMode) return
-        val updates = mutableMapOf<String, String>()
-        for (rawHeader in setCookieHeaders) {
-            val pair = rawHeader.substringBefore(";").trim()
-            val eqIdx = pair.indexOf('=')
-            if (eqIdx <= 0) continue
-            val name = pair.substring(0, eqIdx).trim()
-            val value = pair.substring(eqIdx + 1).trim().trim('"')
-            if (name.isEmpty() || value.isEmpty()) continue
-            val lower = value.lowercase()
-            if (lower == "deleted" || lower == "null" || lower == "none") continue
-            if (current.cookies[name] != value) updates[name] = value
-        }
-        if (updates.isNotEmpty()) {
-            sessionStorage.saveSession(
-                current.copy(
-                    cookies = current.cookies + updates,
-                    updatedAtEpochMillis = System.currentTimeMillis(),
-                ),
-            )
-        }
     }
 
     private fun extractFileName(disposition: String?): String? {

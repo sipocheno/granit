@@ -1,6 +1,8 @@
 package ru.granit.diary.navigation
 
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +26,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -48,6 +51,7 @@ import ru.granit.diary.feature.grades.GradesScreen
 import ru.granit.diary.feature.homework.HomeworkScreen
 import ru.granit.diary.feature.settings.SettingsScreen
 import ru.granit.diary.feature.subject.SubjectScreen
+import ru.granit.diary.sync.NotificationHelper
 import ru.granit.diary.feature.teachers.TeachersScreen
 
 @Serializable
@@ -93,12 +97,15 @@ private enum class MainTab(
     ANALYTICS(AnalyticsRoute, R.string.tab_analytics, Icons.Rounded.Analytics),
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun GranitNavHost(
     isAuthorized: Boolean,
     initialTab: NavKey = DiaryRoute,
     pendingDeepLink: NavKey? = null,
     onConsumeDeepLink: () -> Unit = {},
+    pendingAction: String? = null,
+    onConsumeAction: () -> Unit = {},
 ) {
     val startKeys: Array<NavKey> = when {
         !isAuthorized -> arrayOf(AuthRoute())
@@ -187,7 +194,9 @@ fun GranitNavHost(
                 val popSlide: ContentTransform =
                     (slideInHorizontally(tween(200)) { -it / 10 } + fadeIn(tween(160))) togetherWith
                         (slideOutHorizontally(tween(200)) { it / 6 } + fadeOut(tween(140)))
-                NavDisplay(
+                SharedTransitionLayout {
+                    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                        NavDisplay(
                     backStack = backStack,
                     onBack = {
                         if (backStack.size > 1) {
@@ -224,8 +233,15 @@ fun GranitNavHost(
                             )
                         }
                         entry<DiaryRoute> {
+                            val diaryVm: ru.granit.diary.feature.diary.DiaryViewModel = koinViewModel()
+                            LaunchedEffect(pendingAction) {
+                                if (pendingAction == NotificationHelper.ACTION_SEARCH) {
+                                    diaryVm.openSearch()
+                                    onConsumeAction()
+                                }
+                            }
                             DiaryScreen(
-                                viewModel = koinViewModel(),
+                                viewModel = diaryVm,
                                 onOpenSettings = { backStack.add(SettingsRoute) },
                                 onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
                                 onOpenSubject = { id, name, periodId ->
@@ -234,18 +250,29 @@ fun GranitNavHost(
                             )
                         }
                         entry<GradesRoute> {
-                            GradesScreen(
-                                viewModel = koinViewModel(),
-                                onOpenSettings = { backStack.add(SettingsRoute) },
-                                onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
-                                onOpenSubject = { id, name, periodId ->
-                                    backStack.add(SubjectRoute(id, name, periodId))
-                                },
-                            )
+                            CompositionLocalProvider(
+                                LocalGranitAnimatedScope provides androidx.navigation3.ui.LocalNavAnimatedContentScope.current,
+                            ) {
+                                GradesScreen(
+                                    viewModel = koinViewModel(),
+                                    onOpenSettings = { backStack.add(SettingsRoute) },
+                                    onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
+                                    onOpenSubject = { id, name, periodId ->
+                                        backStack.add(SubjectRoute(id, name, periodId))
+                                    },
+                                )
+                            }
                         }
                         entry<HomeworkRoute> {
+                            val hwVm: ru.granit.diary.feature.homework.HomeworkViewModel = koinViewModel()
+                            LaunchedEffect(pendingAction) {
+                                if (pendingAction == NotificationHelper.ACTION_ADD_HOMEWORK) {
+                                    hwVm.openAddDialog()
+                                    onConsumeAction()
+                                }
+                            }
                             HomeworkScreen(
-                                viewModel = koinViewModel(),
+                                viewModel = hwVm,
                                 onOpenSettings = { backStack.add(SettingsRoute) },
                                 onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
                             )
@@ -270,12 +297,16 @@ fun GranitNavHost(
                             )
                         }
                         entry<SubjectRoute> { route ->
-                            SubjectScreen(
-                                viewModel = koinViewModel(
-                                    parameters = { parametersOf(route.subjectId, route.subjectName, route.periodId) },
-                                ),
-                                onBack = { backStack.removeLastOrNull() },
-                            )
+                            CompositionLocalProvider(
+                                LocalGranitAnimatedScope provides androidx.navigation3.ui.LocalNavAnimatedContentScope.current,
+                            ) {
+                                SubjectScreen(
+                                    viewModel = koinViewModel(
+                                        parameters = { parametersOf(route.subjectId, route.subjectName, route.periodId) },
+                                    ),
+                                    onBack = { backStack.removeLastOrNull() },
+                                )
+                            }
                         }
                         entry<SettingsRoute> {
                             SettingsScreen(
@@ -291,6 +322,8 @@ fun GranitNavHost(
                         }
                     },
                 )
+                    }
+                }
             }
         }
     }

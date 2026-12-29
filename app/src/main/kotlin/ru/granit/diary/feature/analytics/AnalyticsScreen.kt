@@ -329,7 +329,9 @@ fun AnalyticsScreen(
                                         )
                                     }
                                 }
-                                if (report.focusSubjects.isNotEmpty() && report.focusSubjects != report.bestSubjects) {
+                                val sameSubjects = report.focusSubjects.map { it.subjectId }.toSet() ==
+                                    report.bestSubjects.map { it.subjectId }.toSet()
+                                if (report.focusSubjects.isNotEmpty() && !sameSubjects) {
                                     item(key = "focus_subjects") {
                                         SubjectRankingCard(
                                             title = "Зоны роста (самые низкие)",

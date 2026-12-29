@@ -16,16 +16,19 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import ru.granit.diary.core.model.contract.PortalIds
 import ru.granit.diary.core.model.contract.SessionCredentials
 import ru.granit.diary.core.model.contract.SessionStorage
 
 @Serializable
 data class StoredSessionPayload(
+    val providerId: String = PortalIds.SPB,
     val cookies: Map<String, String> = emptyMap(),
     val userAgent: String = "",
     val selectedStudentId: String? = null,
     val isDemoMode: Boolean = false,
     val updatedAtEpochMillis: Long = 0L,
+    val extras: Map<String, String> = emptyMap(),
 )
 
 private val sessionJson = Json {
@@ -95,19 +98,23 @@ class EncryptedSessionStore(
     }
 
     private fun StoredSessionPayload.toDomain() = SessionCredentials(
+        providerId = if (isDemoMode) PortalIds.DEMO else providerId.ifBlank { PortalIds.SPB },
         cookies = cookies,
         userAgent = userAgent,
         selectedStudentId = selectedStudentId,
-        isDemoMode = isDemoMode,
+        isDemoMode = isDemoMode || providerId == PortalIds.DEMO,
         updatedAtEpochMillis = updatedAtEpochMillis,
+        extras = extras,
     )
 
     private fun SessionCredentials.toPayload() = StoredSessionPayload(
+        providerId = resolvedProviderId,
         cookies = cookies,
         userAgent = userAgent,
         selectedStudentId = selectedStudentId,
         isDemoMode = isDemoMode,
         updatedAtEpochMillis = updatedAtEpochMillis,
+        extras = extras,
     )
 
     companion object {

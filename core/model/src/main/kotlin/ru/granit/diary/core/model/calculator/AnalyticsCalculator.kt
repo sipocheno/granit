@@ -179,11 +179,12 @@ object AnalyticsCalculator {
         val excusedAbsences = grades.count { it.isExcusedAbsence }
         val lates = grades.count { it.isLate }
         val remarks = grades.count { it.isRemark }
-        val totalLessons = lessons.size
-        val uniqueDays = lessons.map { it.date }.distinct().size
+        val activeLessons = lessons.filter { !it.isCancelled }
+        val totalLessons = activeLessons.size
+        val uniqueDays = activeLessons.map { it.date }.distinct().size
         val avgLessonsPerDay = if (uniqueDays > 0) totalLessons.toDouble() / uniqueDays else null
-        val minLessonDate = lessons.minOfOrNull { it.date }
-        val maxLessonDate = lessons.maxOfOrNull { it.date }
+        val minLessonDate = activeLessons.minOfOrNull { it.date }
+        val maxLessonDate = activeLessons.maxOfOrNull { it.date }
         val absencesInLessonSpan = if (minLessonDate != null && maxLessonDate != null) {
             grades.count {
                 it.isAbsence &&
@@ -213,7 +214,7 @@ object AnalyticsCalculator {
         }
         currentStreak = running
 
-        val totalWeightSum = numericSorted.sumOf { it.weight.takeIf { w -> w > 0.0 } ?: 1.0 }
+        val totalWeightSum = numericSorted.sumOf { it.weight.takeIf { w -> w.isFinite() && w > 0.0 } ?: 1.0 }
 
         // По предметам
         val finalBySubjectId = finalGrades.associateBy { it.subjectId }
@@ -275,20 +276,20 @@ object AnalyticsCalculator {
         // По дням недели (Пн–Сб, плюс Вс если там есть данные)
         val baseDays = DayOfWeek.entries.filter { dow ->
             dow != DayOfWeek.SUNDAY ||
-                lessons.any { it.date.dayOfWeek == dow } ||
+                activeLessons.any { it.date.dayOfWeek == dow } ||
                 grades.any { it.date.dayOfWeek == dow }
         }
         val weekdayStats = baseDays.map { dow ->
             val dowGrades = grades.filter { it.date.dayOfWeek == dow }
-            val dowLessons = lessons.count { it.date.dayOfWeek == dow }
+            val dowLessons = activeLessons.count { it.date.dayOfWeek == dow }
             val dowNumeric = dowGrades.filter { it.isNumeric }
             WeekdayAnalytics(
                 dayOfWeek = dow,
                 shortLabel = dow.getDisplayName(TextStyle.SHORT, RU_LOCALE).replaceFirstChar { it.titlecase(RU_LOCALE) },
                 averageGrade = GradeCalculator.calculateAverage(dowNumeric),
                 gradesCount = dowNumeric.size,
-                absencesCount = dowGrades.count { it.rawValue.equals("н", ignoreCase = true) },
-                remarksCount = dowGrades.count { it.rawValue == "!" },
+                absencesCount = dowGrades.count { it.isUnexcusedAbsence },
+                remarksCount = dowGrades.count { it.isRemark },
                 lessonsCount = dowLessons,
             )
         }
@@ -308,8 +309,8 @@ object AnalyticsCalculator {
                     label = monthName,
                     average = GradeCalculator.calculateAverage(list),
                     gradesCount = list.count { it.isNumeric },
-                    absencesCount = list.count { it.rawValue.equals("н", ignoreCase = true) },
-                    remarksCount = list.count { it.rawValue == "!" },
+                    absencesCount = list.count { it.isUnexcusedAbsence },
+                    remarksCount = list.count { it.isRemark },
                 )
             }
 
@@ -405,8 +406,8 @@ object AnalyticsCalculator {
                 DailyActivityPoint(
                     date = date,
                     gradesCount = list.count { it.isNumeric },
-                    absencesCount = list.count { it.rawValue.equals("н", ignoreCase = true) },
-                    remarksCount = list.count { it.rawValue == "!" },
+                    absencesCount = list.count { it.isUnexcusedAbsence },
+                    remarksCount = list.count { it.isRemark },
                 )
             }
 
@@ -463,7 +464,7 @@ object AnalyticsCalculator {
             val chronological = subjGrades.sortedWith(compareBy<Grade> { it.date }.thenBy { it.id })
             var sawAbsence = false
             for (g in chronological) {
-                if (g.rawValue.equals("н", ignoreCase = true)) {
+                if (g.isUnexcusedAbsence) {
                     sawAbsence = true
                 } else if (g.isNumeric) {
                     val v = g.value ?: continue

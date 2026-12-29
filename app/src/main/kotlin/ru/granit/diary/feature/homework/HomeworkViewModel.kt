@@ -2,29 +2,34 @@ package ru.granit.diary.feature.homework
 
 import android.content.Context
 import android.widget.Toast
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.DayOfWeek
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.contract.DiaryResult
 import ru.granit.diary.core.model.entity.Attachment
 import ru.granit.diary.core.model.entity.Homework
+import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
 import ru.granit.diary.data.SubjectOption
-import ru.granit.diary.provider.spb.api.SpbFileDownloader
 import ru.granit.diary.ui.components.PreviewableAttachment
 
 enum class HomeworkFilter {
@@ -48,6 +53,7 @@ data class HomeworkUiState(
     val previewAttachment: PreviewableAttachment? = null,
     val syncError: DiaryError? = null,
     val lastSyncEpochMillis: Long? = null,
+    val personalAttachments: Map<String, List<PersonalAttachmentEntity>> = emptyMap(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -55,12 +61,16 @@ class HomeworkViewModel(
     private val appContext: Context,
     private val repository: DiaryRepository,
     preferencesStore: UserPreferencesStore,
-    private val fileDownloader: SpbFileDownloader,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val _filter = MutableStateFlow(HomeworkFilter.ACTIVE)
+    private val _filter = MutableStateFlow(
+        savedStateHandle.get<String>(KEY_FILTER)
+            ?.let { runCatching { HomeworkFilter.valueOf(it) }.getOrNull() }
+            ?: HomeworkFilter.ACTIVE,
+    )
     private val _selectedDate = MutableStateFlow<LocalDate?>(null)
-    private val _selectedSubjectId = MutableStateFlow<String?>(null)
+    private val _selectedSubjectId = MutableStateFlow<String?>(savedStateHandle.get(KEY_SUBJECT))
     private val _isRefreshing = MutableStateFlow(false)
     private val _isAddOpen = MutableStateFlow(false)
     private val _downloadingAttachmentId = MutableStateFlow<String?>(null)
@@ -76,6 +86,9 @@ class HomeworkViewModel(
         if (id == null) flowOf(emptyList()) else repository.observeSubjects(id)
     }
 
+    private val homeworkAttachmentsFlow = repository.observeAllPersonalAttachments()
+        .map { list -> list.filter { it.ownerKind == "homework" }.groupBy { it.ownerId } }
+
     val uiState: StateFlow<HomeworkUiState> = combine(
         homeworkFlow,
         subjectsFlow,
@@ -83,8 +96,8 @@ class HomeworkViewModel(
         combine(_isRefreshing, _isAddOpen, preferencesStore.preferencesFlow, _downloadingAttachmentId, _previewAttachment) { r, a, p, d, pa ->
             HwFlags(r, a, p, d, pa)
         },
-        repository.observeSyncStatus(),
-    ) { allItems, subjects, (filter, selectedDate, subjectId), flags, syncStatus ->
+        combine(repository.observeSyncStatus(), homeworkAttachmentsFlow) { s, att -> s to att },
+    ) { allItems, subjects, (filter, selectedDate, subjectId), flags, (syncStatus, personalAttachments) ->
         val today = LocalDate.now()
         val stripDates = buildList {
             var d = today.minusDays(7)
@@ -134,6 +147,7 @@ class HomeworkViewModel(
             previewAttachment = flags.previewAttachment,
             syncError = syncStatus.lastError,
             lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,
+            personalAttachments = personalAttachments,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -154,6 +168,7 @@ class HomeworkViewModel(
     fun selectFilter(filter: HomeworkFilter) {
         _selectedDate.value = null
         _filter.value = filter
+        savedStateHandle[KEY_FILTER] = filter.name
     }
 
     fun selectDate(date: LocalDate) {
@@ -162,6 +177,42 @@ class HomeworkViewModel(
 
     fun selectSubject(subjectId: String?) {
         _selectedSubjectId.value = subjectId
+        savedStateHandle[KEY_SUBJECT] = subjectId
+    }
+
+    fun moveToTomorrow(homework: Homework) {
+        if (!homework.isPersonal) return
+        viewModelScope.launch {
+            val next = homework.date.plusDays(1)
+            repository.movePersonalHomeworkToDate(homework.id, next)
+            Toast.makeText(appContext, "Перенесено на ${DateFormatting.dayMonthShort(next)}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun addHomeworkAttachment(homeworkId: String, localPath: String, displayName: String) {
+        viewModelScope.launch {
+            repository.addPersonalAttachment("homework", homeworkId, localPath, displayName)
+        }
+    }
+
+    fun deleteHomeworkAttachment(attachmentId: String, localPath: String? = null) {
+        viewModelScope.launch {
+            repository.deletePersonalAttachment(attachmentId)
+            if (!localPath.isNullOrBlank()) {
+                withContext(Dispatchers.IO) {
+                    ru.granit.diary.data.LocalPhotoStore.deleteFile(localPath)
+                }
+            }
+        }
+    }
+
+    fun openPersonalAttachment(entity: PersonalAttachmentEntity) {
+        val preview = ru.granit.diary.data.LocalPhotoStore.toPreviewable(appContext, entity)
+        if (preview != null) {
+            _previewAttachment.value = preview
+        } else {
+            Toast.makeText(appContext, "Файл не найден", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun toggleCompleted(homeworkId: String, completed: Boolean) {
@@ -180,7 +231,7 @@ class HomeworkViewModel(
         if (_downloadingAttachmentId.value != null) return
         viewModelScope.launch {
             _downloadingAttachmentId.value = attachment.id
-            when (val res = fileDownloader.download(attachment.url, attachment.title)) {
+            when (val res = repository.downloadAttachment(attachment.url, attachment.title)) {
                 is DiaryResult.Success -> {
                     val (file, uri, mime) = ExportManager.saveAttachmentToFile(appContext, res.data)
                     val preview = PreviewableAttachment(res.data.fileName, file, uri, mime)
@@ -243,3 +294,6 @@ private data class HwFlags(
     val downloadingAttachmentId: String?,
     val previewAttachment: PreviewableAttachment?,
 )
+
+private const val KEY_FILTER = "hw_filter"
+private const val KEY_SUBJECT = "hw_subject"
