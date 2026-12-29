@@ -35,6 +35,7 @@ import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
 import ru.granit.diary.data.PdfSubjectRow
+import ru.granit.diary.data.ScheduleImageOrientation
 import ru.granit.diary.sync.EveningDigestScheduler
 import ru.granit.diary.sync.LessonAlarmScheduler
 import ru.granit.diary.sync.NotificationHelper
@@ -317,6 +318,43 @@ class SettingsViewModel(
                 return@launch
             }
             ExportManager.shareUri(appContext, uri, "application/pdf", "Поделиться сводкой оценок")
+        }
+    }
+
+    fun exportScheduleImage(orientation: ScheduleImageOrientation) {
+        viewModelScope.launch {
+            val student = uiState.value.activeStudent
+            val studentId = student?.id ?: return@launch
+            val prefs = preferencesStore.getPreferences()
+            val uri = withContext(Dispatchers.IO) {
+                val today = LocalDate.now()
+                // Если сегодня воскресенье или вечер пятницы/субботы без уроков — берём следующую неделю
+                val monday = DateFormatting.mondayOf(today).let { m ->
+                    if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) m.plusWeeks(1) else m
+                }
+                val daysCount = if (prefs.weekDays == 6 || prefs.showSunday) 6 else 5
+                val endDay = monday.plusDays((daysCount - 1).toLong())
+                val lessons = repository.getLessonsInRange(studentId, monday, endDay)
+                if (lessons.isEmpty()) return@withContext null
+                val byDate = linkedMapOf<LocalDate, List<ru.granit.diary.core.model.entity.Lesson>>()
+                (0 until daysCount).forEach { offset ->
+                    val d = monday.plusDays(offset.toLong())
+                    byDate[d] = lessons.filter { it.date == d }.sortedBy { it.number }
+                }
+                val weekLabel = "${DateFormatting.dayMonthShort(monday)} — ${DateFormatting.dayMonthShort(endDay)}"
+                ExportManager.exportScheduleImagePng(
+                    context = appContext,
+                    lessonsByDate = byDate,
+                    studentName = student.shortName,
+                    weekLabel = weekLabel,
+                    orientation = orientation,
+                )
+            }
+            if (uri == null) {
+                _statusMessage.value = "Нет уроков за текущую неделю для экспорта"
+                return@launch
+            }
+            ExportManager.shareUri(appContext, uri, "image/png", "Поделиться расписанием (${orientation.label})")
         }
     }
 

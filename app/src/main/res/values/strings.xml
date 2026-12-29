@@ -186,6 +186,8 @@
     <string name="settings_evening_digest_desc">Напоминать о числе уроков и несделанных ДЗ на завтра</string>
     <string name="settings_section_export">Экспорт и бэкап</string>
     <string name="settings_export_pdf">Сводка оценок (PDF)</string>
+    <string name="settings_export_schedule_vertical">Расписание — обои (вертикально)</string>
+    <string name="settings_export_schedule_horizontal">Расписание — обои (горизонтально)</string>
     <string name="settings_export_ics">Расписание в календарь (.ics)</string>
     <string name="settings_export_backup">Сохранить бэкап (JSON)</string>
     <string name="settings_import_backup">Восстановить из бэкапа (JSON)</string>

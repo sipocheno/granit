@@ -618,6 +618,18 @@ fun SettingsScreen(
                     TextButton(onClick = viewModel::exportGradesPdf, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.settings_export_pdf), modifier = Modifier.fillMaxWidth())
                     }
+                    TextButton(
+                        onClick = { viewModel.exportScheduleImage(ru.granit.diary.data.ScheduleImageOrientation.VERTICAL) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.settings_export_schedule_vertical), modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(
+                        onClick = { viewModel.exportScheduleImage(ru.granit.diary.data.ScheduleImageOrientation.HORIZONTAL) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.settings_export_schedule_horizontal), modifier = Modifier.fillMaxWidth())
+                    }
                     TextButton(onClick = viewModel::exportScheduleIcs, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.settings_export_ics), modifier = Modifier.fillMaxWidth())
                     }

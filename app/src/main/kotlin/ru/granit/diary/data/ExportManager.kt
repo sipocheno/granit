@@ -20,6 +20,13 @@ import ru.granit.diary.core.model.calculator.GradeCalculator
 import ru.granit.diary.core.model.calculator.GradeDistribution
 import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.provider.spb.api.DownloadedFile
+import ru.granit.diary.ui.theme.SubjectColors
+import androidx.compose.ui.graphics.toArgb
+
+enum class ScheduleImageOrientation(val label: String) {
+    VERTICAL("вертикально"),
+    HORIZONTAL("горизонтально"),
+}
 
 data class PdfSubjectRow(
     val subjectName: String,
@@ -354,6 +361,226 @@ object ExportManager {
         FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, it) }
         bitmap.recycle()
         return FileProvider.getUriForFile(context, authority(context), file)
+    }
+
+    /**
+     * Экспорт расписания недели в виде стильной PNG-картинки для обоев телефона (1080×2400)
+     * или альбомной таблицы (1920×1080).
+     */
+    fun exportScheduleImagePng(
+        context: Context,
+        lessonsByDate: Map<LocalDate, List<Lesson>>,
+        studentName: String?,
+        weekLabel: String,
+        orientation: ScheduleImageOrientation,
+    ): Uri {
+        val isVertical = orientation == ScheduleImageOrientation.VERTICAL
+        val width = if (isVertical) 1080 else 1920
+        val height = if (isVertical) 2400 else 1080
+        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        // Глубокий тёмно-синий градиент, отлично читаемый на обоях экрана блокировки
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                Color.rgb(12, 18, 34),
+                Color.rgb(24, 37, 64),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        // Декоративное мягкое свечение
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.RadialGradient(
+                width * 0.85f, height * 0.12f, width * 0.55f,
+                Color.argb(46, 59, 130, 246),
+                Color.TRANSPARENT,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glowPaint)
+
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(30, 255, 255, 255) }
+        val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(36, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = if (isVertical) 48f else 42f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(190, 203, 213, 225)
+            textSize = if (isVertical) 26f else 24f
+        }
+        val dayTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(147, 197, 253)
+            textSize = if (isVertical) 30f else 24f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(35, 255, 255, 255)
+            strokeWidth = 1.5f
+        }
+        val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(180, 203, 213, 225)
+            textSize = if (isVertical) 23f else 18f
+        }
+        val subjectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = if (isVertical) 26f else 20f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val cancelledPaint = Paint(subjectPaint).apply {
+            color = Color.argb(135, 248, 113, 113)
+            isStrikeThruText = true
+        }
+        val roomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(175, 203, 213, 225)
+            textSize = if (isVertical) 22f else 17f
+            textAlign = Paint.Align.RIGHT
+        }
+        val emptyDayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(145, 203, 213, 225)
+            textSize = if (isVertical) 24f else 19f
+        }
+
+        val sortedDates = lessonsByDate.keys.sorted()
+        val headerSub = buildString {
+            if (!studentName.isNullOrBlank()) append("$studentName · ")
+            append(weekLabel)
+        }
+
+        if (isVertical) {
+            // Безопасный верхний отступ для часов экрана блокировки
+            val topHeaderY = 300f
+            val sidePad = 48f
+            val bottomPad = 140f
+            canvas.drawText("Расписание", sidePad, topHeaderY, titlePaint)
+            canvas.drawText(headerSub, sidePad, topHeaderY + 40f, subPaint)
+
+            val daysCount = sortedDates.size.coerceAtLeast(1)
+            val areaTop = topHeaderY + 72f
+            val areaHeight = height - bottomPad - areaTop
+            val gap = 20f
+            val cardHeight = (areaHeight - gap * (daysCount - 1)) / daysCount
+
+            sortedDates.forEachIndexed { idx, date ->
+                val dayLessons = lessonsByDate[date].orEmpty().sortedBy { it.number }
+                val cardTop = areaTop + idx * (cardHeight + gap)
+                val cardBottom = cardTop + cardHeight
+                val right = width - sidePad
+                canvas.drawRoundRect(sidePad, cardTop, right, cardBottom, 28f, 28f, cardPaint)
+                canvas.drawRoundRect(sidePad, cardTop, right, cardBottom, 28f, 28f, cardBorderPaint)
+
+                val dayHeader = "${DateFormatting.weekdayAndDate(date)}"
+                canvas.drawText(dayHeader, sidePad + 28f, cardTop + 44f, dayTitlePaint)
+                canvas.drawLine(sidePad + 28f, cardTop + 58f, right - 28f, cardTop + 58f, dividerPaint)
+
+                if (dayLessons.isEmpty()) {
+                    canvas.drawText("Уроков нет", sidePad + 28f, cardTop + 104f, emptyDayPaint)
+                } else {
+                    val contentTop = cardTop + 72f
+                    val available = (cardBottom - contentTop - 16f).coerceAtLeast(36f)
+                    val maxRows = dayLessons.size.coerceAtMost(8)
+                    val rowStep = (available / maxRows.coerceAtLeast(1)).coerceIn(28f, 44f)
+                    dayLessons.take(maxRows).forEachIndexed { rIdx, lesson ->
+                        val baselineY = contentTop + rIdx * rowStep + rowStep * 0.62f
+                        val timeText = DateFormatting.formatTime(lesson.startTime)
+                        canvas.drawText(timeText, sidePad + 28f, baselineY, timePaint)
+
+                        val dotColor = SubjectColors.colorFor(lesson.subjectName).toArgb()
+                        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor }
+                        canvas.drawCircle(sidePad + 114f, baselineY - 8f, 6f, dotPaint)
+
+                        val paint = if (lesson.isCancelled) cancelledPaint else subjectPaint
+                        val rawName = if (lesson.isCancelled) "${lesson.subjectName} (отм.)" else lesson.subjectName
+                        val nameShort = ellipsizeText(rawName, paint, (right - sidePad) - 290f)
+                        canvas.drawText(nameShort, sidePad + 132f, baselineY, paint)
+
+                        lesson.room?.takeIf { it.isNotBlank() }?.let { room ->
+                            canvas.drawText("каб. $room", right - 28f, baselineY, roomPaint)
+                        }
+                    }
+                }
+            }
+            val footerPaint = Paint(subPaint).apply { textSize = 20f; textAlign = Paint.Align.CENTER }
+            canvas.drawText("Гранит · ${DateFormatting.weekdayAndDate(LocalDate.now())}", width / 2f, height - 80f, footerPaint)
+        } else {
+            // Горизонтальный альбомный макет (1920×1080)
+            val sidePad = 48f
+            val topHeaderY = 82f
+            canvas.drawText("Расписание", sidePad, topHeaderY, titlePaint)
+            canvas.drawText(headerSub, sidePad, topHeaderY + 36f, subPaint)
+
+            val daysCount = sortedDates.size.coerceAtLeast(1)
+            val areaTop = 148f
+            val areaBottom = height - 70f
+            val gap = 18f
+            val colWidth = (width - sidePad * 2f - gap * (daysCount - 1)) / daysCount
+
+            sortedDates.forEachIndexed { idx, date ->
+                val dayLessons = lessonsByDate[date].orEmpty().sortedBy { it.number }
+                val left = sidePad + idx * (colWidth + gap)
+                val right = left + colWidth
+                canvas.drawRoundRect(left, areaTop, right, areaBottom, 24f, 24f, cardPaint)
+                canvas.drawRoundRect(left, areaTop, right, areaBottom, 24f, 24f, cardBorderPaint)
+
+                canvas.drawText(DateFormatting.weekdayAndDate(date), left + 20f, areaTop + 44f, dayTitlePaint)
+                canvas.drawLine(left + 20f, areaTop + 60f, right - 20f, areaTop + 60f, dividerPaint)
+
+                if (dayLessons.isEmpty()) {
+                    canvas.drawText("Уроков нет", left + 20f, areaTop + 108f, emptyDayPaint)
+                } else {
+                    val contentTop = areaTop + 76f
+                    val available = areaBottom - contentTop - 20f
+                    val maxRows = dayLessons.size.coerceAtMost(8)
+                    val rowStep = (available / maxRows.coerceAtLeast(1)).coerceIn(66f, 96f)
+                    dayLessons.take(maxRows).forEachIndexed { rIdx, lesson ->
+                        val topY = contentTop + rIdx * rowStep
+                        val dotColor = SubjectColors.colorFor(lesson.subjectName).toArgb()
+                        canvas.drawCircle(left + 26f, topY + 26f, 5.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor })
+
+                        val paint = if (lesson.isCancelled) cancelledPaint else subjectPaint
+                        val rawName = if (lesson.isCancelled) "${lesson.subjectName} (отм.)" else lesson.subjectName
+                        val nameShort = ellipsizeText(rawName, paint, colWidth - 62f)
+                        canvas.drawText(nameShort, left + 40f, topY + 32f, paint)
+
+                        val meta = buildString {
+                            append("${lesson.number} · ${DateFormatting.formatTime(lesson.startTime)}–${DateFormatting.formatTime(lesson.endTime)}")
+                            lesson.room?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                        }
+                        canvas.drawText(ellipsizeText(meta, timePaint, colWidth - 62f), left + 40f, topY + 56f, timePaint)
+                        if (rIdx < maxRows - 1) {
+                            canvas.drawLine(left + 20f, topY + rowStep - 8f, right - 20f, topY + rowStep - 8f, dividerPaint)
+                        }
+                    }
+                }
+            }
+
+            val footerPaint = Paint(subPaint).apply { textSize = 18f; textAlign = Paint.Align.RIGHT }
+            canvas.drawText("Гранит · ${DateFormatting.weekdayAndDate(LocalDate.now())}", width - sidePad, height - 28f, footerPaint)
+        }
+
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val suffix = if (isVertical) "vertical" else "horizontal"
+        val file = File(dir, "granit_schedule_${suffix}_${LocalDate.now()}.png")
+        FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, it) }
+        bitmap.recycle()
+        return FileProvider.getUriForFile(context, authority(context), file)
+    }
+
+    private fun ellipsizeText(text: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        var end = text.length
+        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) {
+            end--
+        }
+        return text.substring(0, end.coerceAtLeast(1)) + "…"
     }
 
     /**
