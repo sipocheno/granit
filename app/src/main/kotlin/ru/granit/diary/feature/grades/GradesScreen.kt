@@ -1,0 +1,593 @@
+package ru.granit.diary.feature.grades
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.ArrowDropUp
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.granit.diary.R
+import ru.granit.diary.core.model.calculator.BorderStatus
+import ru.granit.diary.core.model.calculator.GradeDistribution
+import ru.granit.diary.core.model.calculator.RussianPlural
+import ru.granit.diary.core.model.entity.Grade
+import ru.granit.diary.data.DateFormatting
+import ru.granit.diary.ui.components.AverageBadge
+import ru.granit.diary.ui.components.GradeBadge
+import ru.granit.diary.ui.components.StatusBanner
+import ru.granit.diary.ui.theme.LocalGradePalette
+import ru.granit.diary.ui.theme.tabular
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GradesScreen(
+    viewModel: GradesViewModel,
+    onOpenSettings: () -> Unit,
+    onOpenAuth: () -> Unit,
+    onOpenSubject: (subjectId: String, subjectName: String, periodId: String?) -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                title = {
+                    Text(
+                        text = stringResource(R.string.grades_title),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                },
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
+                    }
+                },
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            if (state.periods.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.periods, key = { it.id }) { period ->
+                        FilterChip(
+                            selected = period.id == state.selectedPeriodId,
+                            onClick = { viewModel.selectPeriod(period) },
+                            label = { Text(period.title) },
+                        )
+                    }
+                }
+            }
+
+            StatusBanner(
+                error = state.syncError,
+                lastSyncEpochMillis = state.lastSyncEpochMillis,
+                onReLogin = onOpenAuth,
+            )
+
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                SegmentedButton(
+                    selected = state.viewMode == GradesViewMode.BY_SUBJECT,
+                    onClick = { viewModel.selectViewMode(GradesViewMode.BY_SUBJECT) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                ) {
+                    Text(stringResource(R.string.grades_view_subjects), maxLines = 1)
+                }
+                SegmentedButton(
+                    selected = state.viewMode == GradesViewMode.FEED,
+                    onClick = { viewModel.selectViewMode(GradesViewMode.FEED) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                ) {
+                    Text(stringResource(R.string.grades_view_feed), maxLines = 1)
+                }
+                SegmentedButton(
+                    selected = state.viewMode == GradesViewMode.ATTENDANCE,
+                    onClick = { viewModel.selectViewMode(GradesViewMode.ATTENDANCE) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                ) {
+                    Text(stringResource(R.string.grades_view_attendance), maxLines = 1)
+                }
+            }
+
+            PullToRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.weight(1f),
+            ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when (state.viewMode) {
+                        GradesViewMode.BY_SUBJECT -> {
+                            item(key = "summary") {
+                                GradesSummaryCard(
+                                    average = state.overallAverage,
+                                    threshold = state.roundingThreshold,
+                                    distribution = state.distribution,
+                                )
+                            }
+                            if (state.subjects.isEmpty()) {
+                                item(key = "empty") { EmptyGradesPlaceholder() }
+                            } else {
+                                items(state.subjects, key = { it.subjectId }) { row ->
+                                    SubjectRowCard(
+                                        row = row,
+                                        threshold = state.roundingThreshold,
+                                        onClick = {
+                                            onOpenSubject(row.subjectId, row.subjectName, state.selectedPeriodId)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        GradesViewMode.FEED -> {
+                            item(key = "summary") {
+                                GradesSummaryCard(
+                                    average = state.overallAverage,
+                                    threshold = state.roundingThreshold,
+                                    distribution = state.distribution,
+                                )
+                            }
+                            if (state.feed.isEmpty()) {
+                                item(key = "empty_feed") { EmptyGradesPlaceholder() }
+                            } else {
+                                items(state.feed, key = { it.id }) { grade ->
+                                    GradeFeedCard(
+                                        grade = grade,
+                                        onClick = {
+                                            onOpenSubject(grade.subjectId, grade.subjectName, state.selectedPeriodId)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        GradesViewMode.ATTENDANCE -> {
+                            item(key = "att_summary") {
+                                AttendanceSummaryCard(
+                                    absences = state.absencesCount,
+                                    lates = state.latesCount,
+                                    remarks = state.remarksCount,
+                                )
+                            }
+                            item(key = "att_filters") {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(
+                                        selected = state.attendanceFilter == AttendanceFilter.ALL,
+                                        onClick = { viewModel.selectAttendanceFilter(AttendanceFilter.ALL) },
+                                        label = { Text(stringResource(R.string.attendance_filter_all)) },
+                                    )
+                                    FilterChip(
+                                        selected = state.attendanceFilter == AttendanceFilter.ABSENCES,
+                                        onClick = { viewModel.selectAttendanceFilter(AttendanceFilter.ABSENCES) },
+                                        label = { Text(stringResource(R.string.attendance_absences)) },
+                                    )
+                                    FilterChip(
+                                        selected = state.attendanceFilter == AttendanceFilter.REMARKS,
+                                        onClick = { viewModel.selectAttendanceFilter(AttendanceFilter.REMARKS) },
+                                        label = { Text(stringResource(R.string.attendance_remarks)) },
+                                    )
+                                }
+                            }
+                            if (state.attendanceItems.isEmpty()) {
+                                item(key = "att_empty") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 40.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.attendance_empty),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            } else {
+                                items(state.attendanceItems, key = { it.id }) { item ->
+                                    GradeFeedCard(
+                                        grade = item,
+                                        onClick = {
+                                            onOpenSubject(item.subjectId, item.subjectName, state.selectedPeriodId)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradesSummaryCard(
+    average: Double?,
+    threshold: Double,
+    distribution: GradeDistribution,
+) {
+    val palette = LocalGradePalette.current
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        text = stringResource(R.string.grades_average_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = if (average != null) DateFormatting.formatAverage(average) else "—",
+                        style = MaterialTheme.typography.headlineLarge.tabular().copy(fontWeight = FontWeight.Bold),
+                        color = palette.forAverage(average, threshold).content,
+                    )
+                }
+                Text(
+                    text = RussianPlural.grades(distribution.total),
+                    style = MaterialTheme.typography.labelLarge.tabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (distribution.total > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(5.dp)),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val segments = listOf(
+                        distribution.count5 to palette.five.content,
+                        distribution.count4 to palette.four.content,
+                        distribution.count3 to palette.three.content,
+                        distribution.count2 to palette.two.content,
+                    )
+                    segments.forEach { (count, color) ->
+                        if (count > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(count.toFloat())
+                                    .fillMaxHeight()
+                                    .background(color),
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    DistributionLegend("5", distribution.count5, palette.five.content)
+                    DistributionLegend("4", distribution.count4, palette.four.content)
+                    DistributionLegend("3", distribution.count3, palette.three.content)
+                    DistributionLegend("2", distribution.count2, palette.two.content)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DistributionLegend(label: String, count: Int, color: androidx.compose.ui.graphics.Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color),
+        )
+        Text(
+            text = "$label: $count",
+            style = MaterialTheme.typography.labelSmall.tabular(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SubjectRowCard(
+    row: SubjectGradeRow,
+    threshold: Double,
+    onClick: () -> Unit,
+) {
+    val palette = LocalGradePalette.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = row.subjectName,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    row.grades.forEach { grade ->
+                        MiniGradeChip(
+                            rawValue = grade.rawValue,
+                            numericValue = grade.value,
+                        )
+                    }
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                row.finalGrade?.let { final ->
+                    val finalPair = palette.forGrade(final.value)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(finalPair.container.copy(alpha = 0.7f))
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Итог ${final.rawValue}",
+                            style = MaterialTheme.typography.labelSmall.tabular().copy(
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = finalPair.content,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                when (row.borderStatus) {
+                    BorderStatus.CHANCE_UP -> Icon(
+                        imageVector = Icons.Rounded.ArrowDropUp,
+                        contentDescription = stringResource(R.string.grades_chance_desc),
+                        tint = palette.five.content,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    BorderStatus.RISK_DOWN -> Icon(
+                        imageVector = Icons.Rounded.ArrowDropDown,
+                        contentDescription = stringResource(R.string.grades_risk_desc),
+                        tint = palette.three.content,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    BorderStatus.STABLE -> Unit
+                }
+                AverageBadge(
+                    average = row.average,
+                    threshold = threshold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradeFeedCard(
+    grade: Grade,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GradeBadge(
+                rawValue = grade.rawValue,
+                numericValue = grade.value,
+                size = 36.dp,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = grade.subjectName,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                    text = grade.workType ?: "Оценка",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                grade.comment?.let { comment ->
+                    Text(
+                        text = comment,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Text(
+                text = DateFormatting.dayMonthShort(grade.date),
+                style = MaterialTheme.typography.labelSmall.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniGradeChip(
+    rawValue: String,
+    numericValue: Int?,
+) {
+    val palette = LocalGradePalette.current
+    val pair = palette.forRawGrade(rawValue, numericValue)
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(pair.container),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = rawValue,
+            style = MaterialTheme.typography.labelSmall.tabular().copy(
+                fontWeight = FontWeight.Bold,
+            ),
+            color = pair.content,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun AttendanceSummaryCard(
+    absences: Int,
+    lates: Int,
+    remarks: Int,
+) {
+    val palette = LocalGradePalette.current
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            AttendanceCounter(
+                label = stringResource(R.string.attendance_absences),
+                count = absences,
+                color = palette.absence.content,
+            )
+            AttendanceCounter(
+                label = stringResource(R.string.attendance_lates),
+                count = lates,
+                color = palette.late.content,
+            )
+            AttendanceCounter(
+                label = stringResource(R.string.attendance_remarks),
+                count = remarks,
+                color = palette.remark.content,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttendanceCounter(
+    label: String,
+    count: Int,
+    color: androidx.compose.ui.graphics.Color,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.headlineMedium.tabular().copy(fontWeight = FontWeight.Bold),
+            color = color,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun EmptyGradesPlaceholder() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 40.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.grades_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

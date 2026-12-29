@@ -1,0 +1,47 @@
+package ru.granit.diary.core.model.contract
+
+import java.time.LocalDate
+import ru.granit.diary.core.model.entity.FinalGrade
+import ru.granit.diary.core.model.entity.Grade
+import ru.granit.diary.core.model.entity.Homework
+import ru.granit.diary.core.model.entity.Lesson
+import ru.granit.diary.core.model.entity.Period
+import ru.granit.diary.core.model.entity.Student
+import ru.granit.diary.core.model.entity.Teacher
+
+/**
+ * Контракт удалённого источника данных дневника.
+ * Реализация для портала СПб изолирована в модуле :provider:spb.
+ */
+interface DiaryRemoteSource {
+    suspend fun fetchStudents(): DiaryResult<List<Student>>
+
+    suspend fun fetchTeachers(studentId: String): DiaryResult<List<Teacher>> =
+        DiaryResult.Success(emptyList())
+
+    suspend fun fetchPeriods(studentId: String): DiaryResult<List<Period>>
+
+    suspend fun fetchSchedule(
+        studentId: String,
+        from: LocalDate,
+        to: LocalDate,
+    ): DiaryResult<List<Lesson>>
+
+    suspend fun fetchGrades(
+        studentId: String,
+        periodId: String,
+        from: LocalDate,
+        to: LocalDate,
+    ): DiaryResult<List<Grade>>
+
+    suspend fun fetchFinalGrades(
+        studentId: String,
+        periodId: String,
+    ): DiaryResult<List<FinalGrade>>
+
+    suspend fun fetchHomework(
+        studentId: String,
+        from: LocalDate,
+        to: LocalDate,
+    ): DiaryResult<List<Homework>>
+}

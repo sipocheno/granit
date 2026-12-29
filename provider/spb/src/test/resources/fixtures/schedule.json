@@ -1,0 +1,41 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": 9001,
+        "date": "14.12.2026",
+        "datetime_from": "14.12.2026 09:00:00",
+        "datetime_to": "14.12.2026 09:45:00",
+        "lesson_number": 1,
+        "subject_id": 10,
+        "subject_name": "Алгебра",
+        "teacher_name": "Иванова Мария Петровна",
+        "room": "304",
+        "topic": "Квадратные неравенства",
+        "estimates": [
+          {
+            "id": 7001,
+            "date": "14.12.2026",
+            "estimate_value_name": "5",
+            "estimate_type_name": "Контрольная работа",
+            "estimate_comment": "Отлично"
+          }
+        ],
+        "tasks": [
+          {
+            "id": 8001,
+            "task_name": "№ 412, 415",
+            "files": [
+              {
+                "id": 1,
+                "file_name": "Листок.pdf",
+                "url": "/files/listok.pdf",
+                "size": 12345
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

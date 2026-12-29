@@ -1,0 +1,139 @@
+package ru.granit.diary.widget
+
+import android.content.Context
+import androidx.glance.appwidget.updateAll
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlinx.coroutines.flow.firstOrNull
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
+import ru.granit.diary.core.model.calculator.RussianPlural
+import ru.granit.diary.core.model.entity.Lesson
+import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.DateFormatting
+import ru.granit.diary.data.DiaryRepository
+
+data class NextLessonSnapshot(
+    val title: String,
+    val subtitle: String,
+    val statusText: String,
+    val isInProgress: Boolean,
+)
+
+data class DayScheduleSnapshot(
+    val headerTitle: String,
+    val lessons: List<Lesson>,
+)
+
+/**
+ * Читает актуальные данные для виджетов напрямую из Room без сетевых запросов.
+ */
+object WidgetDataReader : KoinComponent {
+    private val repository: DiaryRepository by inject()
+    private val preferencesStore: UserPreferencesStore by inject()
+
+    suspend fun loadNextLesson(): NextLessonSnapshot {
+        val studentId = repository.getSession()?.selectedStudentId
+            ?: return NextLessonSnapshot(
+                title = "Гранит",
+                subtitle = "Войдите в дневник",
+                statusText = "",
+                isInProgress = false,
+            )
+        val prefs = preferencesStore.getPreferences()
+        val today = LocalDate.now()
+        val now = LocalTime.now()
+        val todayLessons = repository.getLessonsForDate(studentId, today).sortedBy { it.number }
+
+        val ongoing = todayLessons.firstOrNull { !now.isBefore(it.startTime) && now.isBefore(it.endTime) }
+        if (ongoing != null) {
+            val minsLeft = Duration.between(now, ongoing.endTime).toMinutes().toInt().coerceAtLeast(1)
+            return NextLessonSnapshot(
+                title = ongoing.subjectName,
+                subtitle = ongoing.room?.let { "каб. $it" } ?: "${ongoing.number} урок",
+                statusText = "Идёт · до конца ${RussianPlural.minutes(minsLeft)}",
+                isInProgress = true,
+            )
+        }
+
+        val upcoming = todayLessons.firstOrNull { now.isBefore(it.startTime) }
+        if (upcoming != null) {
+            val minsUntil = Duration.between(now, upcoming.startTime).toMinutes().toInt().coerceAtLeast(1)
+            return NextLessonSnapshot(
+                title = upcoming.subjectName,
+                subtitle = upcoming.room?.let { "каб. $it" } ?: "${upcoming.number} урок",
+                statusText = if (minsUntil < 60) {
+                    "Через ${RussianPlural.minutes(minsUntil)}"
+                } else {
+                    "В ${DateFormatting.formatTime(upcoming.startTime)}"
+                },
+                isInProgress = false,
+            )
+        }
+
+        val nextDay = DateFormatting.nextSchoolDay(today, prefs.weekDays)
+        val nextLessons = repository.getLessonsForDate(studentId, nextDay).sortedBy { it.number }
+        val firstTomorrow = nextLessons.firstOrNull()
+        return if (firstTomorrow != null) {
+            NextLessonSnapshot(
+                title = firstTomorrow.subjectName,
+                subtitle = firstTomorrow.room?.let { "каб. $it" } ?: "${firstTomorrow.number} урок",
+                statusText = "${DateFormatting.weekdayAndDate(nextDay)} · ${DateFormatting.formatTime(firstTomorrow.startTime)}",
+                isInProgress = false,
+            )
+        } else {
+            NextLessonSnapshot(
+                title = "Уроков нет",
+                subtitle = "Откройте дневник",
+                statusText = DateFormatting.weekdayAndDate(nextDay),
+                isInProgress = false,
+            )
+        }
+    }
+
+    suspend fun loadDaySchedule(): DayScheduleSnapshot {
+        val studentId = repository.getSession()?.selectedStudentId
+            ?: return DayScheduleSnapshot(
+                headerTitle = "Дневник «Гранит»",
+                lessons = emptyList(),
+            )
+        val prefs = preferencesStore.getPreferences()
+        val today = LocalDate.now()
+        val now = LocalTime.now()
+        val todayLessons = repository.getLessonsForDate(studentId, today).sortedBy { it.number }
+        val lastEnd = todayLessons.maxOfOrNull { it.endTime }
+
+        val shouldShowTomorrow = todayLessons.isEmpty() || (lastEnd != null && now.isAfter(lastEnd))
+        return if (shouldShowTomorrow) {
+            val nextDay = DateFormatting.nextSchoolDay(today, prefs.weekDays)
+            val nextLessons = repository.getLessonsForDate(studentId, nextDay).sortedBy { it.number }
+            DayScheduleSnapshot(
+                headerTitle = if (nextDay == today.plusDays(1)) {
+                    "Завтра · ${DateFormatting.weekdayAndDate(nextDay)}"
+                } else {
+                    DateFormatting.weekdayAndDate(nextDay)
+                },
+                lessons = nextLessons,
+            )
+        } else {
+            DayScheduleSnapshot(
+                headerTitle = "Сегодня · ${DateFormatting.weekdayAndDate(today)}",
+                lessons = todayLessons,
+            )
+        }
+    }
+}
+
+object WidgetUpdater {
+    suspend fun refreshAll(context: Context) {
+        try {
+            NextLessonWidget().updateAll(context)
+        } catch (_: Exception) {
+        }
+        try {
+            DayScheduleWidget().updateAll(context)
+        } catch (_: Exception) {
+        }
+    }
+}

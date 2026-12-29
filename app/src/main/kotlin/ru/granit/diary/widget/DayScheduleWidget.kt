@@ -1,0 +1,143 @@
+package ru.granit.diary.widget
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import ru.granit.diary.MainActivity
+import ru.granit.diary.data.DateFormatting
+
+/**
+ * Большой виджет рабочего стола «День» (Jetpack Glance Material 3).
+ * После окончания последнего урока автоматически показывает расписание на завтра.
+ */
+class DayScheduleWidget : GlanceAppWidget() {
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val snapshot = WidgetDataReader.loadDaySchedule()
+        provideContent {
+            GlanceTheme {
+                DayScheduleContent(context = context, snapshot = snapshot)
+            }
+        }
+    }
+
+    @Composable
+    private fun DayScheduleContent(
+        context: Context,
+        snapshot: DayScheduleSnapshot,
+    ) {
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(GlanceTheme.colors.widgetBackground)
+                .cornerRadius(22.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .clickable(actionStartActivity(launchIntent)),
+        ) {
+            Text(
+                text = snapshot.headerTitle,
+                style = TextStyle(
+                    color = GlanceTheme.colors.primary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+            Spacer(GlanceModifier.height(6.dp))
+
+            if (snapshot.lessons.isEmpty()) {
+                Text(
+                    text = "Уроков нет — выходной",
+                    style = TextStyle(
+                        color = GlanceTheme.colors.onSurfaceVariant,
+                        fontSize = 13.sp,
+                    ),
+                )
+            } else {
+                snapshot.lessons.take(6).forEach { lesson ->
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = DateFormatting.formatTime(lesson.startTime),
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            modifier = GlanceModifier.width(38.dp),
+                        )
+                        Text(
+                            text = lesson.subjectName,
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurface,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            maxLines = 2,
+                            modifier = GlanceModifier.defaultWeight(),
+                        )
+                        lesson.room?.let { room ->
+                            Spacer(GlanceModifier.width(4.dp))
+                            Text(
+                                text = room,
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                        if (lesson.grades.isNotEmpty()) {
+                            Spacer(GlanceModifier.width(4.dp))
+                            Text(
+                                text = lesson.grades.joinToString(" ") { it.rawValue },
+                                style = TextStyle(
+                                    color = GlanceTheme.colors.primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+class DayScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = DayScheduleWidget()
+}

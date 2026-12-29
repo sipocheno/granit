@@ -1,0 +1,19 @@
+{
+  "data": {
+    "items": [
+      {
+        "surname": "Соколов",
+        "firstname": "Иван",
+        "middlename": "Андреевич",
+        "identity": { "id": 1001 },
+        "educations": [
+          {
+            "education_id": 554433,
+            "group_name": "9 Б",
+            "institution_name": "ГБОУ лицей № 239"
+          }
+        ]
+      }
+    ]
+  }
+}

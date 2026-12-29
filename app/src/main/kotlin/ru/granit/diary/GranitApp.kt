@@ -1,0 +1,40 @@
+package ru.granit.diary
+
+import android.app.Application
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
+import org.koin.android.ext.koin.androidContext
+import org.koin.androidx.workmanager.koin.workManagerFactory
+import org.koin.core.context.startKoin
+import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.di.allAppModules
+import ru.granit.diary.sync.NotificationHelper
+import ru.granit.diary.sync.SyncScheduler
+
+class GranitApp : Application() {
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val preferencesStore: UserPreferencesStore by inject()
+    private val notificationHelper: NotificationHelper by inject()
+
+    override fun onCreate() {
+        super.onCreate()
+        startKoin {
+            androidContext(this@GranitApp)
+            workManagerFactory()
+            modules(allAppModules)
+        }
+        notificationHelper.ensureChannel()
+        appScope.launch {
+            val prefs = preferencesStore.getPreferences()
+            SyncScheduler.schedule(
+                context = this@GranitApp,
+                enabled = prefs.notificationsEnabled,
+                intervalMinutes = prefs.syncIntervalMinutes,
+            )
+        }
+    }
+}

@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Гранит</string>
+    <string name="app_tagline">Электронный дневник Санкт-Петербурга</string>
+
+    <!-- Нижняя навигация -->
+    <string name="tab_diary">Дневник</string>
+    <string name="tab_grades">Оценки</string>
+    <string name="tab_homework">Домашка</string>
+    <string name="tab_teachers">Учителя</string>
+    <string name="tab_analytics">Аналитика</string>
+
+    <!-- Аналитика -->
+    <string name="analytics_title">Аналитика</string>
+    <string name="analytics_empty">Недостаточно данных для аналитики за выбранный период</string>
+
+    <!-- Учителя -->
+    <string name="teachers_title">Учителя</string>
+    <string name="teachers_search_hint">Поиск по фамилии или предмету</string>
+    <string name="teachers_empty">Список учителей пока пуст</string>
+
+    <!-- Посещаемость и замечания -->
+    <string name="grades_view_subjects">Предметы</string>
+    <string name="grades_view_feed">Лента</string>
+    <string name="grades_view_attendance">Пропуски</string>
+    <string name="attendance_absences">Пропуски</string>
+    <string name="attendance_lates">Опоздания</string>
+    <string name="attendance_remarks">Замечания</string>
+    <string name="attendance_filter_all">Все</string>
+    <string name="attendance_empty">Пропусков и замечаний нет</string>
+
+    <!-- Коэффициенты -->
+    <string name="subject_weight_label">Коэффициент:</string>
+
+    <!-- Общие -->
+    <string name="action_today">Сегодня</string>
+    <string name="action_settings">Настройки</string>
+    <string name="action_back">Назад</string>
+    <string name="action_login">Войти</string>
+    <string name="action_reset">Сбросить</string>
+    <string name="action_save">Сохранить</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_done">Выполнено</string>
+
+    <!-- Статусы -->
+    <string name="status_offline">Офлайн</string>
+    <string name="status_updated_at">обновлено в %1$s</string>
+    <string name="status_session_expired">Сессия ЕСИА истекла</string>
+    <string name="status_portal_maintenance">Портал временно недоступен</string>
+    <string name="status_parse_error">Не удалось прочитать ответ портала</string>
+
+    <!-- Авторизация -->
+    <string name="auth_title">Добро пожаловать в «Гранит»</string>
+    <string name="auth_subtitle">Быстрый доступ к оценкам, расписанию и домашним заданиям портала dnevnik2.petersburgedu.ru — без посредников и лишних серверов.</string>
+    <string name="auth_esia_button">Войти через ЕСИА (Госуслуги)</string>
+    <string name="auth_demo_button">Демо-режим</string>
+    <string name="auth_privacy_note">Сессия хранится только на вашем устройстве в зашифрованном виде (Android Keystore + Tink).</string>
+    <string name="auth_webview_title">Вход через ЕСИА</string>
+    <string name="auth_choose_student">Выберите ученика</string>
+    <string name="auth_choose_student_hint">Если привязано несколько профилей, вы всегда сможете переключиться в настройках.</string>
+    <string name="auth_loading_students">Загружаем профили учеников…</string>
+
+    <!-- Дневник -->
+    <string name="diary_week_number">%1$d-я учебная неделя</string>
+    <string name="diary_weekend_title">Выходной</string>
+    <string name="diary_weekend_subtitle">На этот день уроков нет — можно отдохнуть или подготовиться к следующей неделе.</string>
+    <string name="diary_next_school_day">К ближайшему учебному дню</string>
+    <string name="diary_show_tomorrow">Показать завтра</string>
+    <string name="diary_room">каб. %1$s</string>
+    <string name="diary_lesson_now">Сейчас</string>
+    <string name="diary_open_subject_grades">Открыть все оценки по предмету</string>
+    <string name="diary_lesson_topic">Тема урока</string>
+    <string name="diary_grades_section">Оценки</string>
+    <string name="diary_homework_section">Домашнее задание</string>
+    <string name="diary_attachments_section">Прикреплённые файлы</string>
+    <string name="diary_no_homework">Домашнее задание не задано</string>
+
+    <!-- Оценки -->
+    <string name="grades_title">Оценки</string>
+    <string name="grades_average_label">Общий средний балл</string>
+    <string name="grades_empty">За выбранный период оценок пока нет</string>
+    <string name="grades_risk_desc">Балл рядом с порогом снижения</string>
+    <string name="grades_chance_desc">Балл рядом с порогом повышения</string>
+
+    <!-- Предмет и калькулятор -->
+    <string name="subject_projected_final">Прогноз: %1$d</string>
+    <string name="subject_grades_grid_title">Симуляция оценок</string>
+    <string name="subject_grades_grid_hint">Нажмите на реальную оценку, чтобы временно исключить её. Виртуальная оценка удаляется нажатием.</string>
+    <string name="subject_chart_title">Динамика среднего балла</string>
+    <string name="subject_history_title">История оценок</string>
+    <string name="subject_no_grades">Пока нет оценок за выбранный период</string>
+    <string name="subject_virtual_label">Виртуальные</string>
+
+    <!-- Домашка -->
+    <string name="homework_title">Домашка</string>
+    <string name="homework_filter_active">Актуальные</string>
+    <string name="homework_filter_tomorrow">На завтра</string>
+    <string name="homework_filter_done">Выполненные</string>
+    <string name="homework_all_subjects">Все предметы</string>
+    <string name="homework_filter_subject">Предметы</string>
+    <string name="homework_personal_badge">Личное</string>
+    <string name="homework_empty">Здесь пока пусто — все задания выполнены или ничего не задано</string>
+    <string name="homework_add_title">Личное задание</string>
+    <string name="homework_add_subject">Предмет</string>
+    <string name="homework_add_date">Дата</string>
+    <string name="homework_add_text">Текст задания</string>
+    <string name="homework_add_text_hint">Например: принести циркуль или повторить § 14</string>
+
+    <!-- Настройки -->
+    <string name="settings_title">Настройки</string>
+    <string name="settings_section_appearance">Оформление</string>
+    <string name="settings_section_study">Учёба</string>
+    <string name="settings_section_notifications">Уведомления</string>
+    <string name="settings_section_account">Аккаунт и данные</string>
+    <string name="settings_theme">Тема</string>
+    <string name="settings_dynamic_color">Динамические цвета (Material You)</string>
+    <string name="settings_dynamic_color_desc">Подстраивать акценты и оценки под обои</string>
+    <string name="settings_grade_scheme">Схема цветов оценок</string>
+    <string name="settings_threshold">Порог округления</string>
+    <string name="settings_week_mode">Режим учебной недели</string>
+    <string name="settings_week_5">5 дней</string>
+    <string name="settings_week_6">6 дней</string>
+    <string name="settings_show_sunday">Показывать воскресенье</string>
+    <string name="settings_show_sunday_desc">Добавлять воскресенье в ленту и свайп по дням</string>
+    <string name="settings_auto_switch">Переключение на завтра</string>
+    <string name="settings_auto_switch_desc">После этого времени дневник предлагает следующий учебный день</string>
+    <string name="settings_notifications_enabled">Проверка новых оценок</string>
+    <string name="settings_notifications_desc">Локальные уведомления через WorkManager</string>
+    <string name="settings_sync_interval">Интервал проверки</string>
+    <string name="settings_quiet_hours">Тихие часы</string>
+    <string name="settings_quiet_hours_desc">Не беспокоить с %1$s до %2$s</string>
+    <string name="settings_session_demo">Демо-режим</string>
+    <string name="settings_session_active">Сессия ЕСИА активна</string>
+    <string name="settings_session_expired">Требуется повторный вход</string>
+    <string name="settings_refresh_esia">Обновить вход через ЕСИА</string>
+    <string name="settings_switch_student">Сменить ученика</string>
+    <string name="settings_clear_cache">Очистить кэш</string>
+    <string name="settings_logout">Выйти</string>
+    <string name="settings_cache_cleared">Кэш очищен</string>
+
+    <!-- Уведомления -->
+    <string name="notification_channel_grades">Новые оценки</string>
+    <string name="notification_channel_grades_desc">Оповещения о новых оценках в дневнике</string>
+    <string name="notification_new_grade_title">Новая оценка: %1$s</string>
+    <string name="notification_new_grades_summary">Новых оценок: %1$d</string>
+
+    <!-- Виджеты -->
+    <string name="widget_next_lesson_label">Гранит · Ближайший урок</string>
+    <string name="widget_next_lesson_desc">Показывает текущий или ближайший урок, кабинет и время до звонка</string>
+    <string name="widget_day_schedule_label">Гранит · День</string>
+    <string name="widget_day_schedule_desc">Список уроков на сегодня или завтра с кабинетами и оценками</string>
+</resources>
