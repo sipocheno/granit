@@ -15,6 +15,7 @@ import ru.granit.diary.core.storage.security.CryptoManager
 import ru.granit.diary.core.storage.security.EncryptedSessionStore
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiaryRepositoryImpl
+import ru.granit.diary.data.UpdateManager
 import ru.granit.diary.feature.analytics.AnalyticsViewModel
 import ru.granit.diary.feature.auth.AuthViewModel
 import ru.granit.diary.feature.diary.DiaryViewModel
@@ -62,17 +63,18 @@ val repositoryModule = module {
 val featureModule = module {
     single { NotificationHelper(androidContext()) }
     single { SilentEsiaRefresher(androidContext(), get(), get()) }
+    single { UpdateManager(androidContext(), get()) }
     worker { GradesSyncWorker(androidContext(), get(), get(), get(), get()) }
     worker { EveningDigestWorker(androidContext(), get(), get(), get(), get()) }
-    viewModel { AuthViewModel(get(), get()) }
-    viewModel { DiaryViewModel(androidContext(), get(), get(), get()) }
+    viewModel { AuthViewModel(androidContext(), get(), get(), get()) }
+    viewModel { DiaryViewModel(androidContext(), get(), get(), get(), get()) }
     viewModel { GradesViewModel(get(), get(), get()) }
     viewModel { HomeworkViewModel(androidContext(), get(), get(), get()) }
     viewModel { TeachersViewModel(get(), get()) }
     viewModel { AnalyticsViewModel(get(), get()) }
-    viewModel { SettingsViewModel(androidContext(), get(), get()) }
+    viewModel { SettingsViewModel(androidContext(), get(), get(), get()) }
     viewModel { (subjectId: String, subjectName: String, periodId: String?) ->
-        SubjectViewModel(subjectId, subjectName, periodId, get(), get())
+        SubjectViewModel(androidContext(), subjectId, subjectName, periodId, get(), get())
     }
 }
 

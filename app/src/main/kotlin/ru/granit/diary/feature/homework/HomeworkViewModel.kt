@@ -55,6 +55,8 @@ data class HomeworkUiState(
     val syncError: DiaryError? = null,
     val lastSyncEpochMillis: Long? = null,
     val personalAttachments: Map<String, List<PersonalAttachmentEntity>> = emptyMap(),
+    val searchQuery: String = "",
+    val deletedHomeworkNotice: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,6 +74,9 @@ class HomeworkViewModel(
     )
     private val _selectedDate = MutableStateFlow<LocalDate?>(null)
     private val _selectedSubjectId = MutableStateFlow<String?>(savedStateHandle.get(KEY_SUBJECT))
+    private val _searchQuery = MutableStateFlow("")
+    private val _deletedNotice = MutableStateFlow<String?>(null)
+    private var lastDeletedHomework: Homework? = null
     private val _isRefreshing = MutableStateFlow(false)
     private val _isAddOpen = MutableStateFlow(false)
     private val _downloadingAttachmentId = MutableStateFlow<String?>(null)
@@ -97,8 +102,13 @@ class HomeworkViewModel(
         combine(_isRefreshing, _isAddOpen, preferencesStore.preferencesFlow, _downloadingAttachmentId, _previewAttachment) { r, a, p, d, pa ->
             HwFlags(r, a, p, d, pa)
         },
-        combine(repository.observeSyncStatus(), homeworkAttachmentsFlow) { s, att -> s to att },
-    ) { allItems, subjects, (filter, selectedDate, subjectId), flags, (syncStatus, personalAttachments) ->
+        combine(repository.observeSyncStatus(), homeworkAttachmentsFlow, _searchQuery, _deletedNotice) { s, att, q, del ->
+            HwMeta(s, att, q, del)
+        },
+    ) { allItems, subjects, (filter, selectedDate, subjectId), flags, meta ->
+        val syncStatus = meta.syncStatus
+        val personalAttachments = meta.personalAttachments
+        val q = meta.searchQuery.trim().lowercase()
         val today = LocalDate.now()
         val stripDates = buildList {
             var d = today.minusDays(7)
@@ -116,6 +126,7 @@ class HomeworkViewModel(
 
         val filtered = meaningfulItems.filter { item ->
             val subjectOk = subjectId == null || item.subjectId == subjectId
+            val queryOk = q.isEmpty() || q in item.text.lowercase() || q in item.subjectName.lowercase()
             val dateOk = if (selectedDate != null) {
                 item.date == selectedDate
             } else {
@@ -125,7 +136,7 @@ class HomeworkViewModel(
                     HomeworkFilter.DONE -> item.isCompleted
                 }
             }
-            subjectOk && dateOk
+            subjectOk && queryOk && dateOk
         }
 
         val grouped = filtered
@@ -149,6 +160,8 @@ class HomeworkViewModel(
             syncError = syncStatus.lastError,
             lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,
             personalAttachments = personalAttachments,
+            searchQuery = meta.searchQuery,
+            deletedHomeworkNotice = meta.deletedNotice,
         )
     }
         .flowOn(Dispatchers.Default)
@@ -224,10 +237,37 @@ class HomeworkViewModel(
         }
     }
 
-    fun deletePersonalHomework(homeworkId: String) {
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun deletePersonalHomework(homework: Homework) {
+        lastDeletedHomework = homework
         viewModelScope.launch {
-            repository.deletePersonalHomework(homeworkId)
+            repository.deletePersonalHomework(homework.id)
+            _deletedNotice.value = "Удалено: ${homework.subjectName}"
         }
+    }
+
+    fun undoDeletePersonalHomework() {
+        val hw = lastDeletedHomework ?: return
+        lastDeletedHomework = null
+        _deletedNotice.value = null
+        viewModelScope.launch {
+            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
+            repository.addPersonalHomework(
+                studentId = studentId,
+                subjectId = hw.subjectId,
+                subjectName = hw.subjectName,
+                date = hw.date,
+                text = hw.text,
+                existingId = hw.id,
+            )
+        }
+    }
+
+    fun consumeDeletedNotice() {
+        _deletedNotice.value = null
     }
 
     fun downloadAndOpenAttachment(attachment: Attachment) {
@@ -296,6 +336,13 @@ private data class HwFlags(
     val prefs: ru.granit.diary.core.storage.prefs.UserPreferences,
     val downloadingAttachmentId: String?,
     val previewAttachment: PreviewableAttachment?,
+)
+
+private data class HwMeta(
+    val syncStatus: ru.granit.diary.data.SyncStatus,
+    val personalAttachments: Map<String, List<PersonalAttachmentEntity>>,
+    val searchQuery: String,
+    val deletedNotice: String?,
 )
 
 private const val KEY_FILTER = "hw_filter"

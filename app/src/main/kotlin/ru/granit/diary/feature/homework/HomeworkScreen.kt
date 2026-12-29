@@ -14,9 +14,14 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.TextButton
@@ -113,9 +118,20 @@ fun HomeworkScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var isSearchVisible by remember { mutableStateOf(false) }
     var subjectMenuExpanded by remember { mutableStateOf(false) }
     var focusHomework by remember { mutableStateOf<Homework?>(null) }
     var photoTargetHomeworkId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.deletedHomeworkNotice) {
+        val msg = state.deletedHomeworkNotice ?: return@LaunchedEffect
+        val res = snackbarHostState.showSnackbar(message = msg, actionLabel = "Отменить")
+        if (res == SnackbarResult.ActionPerformed) {
+            viewModel.undoDeletePersonalHomework()
+        }
+        viewModel.consumeDeletedNotice()
+    }
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -144,12 +160,51 @@ fun HomeworkScreen(
                     )
                 },
                 actions = {
+                    if (state.groupedByDate.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                val text = buildString {
+                                    appendLine("Домашние задания:")
+                                    state.groupedByDate.forEach { (date, list) ->
+                                        appendLine()
+                                        appendLine(DateFormatting.homeworkSectionHeader(date))
+                                        list.forEach { hw ->
+                                            val mark = if (hw.isCompleted) "✓" else "•"
+                                            appendLine("$mark ${hw.subjectName}: ${hw.text}")
+                                        }
+                                    }
+                                }.trim()
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                }
+                                try {
+                                    context.startActivity(Intent.createChooser(share, "Поделиться домашкой"))
+                                } catch (_: Exception) {
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Поделиться домашкой")
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            isSearchVisible = !isSearchVisible
+                            if (!isSearchVisible) viewModel.updateSearchQuery("")
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (isSearchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = "Поиск по ДЗ",
+                        )
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
                     }
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = viewModel::openAddDialog,
@@ -167,6 +222,18 @@ fun HomeworkScreen(
                 .padding(innerPadding),
         ) {
             // Общая полоса прокрутки по дням
+            if (isSearchVisible) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::updateSearchQuery,
+                    placeholder = { Text("Поиск по предмету или тексту ДЗ") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             if (state.dayStripDates.isNotEmpty()) {
                 val today = remember { LocalDate.now() }
                 ru.granit.diary.ui.components.HorizontalDayStrip(
@@ -362,7 +429,7 @@ fun HomeworkScreen(
                                                     null
                                                 },
                                                 onDelete = if (hw.isPersonal) {
-                                                    { viewModel.deletePersonalHomework(hw.id) }
+                                                    { viewModel.deletePersonalHomework(hw) }
                                                 } else {
                                                     null
                                                 },
@@ -406,7 +473,10 @@ fun HomeworkScreen(
                                         style = MaterialTheme.typography.labelMedium.tabular(),
                                         color = MaterialTheme.colorScheme.primary,
                                     )
-                                    Text(text = selectedHw.text, style = MaterialTheme.typography.bodyLarge)
+                                    ru.granit.diary.ui.components.LinkableText(
+                                        text = selectedHw.text,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
                                     val photos = state.personalAttachments[selectedHw.id].orEmpty()
                                     photos.forEach { photo ->
                                         AssistChip(
@@ -533,37 +603,7 @@ private fun HomeworkItemCard(
                             )
                         }
                     }
-                    if (homework.isPersonal || personalPhotos.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (homework.isPersonal) {
-                            AssistChip(
-                                onClick = onAddPhoto,
-                                label = { Text("Фото") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                            )
-                        }
-                        personalPhotos.forEach { photo ->
-                            AssistChip(
-                                onClick = { onOpenPhoto(photo) },
-                                label = { Text(photo.displayName, maxLines = 1) },
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = { onDeletePhoto(photo) },
-                                        modifier = Modifier.size(18.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Удалить фото", modifier = Modifier.size(13.dp))
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-                if (homework.attachments.isNotEmpty()) {
+                    if (homework.attachments.isNotEmpty()) {
                         Icon(
                             imageVector = Icons.Rounded.AttachFile,
                             contentDescription = null,
@@ -572,7 +612,7 @@ private fun HomeworkItemCard(
                         )
                     }
                 }
-                Text(
+                ru.granit.diary.ui.components.LinkableText(
                     text = homework.text,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         textDecoration = if (homework.isCompleted) TextDecoration.LineThrough else TextDecoration.None,

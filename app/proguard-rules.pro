@@ -42,8 +42,8 @@
     <fields>;
 }
 
-# Koin
--keep class org.koin.** { *; }
+# Koin (использует прямые фабрики без рефлексии)
+-dontwarn org.koin.**
 
 # Glance / WorkManager / Receivers / TileService
 -keep public class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver

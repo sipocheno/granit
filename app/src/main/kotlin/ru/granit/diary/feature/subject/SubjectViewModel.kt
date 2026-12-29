@@ -1,5 +1,7 @@
 package ru.granit.diary.feature.subject
 
+import android.content.Context
+import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,6 +48,7 @@ data class SubjectUiState(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SubjectViewModel(
+    private val appContext: Context,
     private val subjectId: String,
     private val subjectName: String,
     private val periodId: String?,
@@ -53,9 +56,34 @@ class SubjectViewModel(
     private val preferencesStore: UserPreferencesStore,
 ) : ViewModel() {
 
+    private val draftPrefs by lazy {
+        appContext.getSharedPreferences(DRAFT_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    private val draftKey get() = "draft_${subjectId}_${periodId ?: "all"}"
+
     private val _excludedIds = MutableStateFlow<Set<String>>(emptySet())
-    private val _virtualGrades = MutableStateFlow<List<VirtualGrade>>(emptyList())
+    private val _virtualGrades = MutableStateFlow(loadDraftVirtualGrades())
     private val _selectedWeight = MutableStateFlow(1.0)
+
+    private fun loadDraftVirtualGrades(): List<VirtualGrade> {
+        val raw = draftPrefs.getString(draftKey, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").mapNotNull { token ->
+            val parts = token.split(":")
+            val v = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+            val w = parts.getOrNull(1)?.toDoubleOrNull() ?: 1.0
+            if (v in 2..5 && w > 0.0) VirtualGrade(value = v, weight = w) else null
+        }
+    }
+
+    private fun saveDraftVirtualGrades(list: List<VirtualGrade>) {
+        if (list.isEmpty()) {
+            draftPrefs.edit { remove(draftKey) }
+        } else {
+            val encoded = list.joinToString(",") { "${it.value}:${it.weight}" }
+            draftPrefs.edit { putString(draftKey, encoded) }
+        }
+    }
 
     private val studentIdFlow = repository.sessionFlow
         .map { it?.selectedStudentId }
@@ -165,23 +193,32 @@ class SubjectViewModel(
     fun addVirtualGrade(value: Int) {
         if (value !in 2..5) return
         val w = _selectedWeight.value
-        _virtualGrades.update { it + VirtualGrade(value = value, weight = w) }
+        _virtualGrades.update { current ->
+            (current + VirtualGrade(value = value, weight = w)).also(::saveDraftVirtualGrades)
+        }
     }
 
     fun removeVirtualGradeAt(index: Int) {
         _virtualGrades.update { list ->
-            if (index in list.indices) list.toMutableList().apply { removeAt(index) } else list
+            val updated = if (index in list.indices) list.toMutableList().apply { removeAt(index) } else list
+            saveDraftVirtualGrades(updated)
+            updated
         }
     }
 
     fun resetSimulation() {
         _excludedIds.value = emptySet()
         _virtualGrades.value = emptyList()
+        saveDraftVirtualGrades(emptyList())
     }
 
     fun setTargetGrade(target: Int?) {
         viewModelScope.launch {
             preferencesStore.setSubjectTarget(subjectId, target)
         }
+    }
+
+    private companion object {
+        const val DRAFT_PREFS_NAME = "granit_calc_drafts"
     }
 }

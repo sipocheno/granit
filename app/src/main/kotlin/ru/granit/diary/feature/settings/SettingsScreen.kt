@@ -115,6 +115,7 @@ fun SettingsScreen(
     var ringtoneTargetSubjectId by remember { mutableStateOf<String?>(null) }
     var showExportSessionDialog by remember { mutableStateOf(false) }
     var pendingImportSessionUri by remember { mutableStateOf<Uri?>(null) }
+    var showCustomThresholdDialog by remember { mutableStateOf(false) }
     val primaryArgb = MaterialTheme.colorScheme.primary.toArgb()
 
     val ringtoneLauncher = rememberLauncherForActivityResult(
@@ -141,6 +142,14 @@ fun SettingsScreen(
         }
     }
 
+    val importBackupZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importBackupZipFromUri(uri)
+        }
+    }
+
     val importSessionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -158,7 +167,14 @@ fun SettingsScreen(
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        val isBellRemoval = msg.startsWith("Удалён профиль на") && viewModel.consumeRemovedBellProfileUndo()
+        val result = snackbarHostState.showSnackbar(
+            message = msg,
+            actionLabel = if (isBellRemoval) "Отменить" else null,
+        )
+        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed && isBellRemoval) {
+            viewModel.undoRemoveBellProfileDate()
+        }
         viewModel.consumeStatusMessage()
     }
 
@@ -383,7 +399,10 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         listOf(4.50, 4.60, 4.65).forEach { preset ->
                             FilterChip(
                                 selected = kotlin.math.abs(prefs.roundingThreshold - preset) < 0.005,
@@ -391,6 +410,11 @@ fun SettingsScreen(
                                 label = { Text(DateFormatting.formatAverage(preset)) },
                             )
                         }
+                        FilterChip(
+                            selected = listOf(4.50, 4.60, 4.65).none { kotlin.math.abs(prefs.roundingThreshold - it) < 0.005 },
+                            onClick = { showCustomThresholdDialog = true },
+                            label = { Text("Другой…") },
+                        )
                     }
                     val sliderState = rememberSliderState(
                         prefs.roundingThreshold.toFloat(),
@@ -746,6 +770,48 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
+                    TextButton(
+                        onClick = viewModel::sendTestNotification,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Отправить тестовое уведомление", modifier = Modifier.fillMaxWidth())
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Надёжная работа в фоне",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        val manufacturer = Build.MANUFACTURER.lowercase()
+                        val oemHint = when {
+                            "xiaomi" in manufacturer || "redmi" in manufacturer || "poco" in manufacturer ->
+                                "На Xiaomi/HyperOS откройте «Экономия заряда» → «Нет ограничений» и включите «Автозапуск», чтобы уведомления и будильники не отключались."
+                            "samsung" in manufacturer ->
+                                "На Samsung добавьте «Гранит» в «Неспящие приложения» и выберите «Без ограничений» в разделе Батарея."
+                            "huawei" in manufacturer || "honor" in manufacturer ->
+                                "На Huawei/Honor отключите автоматическое управление запуском для «Гранита» в разделе Батарея."
+                            "realme" in manufacturer || "oppo" in manufacturer || "oneplus" in manufacturer || "vivo" in manufacturer ->
+                                "Разрешите фоновую активность и автозапуск для «Гранита» в настройках батареи."
+                            else ->
+                                "Если уведомления приходят с задержкой, выберите «Без ограничений» для расхода батареи в настройках системы."
+                        }
+                        Text(
+                            text = oemHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = viewModel::openBatteryOptimizationSettings,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Открыть настройки приложения и батареи", modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
                     SwitchRow(
                         title = stringResource(R.string.settings_live_timer),
                         subtitle = stringResource(R.string.settings_live_timer_desc),
@@ -841,6 +907,15 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    SwitchRow(
+                        title = "Не беспокоить во время урока",
+                        subtitle = "Откладывать уведомления об оценках и ДЗ, пока идёт урок по расписанию",
+                        checked = prefs.quietDuringLessonsEnabled,
+                        onCheckedChange = viewModel::setQuietDuringLessons,
+                    )
                 }
             }
 
@@ -882,6 +957,35 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.settings_import_backup), modifier = Modifier.fillMaxWidth())
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    ExportActionRow(
+                        label = "Экспорт бэкапа с фото (ZIP)",
+                        loading = state.exportingKey == "zip",
+                        onClick = viewModel::exportBackupZip,
+                    )
+                    TextButton(
+                        onClick = { importBackupZipLauncher.launch(arrayOf("application/zip", "*/*")) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Импорт бэкапа с фото (ZIP)", modifier = Modifier.fillMaxWidth())
+                    }
+                    val photoSize = DateFormatting.formatFileSize(state.photoStorageBytes) ?: "0 Б"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Локальные фото: ${state.photoStorageCount} шт. · $photoSize",
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (state.photoStorageCount > 0) {
+                            TextButton(onClick = viewModel::cleanupOrphanedPhotos) {
+                                Text("Очистить лишние")
+                            }
+                        }
                     }
                 }
             }
@@ -944,6 +1048,9 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     TextButton(onClick = viewModel::copyDiagnosticReport, modifier = Modifier.fillMaxWidth()) {
                         Text("Скопировать диагностический отчёт", modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = viewModel::reportIssueOnGithub, modifier = Modifier.fillMaxWidth()) {
+                        Text("Сообщить об ошибке (GitHub)", modifier = Modifier.fillMaxWidth())
                     }
                     TextButton(onClick = viewModel::clearCache, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.settings_clear_cache), modifier = Modifier.fillMaxWidth())
@@ -1017,20 +1124,40 @@ fun SettingsScreen(
                                         progress = { progress / 100f },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
-                                    Text(
-                                        text = "Скачивание app-release.apk: $progress%",
-                                        style = MaterialTheme.typography.labelSmall.tabular(),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                } else {
-                                    TextButton(
-                                        onClick = viewModel::downloadAndInstallUpdate,
+                                    Row(
                                         modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = "Скачать и установить",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            text = "Скачивание app-release.apk: $progress%",
+                                            style = MaterialTheme.typography.labelSmall.tabular(),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         )
+                                        TextButton(onClick = viewModel::cancelUpdateDownload) {
+                                            Text("Отмена")
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        TextButton(
+                                            onClick = viewModel::skipAvailableUpdate,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text("Пропустить")
+                                        }
+                                        TextButton(
+                                            onClick = viewModel::downloadAndInstallUpdate,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text(
+                                                text = "Скачать и установить",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1041,11 +1168,23 @@ fun SettingsScreen(
         }
     }
 
+    if (showCustomThresholdDialog) {
+        CustomThresholdDialog(
+            initialFormatted = DateFormatting.formatAverage(prefs.roundingThreshold),
+            onSave = { value ->
+                viewModel.setRoundingThreshold(value)
+                showCustomThresholdDialog = false
+            },
+            onDismiss = { showCustomThresholdDialog = false },
+        )
+    }
+
     if (showExportSessionDialog) {
         SessionPasswordDialog(
             title = "Экспорт сессии",
-            description = "Задайте пароль (от 4 символов). Файл шифруется AES-256-GCM и подойдёт для восстановления входа после переустановки.",
+            description = "Задайте пароль (от 4 символов). Файл шифруется AES-256-GCM (PBKDF2 × 210 000) и подойдёт для восстановления входа после переустановки.",
             confirmLabel = "Экспортировать",
+            requireConfirmation = true,
             onConfirm = { pwd ->
                 showExportSessionDialog = false
                 viewModel.exportEncryptedSession(pwd)
@@ -1194,126 +1333,5 @@ fun SettingsScreen(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun SessionPasswordDialog(
-    title: String,
-    description: String,
-    confirmLabel: String,
-    onConfirm: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var password by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Пароль") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(password) },
-                enabled = password.length >= 4,
-            ) {
-                Text(confirmLabel)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    )
-}
-
-@Composable
-private fun ExportActionRow(
-    label: String,
-    loading: Boolean,
-    onClick: () -> Unit,
-) {
-    TextButton(
-        onClick = onClick,
-        enabled = !loading,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(text = label, modifier = Modifier.weight(1f))
-            if (loading) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsGroupCard(
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                content()
-            }
-        }
-    }
-}
-
-@Composable
-private fun SwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

@@ -1,12 +1,16 @@
 package ru.granit.diary.feature.auth
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.contract.DiaryResult
 import ru.granit.diary.core.model.contract.PortalAuthConfig
@@ -14,8 +18,11 @@ import ru.granit.diary.core.model.contract.PortalDescriptor
 import ru.granit.diary.core.model.contract.PortalIds
 import ru.granit.diary.core.model.contract.PortalRegistry
 import ru.granit.diary.core.model.contract.SessionCredentials
+import ru.granit.diary.core.model.contract.SessionStorage
 import ru.granit.diary.core.model.entity.Student
+import ru.granit.diary.core.storage.security.EncryptedSessionStore
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.data.SessionBackupCrypto
 
 enum class AuthStep {
     WELCOME,
@@ -35,8 +42,10 @@ data class AuthUiState(
 )
 
 class AuthViewModel(
+    private val appContext: Context,
     private val repository: DiaryRepository,
     private val portalRegistry: PortalRegistry,
+    sessionStorage: SessionStorage,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -44,6 +53,11 @@ class AuthViewModel(
             availablePortals = portalRegistry.interactive().map { it.descriptor },
             selectedPortalId = portalRegistry.defaultPortalId,
             activeAuthConfig = portalRegistry.getOrDefault(portalRegistry.defaultPortalId).authConfig,
+            errorMessage = if ((sessionStorage as? EncryptedSessionStore)?.consumeKeyInvalidatedFlag() == true) {
+                "Ключ шифрования системы был сброшен (например, после смены блокировки экрана). Войдите заново или восстановите сессию из файла."
+            } else {
+                null
+            },
         ),
     )
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
@@ -197,6 +211,41 @@ class AuthViewModel(
             repository.selectStudent(student.id)
             repository.bootstrapStudent(student.id)
             _uiState.update { it.copy(isLoading = false, isCompleted = true) }
+        }
+    }
+
+    fun restoreSessionFromUri(uri: Uri, password: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val raw = withContext(Dispatchers.IO) {
+                try {
+                    appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (raw.isNullOrBlank()) {
+                _uiState.update { it.copy(isLoading = false, errorMessage = "Не удалось прочитать файл сессии.") }
+                return@launch
+            }
+            val decrypted = SessionBackupCrypto.decrypt(raw, password)
+            decrypted.fold(
+                onSuccess = { creds ->
+                    repository.saveSession(creds)
+                    val sid = creds.selectedStudentId
+                    if (!sid.isNullOrBlank()) {
+                        repository.bootstrapStudent(sid, force = true)
+                        _uiState.update { it.copy(isLoading = false, isCompleted = true) }
+                    } else {
+                        openStudentPickerFromExisting()
+                    }
+                },
+                onFailure = {
+                    _uiState.update {
+                        it.copy(isLoading = false, errorMessage = "Неверный пароль или повреждённый файл сессии.")
+                    }
+                },
+            )
         }
     }
 

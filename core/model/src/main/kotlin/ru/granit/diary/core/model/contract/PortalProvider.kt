@@ -30,6 +30,8 @@ data class PortalDescriptor(
     val description: String,
     val authKind: PortalAuthKind,
     val baseUrl: String? = null,
+    val authButtonLabel: String? = null,
+    val sessionExpiredHint: String? = null,
     val capabilities: PortalCapabilities = PortalCapabilities(),
 )
 

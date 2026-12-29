@@ -23,12 +23,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowDropUp
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -74,6 +77,7 @@ fun GradesScreen(
     onOpenSubject: (subjectId: String, subjectName: String, periodId: String?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var isSearchVisible by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -86,6 +90,17 @@ fun GradesScreen(
                     )
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            isSearchVisible = !isSearchVisible
+                            if (!isSearchVisible) viewModel.updateSearchQuery("")
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (isSearchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = "Поиск оценок",
+                        )
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
                     }
@@ -99,6 +114,18 @@ fun GradesScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            if (isSearchVisible) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::updateSearchQuery,
+                    placeholder = { Text("Поиск по предмету, работе или комментарию") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             PeriodChipsRow(
                 periods = state.periods,
                 selectedPeriodId = state.selectedPeriodId,
@@ -193,6 +220,28 @@ fun GradesScreen(
                                     threshold = state.roundingThreshold,
                                     distribution = state.distribution,
                                 )
+                            }
+                            item(key = "feed_filters") {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                ) {
+                                    FilterChip(
+                                        selected = state.feedFilter == GradesFeedFilter.ALL,
+                                        onClick = { viewModel.selectFeedFilter(GradesFeedFilter.ALL) },
+                                        label = { Text("Все") },
+                                    )
+                                    FilterChip(
+                                        selected = state.feedFilter == GradesFeedFilter.WEIGHTED,
+                                        onClick = { viewModel.selectFeedFilter(GradesFeedFilter.WEIGHTED) },
+                                        label = { Text("С весом > ×1") },
+                                    )
+                                    FilterChip(
+                                        selected = state.feedFilter == GradesFeedFilter.SPECIAL,
+                                        onClick = { viewModel.selectFeedFilter(GradesFeedFilter.SPECIAL) },
+                                        label = { Text("Зачёты") },
+                                    )
+                                }
                             }
                             if (state.feed.isEmpty()) {
                                 item(key = "empty_feed") { EmptyGradesPlaceholder() }

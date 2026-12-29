@@ -32,6 +32,8 @@ enum class WallpaperTheme(val label: String) {
     LIGHT("Светлая"),
     AMOLED("AMOLED"),
     MATERIAL_YOU("Material You"),
+    GRUVBOX_DARK("Gruvbox Dark"),
+    GRUVBOX_LIGHT("Gruvbox Light"),
 }
 
 data class WallpaperOptions(
@@ -71,49 +73,10 @@ data class PdfSubjectRow(
  */
 object ExportManager {
 
-    private const val ICS_TZ = "Europe/Moscow"
-    private val ICS_DT_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
-    private val ICS_UTC_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
-
     fun authority(context: Context): String = "${context.packageName}.fileprovider"
 
-    fun buildIcsContent(lessons: List<Lesson>, studentName: String? = null): String {
-        val nowStamp = LocalDateTime.now(ZoneId.of("UTC")).format(ICS_UTC_FORMAT)
-        return buildString {
-            appendLine("BEGIN:VCALENDAR")
-            appendLine("VERSION:2.0")
-            appendLine("PRODID:-//Granit Diary//ru.granit.diary//RU")
-            appendLine("CALSCALE:GREGORIAN")
-            appendLine("METHOD:PUBLISH")
-            val calName = if (!studentName.isNullOrBlank()) "Гранит — $studentName" else "Гранит — Расписание"
-            appendLine("X-WR-CALNAME:${escapeIcs(calName)}")
-            appendLine("X-WR-TIMEZONE:$ICS_TZ")
-            for (lesson in lessons.sortedWith(compareBy<Lesson> { it.date }.thenBy { it.startTime })) {
-                val dtStart = LocalDateTime.of(lesson.date, lesson.startTime).format(ICS_DT_FORMAT)
-                val dtEnd = LocalDateTime.of(lesson.date, lesson.endTime).format(ICS_DT_FORMAT)
-                val summary = "${lesson.number}. ${lesson.subjectName}"
-                val descParts = buildList {
-                    lesson.teacherName?.let { add("Учитель: $it") }
-                    lesson.topic?.let { add("Тема: $it") }
-                    lesson.homework?.takeIf { it.isMeaningful }?.let { add("ДЗ: ${it.text}") }
-                }
-                appendLine("BEGIN:VEVENT")
-                appendLine("UID:${lesson.id}@granit.diary")
-                appendLine("DTSTAMP:$nowStamp")
-                appendLine("DTSTART;TZID=$ICS_TZ:$dtStart")
-                appendLine("DTEND;TZID=$ICS_TZ:$dtEnd")
-                appendLine("SUMMARY:${escapeIcs(summary)}")
-                lesson.room?.takeIf { it.isNotBlank() }?.let {
-                    appendLine("LOCATION:${escapeIcs("Каб. $it")}")
-                }
-                if (descParts.isNotEmpty()) {
-                    appendLine("DESCRIPTION:${escapeIcs(descParts.joinToString("\n"))}")
-                }
-                appendLine("END:VEVENT")
-            }
-            appendLine("END:VCALENDAR")
-        }
-    }
+    fun buildIcsContent(lessons: List<Lesson>, studentName: String? = null): String =
+        IcsExporter.buildIcsContent(lessons, studentName)
 
     fun saveToDevice(context: Context, exported: ExportedFile): String? {
         return try {
@@ -175,12 +138,8 @@ object ExportManager {
             isImage = mimeType.startsWith("image/", ignoreCase = true),
         )
 
-    fun exportScheduleToIcs(context: Context, lessons: List<Lesson>, studentName: String?): Uri {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_schedule_${LocalDate.now()}.ics")
-        file.writeText(buildIcsContent(lessons, studentName), Charsets.UTF_8)
-        return FileProvider.getUriForFile(context, authority(context), file)
-    }
+    fun exportScheduleToIcs(context: Context, lessons: List<Lesson>, studentName: String?): Uri =
+        IcsExporter.exportToUri(context, lessons, studentName)
 
     fun exportBackupJson(context: Context, json: String): Uri {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
@@ -510,11 +469,13 @@ object ExportManager {
         val bitmap = createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val isLight = options.theme == WallpaperTheme.LIGHT
+        val isLight = options.theme == WallpaperTheme.LIGHT || options.theme == WallpaperTheme.GRUVBOX_LIGHT
         val (bgStart, bgEnd, glowColor) = when (options.theme) {
             WallpaperTheme.DARK -> Triple(Color.rgb(12, 18, 34), Color.rgb(24, 37, 64), Color.argb(46, 59, 130, 246))
             WallpaperTheme.LIGHT -> Triple(Color.rgb(241, 245, 249), Color.rgb(226, 232, 240), Color.argb(38, 59, 130, 246))
             WallpaperTheme.AMOLED -> Triple(Color.BLACK, Color.rgb(8, 8, 12), Color.argb(28, 99, 102, 241))
+            WallpaperTheme.GRUVBOX_DARK -> Triple(Color.rgb(29, 32, 33), Color.rgb(40, 40, 40), Color.argb(46, 254, 128, 25))
+            WallpaperTheme.GRUVBOX_LIGHT -> Triple(Color.rgb(251, 241, 199), Color.rgb(242, 229, 188), Color.argb(42, 214, 93, 14))
             WallpaperTheme.MATERIAL_YOU -> {
                 val r = Color.red(options.accentColorArgb)
                 val g = Color.green(options.accentColorArgb)
@@ -542,10 +503,22 @@ object ExportManager {
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glowPaint)
 
-        val textPrimary = if (isLight) Color.rgb(15, 23, 42) else Color.WHITE
-        val textSecondary = if (isLight) Color.argb(190, 51, 65, 85) else Color.argb(190, 203, 213, 225)
+        val textPrimary = when (options.theme) {
+            WallpaperTheme.GRUVBOX_DARK -> Color.rgb(235, 219, 178)
+            WallpaperTheme.GRUVBOX_LIGHT -> Color.rgb(40, 40, 40)
+            WallpaperTheme.LIGHT -> Color.rgb(15, 23, 42)
+            else -> Color.WHITE
+        }
+        val textSecondary = when (options.theme) {
+            WallpaperTheme.GRUVBOX_DARK -> Color.argb(200, 189, 174, 147)
+            WallpaperTheme.GRUVBOX_LIGHT -> Color.argb(200, 80, 73, 69)
+            WallpaperTheme.LIGHT -> Color.argb(190, 51, 65, 85)
+            else -> Color.argb(190, 203, 213, 225)
+        }
         val dayAccent = when (options.theme) {
             WallpaperTheme.LIGHT -> Color.rgb(37, 99, 235)
+            WallpaperTheme.GRUVBOX_DARK -> Color.rgb(254, 128, 25)
+            WallpaperTheme.GRUVBOX_LIGHT -> Color.rgb(214, 93, 14)
             WallpaperTheme.MATERIAL_YOU -> Color.rgb(
                 (Color.red(options.accentColorArgb) + 90).coerceAtMost(255),
                 (Color.green(options.accentColorArgb) + 90).coerceAtMost(255),
@@ -553,8 +526,18 @@ object ExportManager {
             )
             else -> Color.rgb(147, 197, 253)
         }
-        val cardFill = if (isLight) Color.argb(220, 255, 255, 255) else Color.argb(30, 255, 255, 255)
-        val cardTodayFill = if (isLight) Color.argb(245, 239, 246, 255) else Color.argb(54, Color.red(dayAccent), Color.green(dayAccent), Color.blue(dayAccent))
+        val cardFill = when (options.theme) {
+            WallpaperTheme.GRUVBOX_DARK -> Color.argb(215, 50, 48, 47)
+            WallpaperTheme.GRUVBOX_LIGHT -> Color.argb(225, 253, 245, 216)
+            WallpaperTheme.LIGHT -> Color.argb(220, 255, 255, 255)
+            else -> Color.argb(30, 255, 255, 255)
+        }
+        val cardTodayFill = when (options.theme) {
+            WallpaperTheme.GRUVBOX_DARK -> Color.argb(64, 254, 128, 25)
+            WallpaperTheme.GRUVBOX_LIGHT -> Color.argb(245, 249, 233, 211)
+            WallpaperTheme.LIGHT -> Color.argb(245, 239, 246, 255)
+            else -> Color.argb(54, Color.red(dayAccent), Color.green(dayAccent), Color.blue(dayAccent))
+        }
         val cardStroke = if (isLight) Color.argb(40, 15, 23, 42) else Color.argb(36, 255, 255, 255)
         val todayStroke = Color.argb(165, Color.red(dayAccent), Color.green(dayAccent), Color.blue(dayAccent))
         val dividerColor = if (isLight) Color.argb(28, 15, 23, 42) else Color.argb(35, 255, 255, 255)
@@ -668,9 +651,10 @@ object ExportManager {
                         val rawName = buildString {
                             append(lesson.subjectName)
                             if (lesson.isCancelled) append(" (отм.)")
-                            if (options.showTeachers && !lesson.teacherName.isNullOrBlank()) {
-                                val shortT = lesson.teacherName!!.substringBefore(" ")
-                                append(" · $shortT")
+                            if (options.showTeachers) {
+                                lesson.teacherName?.takeIf { it.isNotBlank() }?.let { teacher ->
+                                    append(" · ${teacher.substringBefore(" ")}")
+                                }
                             }
                         }
                         val nameShort = ellipsizeText(rawName, paint, (right - textStartX) - roomReserve)
@@ -759,73 +743,14 @@ object ExportManager {
         overallAverage: Double?,
         rows: List<PdfSubjectRow>,
         darkTheme: Boolean = true,
-    ): Uri {
-        val width = 1080
-        val rowHeight = 56
-        val height = (340 + rows.size.coerceAtLeast(1) * rowHeight + 120).coerceAtLeast(720)
-        val bitmap = createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-
-        val bgStart = if (darkTheme) Color.rgb(15, 23, 42) else Color.rgb(248, 250, 252)
-        val bgEnd = if (darkTheme) Color.rgb(30, 41, 59) else Color.rgb(226, 232, 240)
-        canvas.drawRect(
-            0f, 0f, width.toFloat(), height.toFloat(),
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = android.graphics.LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), bgStart, bgEnd, android.graphics.Shader.TileMode.CLAMP)
-            },
-        )
-        val primaryText = if (darkTheme) Color.WHITE else Color.rgb(15, 23, 42)
-        val mutedText = if (darkTheme) Color.argb(185, 203, 213, 225) else Color.argb(190, 71, 85, 105)
-        val cardColor = if (darkTheme) Color.argb(36, 255, 255, 255) else Color.WHITE
-
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = primaryText; textSize = 46f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = mutedText; textSize = 26f }
-        val avgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (darkTheme) Color.rgb(110, 231, 158) else Color.rgb(22, 163, 74)
-            textSize = 56f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); textAlign = Paint.Align.RIGHT
-        }
-        val rowNamePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = primaryText; textSize = 25f }
-        val rowAvgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = primaryText; textSize = 25f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); textAlign = Paint.Align.RIGHT
-        }
-        val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (darkTheme) Color.argb(30, 255, 255, 255) else Color.argb(25, 15, 23, 42); strokeWidth = 1.5f
-        }
-
-        canvas.drawText("Табель оценок", 64f, 104f, titlePaint)
-        val sub = listOfNotNull(studentName?.takeIf { it.isNotBlank() }, periodTitle).joinToString(" · ")
-        canvas.drawText(sub, 64f, 148f, subPaint)
-        canvas.drawText(overallAverage?.let(DateFormatting::formatAverage) ?: "—", width - 64f, 128f, avgPaint)
-
-        val cardTop = 196f
-        val cardBottom = height - 96f
-        canvas.drawRoundRect(48f, cardTop, width - 48f, cardBottom, 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardColor })
-
-        var y = cardTop + 62f
-        rows.forEachIndexed { idx, row ->
-            canvas.drawText(ellipsizeText(row.subjectName, rowNamePaint, 700f), 84f, y, rowNamePaint)
-            val valText = buildString {
-                append(row.average?.let(DateFormatting::formatAverage) ?: "—")
-                row.projectedFinal?.let { append("  →  $it") }
-            }
-            canvas.drawText(valText, width - 84f, y, rowAvgPaint)
-            if (idx < rows.lastIndex) {
-                canvas.drawLine(84f, y + 18f, width - 84f, y + 18f, divPaint)
-            }
-            y += rowHeight
-        }
-        val footerPaint = Paint(subPaint).apply { textSize = 20f; textAlign = Paint.Align.CENTER }
-        canvas.drawText("Гранит · ${DateFormatting.weekdayAndDate(LocalDate.now())}", width / 2f, height - 40f, footerPaint)
-
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val themeTag = if (darkTheme) "dark" else "light"
-        val file = File(dir, "granit_grades_${themeTag}_${LocalDate.now()}.png")
-        FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, it) }
-        bitmap.recycle()
-        return FileProvider.getUriForFile(context, authority(context), file)
-    }
+    ): Uri = GradeCardRenderer.renderToUri(
+        context = context,
+        studentName = studentName,
+        periodTitle = periodTitle,
+        overallAverage = overallAverage,
+        rows = rows,
+        darkTheme = darkTheme,
+    )
 
     /**
      * Устанавливает изображение по Uri на экран блокировки, рабочий стол или оба экрана.
@@ -865,7 +790,7 @@ object ExportManager {
         }
     }
 
-    private fun ellipsizeText(text: String, paint: Paint, maxWidth: Float): String {
+    internal fun ellipsizeText(text: String, paint: Paint, maxWidth: Float): String {
         if (paint.measureText(text) <= maxWidth) return text
         var end = text.length
         while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) {
@@ -875,12 +800,12 @@ object ExportManager {
     }
 
     /**
-     * Удаляет устаревшие временные файлы экспортов и вложений старше [maxAgeDays] дней.
+     * Удаляет устаревшие временные файлы экспортов, вложений и скачанных APK старше [maxAgeDays] дней.
      */
     fun pruneOldCache(context: Context, maxAgeDays: Int = 7): Int {
         val cutoffMillis = System.currentTimeMillis() - maxAgeDays * 24L * 60L * 60L * 1000L
         var removed = 0
-        listOf("exports", "attachments").forEach { sub ->
+        listOf("exports", "attachments", "updates").forEach { sub ->
             val dir = File(context.cacheDir, sub)
             if (!dir.isDirectory) return@forEach
             dir.listFiles()?.forEach { f ->
@@ -891,10 +816,4 @@ object ExportManager {
         }
         return removed
     }
-
-    private fun escapeIcs(raw: String): String = raw
-        .replace("\\", "\\\\")
-        .replace(";", "\\;")
-        .replace(",", "\\,")
-        .replace("\n", "\\n")
 }

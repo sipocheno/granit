@@ -37,7 +37,7 @@ private data class EncryptedEnvelope(
  * без ослабления защиты `allowBackup="false"` и без облачного хранения кук.
  */
 object SessionBackupCrypto {
-    private const val ITERATIONS = 100_000
+    private const val ITERATIONS = 210_000
     private const val KEY_LENGTH_BITS = 256
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12

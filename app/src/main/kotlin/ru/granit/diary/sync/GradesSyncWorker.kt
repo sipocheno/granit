@@ -43,14 +43,22 @@ class GradesSyncWorker(
             return Result.success()
         }
 
-        val quiet = QuietHoursChecker.isQuietTime(
-            now = LocalTime.now(),
+        val today = LocalDate.now()
+        val nowTime = LocalTime.now()
+        val inLessonNow = if (prefs.quietDuringLessonsEnabled) {
+            repository.getLessonsForDate(studentId, today).any { lesson ->
+                !lesson.isCancelled && !nowTime.isBefore(lesson.startTime) && nowTime.isBefore(lesson.endTime)
+            }
+        } else {
+            false
+        }
+        val quiet = inLessonNow || QuietHoursChecker.isQuietTime(
+            now = nowTime,
             enabled = prefs.quietHoursEnabled,
             startMinutes = prefs.quietHoursStartMinutes,
             endMinutes = prefs.quietHoursEndMinutes,
         )
 
-        val today = LocalDate.now()
         val monday = DateFormatting.mondayOf(today)
         val weekResult = repository.syncWeek(
             studentId = studentId,
@@ -147,7 +155,8 @@ class GradesSyncWorker(
         minutesBefore: Int,
     ) {
         val prefsKey = applicationContext.getSharedPreferences(BRIEFING_PREFS, Context.MODE_PRIVATE)
-        val lastSentDay = prefsKey.getLong(KEY_LAST_DAY, -1L)
+        val perStudentKey = "${KEY_LAST_DAY}_$studentId"
+        val lastSentDay = prefsKey.getLong(perStudentKey, -1L)
         if (lastSentDay == today.toEpochDay()) return
 
         val lessons = repository.getLessonsForDate(studentId, today)
@@ -168,7 +177,7 @@ class GradesSyncWorker(
                 firstLessonSummary = firstDesc,
                 remindersText = noteHints.takeIf { it.isNotBlank() },
             )
-            prefsKey.edit { putLong(KEY_LAST_DAY, today.toEpochDay()) }
+            prefsKey.edit { putLong(perStudentKey, today.toEpochDay()) }
         }
     }
 

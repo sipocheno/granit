@@ -22,6 +22,7 @@ class GranitApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ru.granit.diary.data.CrashReporter.install(this)
         startKoin {
             androidContext(this@GranitApp)
             workManagerFactory()

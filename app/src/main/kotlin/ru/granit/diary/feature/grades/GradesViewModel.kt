@@ -40,6 +40,12 @@ enum class AttendanceFilter {
     SPECIAL,
 }
 
+enum class GradesFeedFilter {
+    ALL,
+    WEIGHTED,
+    SPECIAL,
+}
+
 data class HonorRollForecast(
     val totalSubjects: Int = 0,
     val projectedFives: Int = 0,
@@ -66,6 +72,8 @@ data class GradesUiState(
     val selectedPeriodId: String? = null,
     val viewMode: GradesViewMode = GradesViewMode.BY_SUBJECT,
     val attendanceFilter: AttendanceFilter = AttendanceFilter.ALL,
+    val feedFilter: GradesFeedFilter = GradesFeedFilter.ALL,
+    val searchQuery: String = "",
     val roundingThreshold: Double = 4.50,
     val overallAverage: Double? = null,
     val distribution: GradeDistribution = GradeDistribution(),
@@ -99,6 +107,8 @@ class GradesViewModel(
             ?.let { runCatching { AttendanceFilter.valueOf(it) }.getOrNull() }
             ?: AttendanceFilter.ALL,
     )
+    private val _feedFilter = MutableStateFlow(GradesFeedFilter.ALL)
+    private val _searchQuery = MutableStateFlow("")
     private val _isRefreshing = MutableStateFlow(false)
 
     private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
@@ -120,10 +130,17 @@ class GradesViewModel(
 
     val uiState: StateFlow<GradesUiState> = combine(
         periodSelectionFlow,
-        combine(_viewMode, _attendanceFilter, _isRefreshing) { a, b, c -> Triple(a, b, c) },
+        combine(_viewMode, _attendanceFilter, _isRefreshing, _feedFilter, _searchQuery) { a, b, c, ff, q ->
+            GradesFilterState(a, b, c, ff, q)
+        },
         combine(gradesFlow, finalGradesFlow) { g, f -> g to f },
         combine(preferencesStore.preferencesFlow, repository.observeSyncStatus()) { p, s -> p to s },
-    ) { sel, (mode, attFilter, refreshing), (grades, finals), (prefs, syncStatus) ->
+    ) { sel, fs, (grades, finals), (prefs, syncStatus) ->
+        val mode = fs.mode
+        val attFilter = fs.attFilter
+        val refreshing = fs.refreshing
+        val feedFilter = fs.feedFilter
+        val q = fs.searchQuery.trim().lowercase()
         val periods = sel.periods
         val periodId = sel.active?.id
         val threshold = prefs.roundingThreshold
@@ -146,6 +163,7 @@ class GradesViewModel(
                     borderStatus = summary.borderStatus,
                 )
             }
+            .filter { q.isEmpty() || q in it.subjectName.lowercase() }
             .sortedBy { it.subjectName }
 
         val nonNumeric = grades.filter { it.isAttendanceMark || it.isRemark || it.isSpecialMark }.sortedByDescending { it.date }
@@ -158,7 +176,23 @@ class GradesViewModel(
             AttendanceFilter.ABSENCES -> nonNumeric.filter { it.isAbsence || it.isLate }
             AttendanceFilter.REMARKS -> nonNumeric.filter { it.isRemark }
             AttendanceFilter.SPECIAL -> nonNumeric.filter { it.isSpecialMark }
+        }.filter {
+            q.isEmpty() || q in it.subjectName.lowercase() || it.comment?.lowercase()?.contains(q) == true
         }
+        val filteredFeed = grades
+            .filter { g ->
+                val filterOk = when (feedFilter) {
+                    GradesFeedFilter.ALL -> true
+                    GradesFeedFilter.WEIGHTED -> g.isNumeric && g.weight > 1.01
+                    GradesFeedFilter.SPECIAL -> g.isSpecialMark
+                }
+                val queryOk = q.isEmpty() ||
+                    q in g.subjectName.lowercase() ||
+                    g.workType?.lowercase()?.contains(q) == true ||
+                    g.comment?.lowercase()?.contains(q) == true
+                filterOk && queryOk
+            }
+            .sortedByDescending { it.date }
 
         val withProjected = rows.filter { (it.finalGrade?.value ?: it.projectedFinal) != null }
         val fives = withProjected.count { (it.finalGrade?.value ?: it.projectedFinal) == 5 }
@@ -185,11 +219,13 @@ class GradesViewModel(
             selectedPeriodId = periodId,
             viewMode = mode,
             attendanceFilter = attFilter,
+            feedFilter = feedFilter,
+            searchQuery = fs.searchQuery,
             roundingThreshold = threshold,
             overallAverage = overallSummary.average,
             distribution = overallSummary.distribution,
             subjects = rows,
-            feed = grades.sortedByDescending { it.date },
+            feed = filteredFeed,
             attendanceItems = filteredAttendance,
             absencesCount = absences,
             latesCount = lates,
@@ -237,6 +273,14 @@ class GradesViewModel(
         savedStateHandle[KEY_ATT_FILTER] = filter.name
     }
 
+    fun selectFeedFilter(filter: GradesFeedFilter) {
+        _feedFilter.value = filter
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
     fun refresh() {
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
@@ -248,6 +292,14 @@ class GradesViewModel(
         }
     }
 }
+
+private data class GradesFilterState(
+    val mode: GradesViewMode,
+    val attFilter: AttendanceFilter,
+    val refreshing: Boolean,
+    val feedFilter: GradesFeedFilter,
+    val searchQuery: String,
+)
 
 private const val KEY_VIEW_MODE = "grades_view_mode"
 private const val KEY_ATT_FILTER = "grades_att_filter"

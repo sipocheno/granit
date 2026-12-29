@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
 import androidx.compose.material3.LinearProgressIndicator
@@ -61,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.content.edit
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,8 +95,14 @@ fun DiaryScreen(
     onOpenSubject: (subjectId: String, subjectName: String, periodId: String?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshOnResume()
+    }
+    LaunchedEffect(state.updateStatusMessage) {
+        val msg = state.updateStatusMessage ?: return@LaunchedEffect
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+        viewModel.consumeUpdateStatusMessage()
     }
     val liveNowTime by produceState(initialValue = LocalTime.now()) {
         while (true) {
@@ -246,6 +254,32 @@ fun DiaryScreen(
                             )
                         }
                     }
+                    val dayLessonsForShare = state.lessonsByDate[visibleDate].orEmpty()
+                    if (dayLessonsForShare.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                val text = buildString {
+                                    appendLine("Расписание на ${DateFormatting.weekdayAndDate(visibleDate)}:")
+                                    dayLessonsForShare.sortedBy { it.number }.forEach { l ->
+                                        val time = "${DateFormatting.formatTime(l.startTime)}–${DateFormatting.formatTime(l.endTime)}"
+                                        val room = l.room?.let { " (каб. $it)" }.orEmpty()
+                                        val hw = l.homework?.takeIf { it.isMeaningful }?.let { " — ДЗ: ${it.text}" }.orEmpty()
+                                        appendLine("${l.number}. $time · ${l.subjectName}$room$hw")
+                                    }
+                                }.trim()
+                                val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(android.content.Intent.EXTRA_TEXT, text)
+                                }
+                                try {
+                                    context.startActivity(android.content.Intent.createChooser(share, "Поделиться расписанием"))
+                                } catch (_: Exception) {
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Поделиться расписанием")
+                        }
+                    }
                     IconButton(onClick = viewModel::openSearch) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
@@ -324,6 +358,9 @@ fun DiaryScreen(
                             )
                             val progress = state.updateDownloadProgress
                             if (progress == null) {
+                                TextButton(onClick = viewModel::skipUpdate) {
+                                    Text("Пропустить")
+                                }
                                 TextButton(onClick = viewModel::dismissUpdate) {
                                     Text("Позже")
                                 }
@@ -336,6 +373,9 @@ fun DiaryScreen(
                                     style = MaterialTheme.typography.labelMedium.tabular(),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
+                                TextButton(onClick = viewModel::cancelUpdateDownload) {
+                                    Text("Отмена")
+                                }
                             }
                         }
                         state.updateDownloadProgress?.let { progress ->
@@ -647,6 +687,56 @@ fun DiaryScreen(
             onDismiss = viewModel::dismissAttachmentPreview,
         )
     }
+
+    WhatsNewDialogIfUpgraded()
+}
+
+@Composable
+private fun WhatsNewDialogIfUpgraded() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val currentVersion = ru.granit.diary.BuildConfig.VERSION_NAME
+    var visible by remember {
+        val sp = context.getSharedPreferences("granit_whats_new", android.content.Context.MODE_PRIVATE)
+        val lastSeen = sp.getString("last_seen_version", null)
+        if (lastSeen == null) {
+            sp.edit { putString("last_seen_version", currentVersion) }
+            mutableStateOf(false)
+        } else {
+            mutableStateOf(lastSeen != currentVersion)
+        }
+    }
+    if (!visible) return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = {
+            context.getSharedPreferences("granit_whats_new", android.content.Context.MODE_PRIVATE)
+                .edit { putString("last_seen_version", currentVersion) }
+            visible = false
+        },
+        title = { Text("Что нового в v$currentVersion") },
+        text = {
+            Text(
+                text = buildString {
+                    appendLine("• Автопроверка и установка обновлений с проверкой SHA-256")
+                    appendLine("• Экспорт и восстановление сессии с паролем (AES-256-GCM)")
+                    appendLine("• Сохранение состояния всех вкладок и NavigationRail на планшетах")
+                    appendLine("• Кликабельные ссылки, поиск и отмена удаления в ДЗ")
+                    appendLine("• Поиск и фильтр весов в ленте оценок, шаринг дня и ДЗ")
+                    appendLine("• Тестовое уведомление, помощник для фона и свой порог округления")
+                    appendLine("• Темы обоев Gruvbox, ZIP-бэкап с фото и тихие часы на уроках")
+                }.trim(),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    context.getSharedPreferences("granit_whats_new", android.content.Context.MODE_PRIVATE)
+                        .edit { putString("last_seen_version", currentVersion) }
+                    visible = false
+                },
+            ) { Text("Понятно") }
+        },
+    )
 }
 
 @Composable

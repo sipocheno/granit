@@ -207,7 +207,14 @@ interface DiaryRepository {
     suspend fun exportBackupJson(studentId: String): String
     suspend fun importBackupJson(studentId: String, rawJson: String): Result<Int>
     suspend fun searchLocal(studentId: String, query: String): List<DiarySearchHit>
-    suspend fun addPersonalHomework(studentId: String, subjectId: String, subjectName: String, date: LocalDate, text: String)
+    suspend fun addPersonalHomework(
+        studentId: String,
+        subjectId: String,
+        subjectName: String,
+        date: LocalDate,
+        text: String,
+        existingId: String? = null,
+    )
     suspend fun deletePersonalHomework(homeworkId: String)
 }
 
@@ -1087,8 +1094,9 @@ class DiaryRepositoryImpl(
         subjectName: String,
         date: LocalDate,
         text: String,
+        existingId: String?,
     ) {
-        val id = "personal-${UUID.randomUUID()}"
+        val id = existingId?.takeIf { it.isNotBlank() } ?: "personal-${UUID.randomUUID()}"
         userDatabase.userHomeworkDao().upsertPersonalHomework(
             PersonalHomeworkEntity(
                 id = id,

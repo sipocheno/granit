@@ -49,6 +49,33 @@ object LocalPhotoStore {
         }
     }
 
+    /** Возвращает количество локальных фото и их общий размер в байтах. */
+    fun storageSummary(context: Context): Pair<Int, Long> {
+        val dir = File(context.filesDir, DIR_NAME)
+        if (!dir.isDirectory) return 0 to 0L
+        val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
+        return files.size to files.sumOf { it.length() }
+    }
+
+    /** Удаляет файлы фото, на которые больше нет ссылок в `personal_attachments`. */
+    fun deleteOrphanedPhotos(context: Context, referencedPaths: Set<String>): Int {
+        val dir = File(context.filesDir, DIR_NAME)
+        if (!dir.isDirectory) return 0
+        var removed = 0
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.absolutePath !in referencedPaths && file.delete()) {
+                removed++
+            }
+        }
+        return removed
+    }
+
+    fun listPhotoFiles(context: Context): List<File> {
+        val dir = File(context.filesDir, DIR_NAME)
+        if (!dir.isDirectory) return emptyList()
+        return dir.listFiles()?.filter { it.isFile }.orEmpty()
+    }
+
     fun toPreviewable(context: Context, entity: PersonalAttachmentEntity): PreviewableAttachment? {
         val file = File(entity.localPath)
         if (!file.exists()) return null

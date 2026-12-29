@@ -38,6 +38,7 @@ private val sessionJson = Json {
 
 private class EncryptedSessionSerializer(
     private val cryptoManager: CryptoManager,
+    private val onKeyInvalidated: () -> Unit,
 ) : Serializer<StoredSessionPayload?> {
 
     override val defaultValue: StoredSessionPayload? = null
@@ -48,6 +49,8 @@ private class EncryptedSessionSerializer(
         return runCatching {
             val decrypted = cryptoManager.decrypt(bytes)
             sessionJson.decodeFromString<StoredSessionPayload>(decrypted.toString(Charsets.UTF_8))
+        }.onFailure {
+            onKeyInvalidated()
         }.getOrNull()
     }
 
@@ -71,8 +74,20 @@ class EncryptedSessionStore(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : SessionStorage {
 
+    @Volatile
+    private var keyInvalidated: Boolean = false
+
+    fun consumeKeyInvalidatedFlag(): Boolean {
+        val value = keyInvalidated
+        keyInvalidated = false
+        return value
+    }
+
     private val dataStore: DataStore<StoredSessionPayload?> = DataStoreFactory.create(
-        serializer = EncryptedSessionSerializer(cryptoManager),
+        serializer = EncryptedSessionSerializer(
+            cryptoManager = cryptoManager,
+            onKeyInvalidated = { keyInvalidated = true },
+        ),
         scope = scope,
         produceFile = { context.applicationContext.dataStoreFile(SESSION_FILE_NAME) },
     )

@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import ru.granit.diary.BuildConfig
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.contract.DiaryResult
 import ru.granit.diary.core.model.entity.Attachment
@@ -38,7 +37,7 @@ import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiarySearchHit
 import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
-import ru.granit.diary.data.UpdateChecker
+import ru.granit.diary.data.UpdateManager
 import ru.granit.diary.sync.LessonAlarmScheduler
 import ru.granit.diary.sync.LessonNoteReminderScheduler
 import ru.granit.diary.sync.SilentEsiaRefresher
@@ -80,6 +79,7 @@ data class DiaryUiState(
     val personalAttachments: Map<String, List<PersonalAttachmentEntity>> = emptyMap(),
     val availableUpdate: AppUpdateInfo? = null,
     val updateDownloadProgress: Int? = null,
+    val updateStatusMessage: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -88,6 +88,7 @@ class DiaryViewModel(
     private val repository: DiaryRepository,
     private val preferencesStore: UserPreferencesStore,
     private val silentEsiaRefresher: SilentEsiaRefresher,
+    private val updateManager: UpdateManager,
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
@@ -98,8 +99,6 @@ class DiaryViewModel(
     private val _isSearchOpen = MutableStateFlow(false)
     private val _searchQuery = MutableStateFlow("")
     private val _searchResults = MutableStateFlow<List<DiarySearchHit>>(emptyList())
-    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
-    private val _updateDownloadProgress = MutableStateFlow<Int?>(null)
 
     private val activeStudentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
 
@@ -145,8 +144,16 @@ class DiaryViewModel(
             combine(vacationsFlow, scheduleChangesFlow, personalAttachmentsFlow) { v, sc, pa ->
                 Triple(v, sc, pa)
             },
-            combine(_previewAttachment, _isSearchOpen, _searchQuery, _searchResults, combine(_availableUpdate, _updateDownloadProgress) { u, p -> u to p }) { pa, open, q, res, (upd, prog) ->
-                DiaryExtraUi(pa, open, q, res, upd, prog)
+            combine(_previewAttachment, _isSearchOpen, _searchQuery, _searchResults, updateManager.state) { pa, open, q, res, updState ->
+                DiaryExtraUi(
+                    previewAttachment = pa,
+                    isSearchOpen = open,
+                    searchQuery = q,
+                    searchResults = res,
+                    availableUpdate = if (updState.showBanner) updState.availableUpdate else null,
+                    updateDownloadProgress = updState.downloadProgress,
+                    updateStatusMessage = updState.statusMessage,
+                )
             },
         ) { sync, notes, students, (vacations, changes, attachments), extra ->
             DiaryMetaBundle(sync, notes, students, vacations, changes, attachments, extra)
@@ -222,6 +229,7 @@ class DiaryViewModel(
             personalAttachments = meta.noteAttachments,
             availableUpdate = meta.extra.availableUpdate,
             updateDownloadProgress = meta.extra.updateDownloadProgress,
+            updateStatusMessage = meta.extra.updateStatusMessage,
         )
     }
         .flowOn(Dispatchers.Default)
@@ -244,54 +252,20 @@ class DiaryViewModel(
             }
         }
         viewModelScope.launch {
-            val prefs = preferencesStore.getPreferences()
             val session = repository.getSession()
-            val elapsed = System.currentTimeMillis() - prefs.lastUpdateCheckEpochMillis
-            if (prefs.autoCheckUpdatesEnabled &&
-                session?.isDemoMode != true &&
-                elapsed >= UpdateChecker.AUTO_CHECK_INTERVAL_MS
-            ) {
-                val result = UpdateChecker.checkLatest(BuildConfig.VERSION_NAME)
-                preferencesStore.setLastUpdateCheckEpochMillis(System.currentTimeMillis())
-                result.getOrNull()?.let { _availableUpdate.value = it }
-            }
+            updateManager.checkSilentlyIfDue(isDemoMode = session?.isDemoMode == true)
         }
     }
 
-    fun dismissUpdate() {
-        _availableUpdate.value = null
-    }
+    fun dismissUpdate() = updateManager.dismissBanner()
 
-    fun downloadAndInstallUpdate() {
-        val update = _availableUpdate.value ?: return
-        if (_updateDownloadProgress.value != null) return
-        viewModelScope.launch {
-            _updateDownloadProgress.value = 0
-            val res = UpdateChecker.downloadApk(appContext, update) { pct ->
-                _updateDownloadProgress.value = pct
-            }
-            _updateDownloadProgress.value = null
-            res.fold(
-                onSuccess = { uri ->
-                    val launched = try {
-                        UpdateChecker.launchInstaller(appContext, uri)
-                    } catch (_: Exception) {
-                        false
-                    }
-                    if (!launched) {
-                        Toast.makeText(
-                            appContext,
-                            "Разрешите установку из этого источника и повторите",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
-                },
-                onFailure = {
-                    Toast.makeText(appContext, "Не удалось скачать обновление", Toast.LENGTH_SHORT).show()
-                },
-            )
-        }
-    }
+    fun skipUpdate() = updateManager.skipCurrentVersion()
+
+    fun downloadAndInstallUpdate() = updateManager.downloadAndInstall()
+
+    fun cancelUpdateDownload() = updateManager.cancelDownload()
+
+    fun consumeUpdateStatusMessage() = updateManager.consumeStatusMessage()
 
     fun selectDate(date: LocalDate) {
         val prevMonday = DateFormatting.mondayOf(_selectedDate.value)
@@ -478,6 +452,7 @@ private data class DiaryExtraUi(
     val searchResults: List<DiarySearchHit>,
     val availableUpdate: AppUpdateInfo?,
     val updateDownloadProgress: Int?,
+    val updateStatusMessage: String?,
 )
 
 private data class DiaryMetaBundle(

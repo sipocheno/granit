@@ -128,6 +128,23 @@ class SilentEsiaRefresher(
                             finish(null)
                         }
                     }
+
+                    override fun onReceivedSslError(
+                        view: WebView?,
+                        handler: android.webkit.SslErrorHandler?,
+                        error: android.net.http.SslError?,
+                    ) {
+                        handler?.cancel()
+                        finish(null)
+                    }
+
+                    override fun onRenderProcessGone(
+                        view: WebView?,
+                        detail: android.webkit.RenderProcessGoneDetail?,
+                    ): Boolean {
+                        finish(null)
+                        return true
+                    }
                 }
                 webView.loadUrl(authConfig.baseUrl)
             }

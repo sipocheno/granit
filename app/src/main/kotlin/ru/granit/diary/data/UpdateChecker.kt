@@ -7,10 +7,15 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -24,6 +29,7 @@ data class AppUpdateInfo(
     val apkUrl: String,
     val apkSizeBytes: Long,
     val htmlUrl: String,
+    val sha256Url: String? = null,
 )
 
 @Serializable
@@ -42,8 +48,8 @@ private data class GithubAssetDto(
 )
 
 /**
- * Проверка и скачивание последнего `app-release.apk` напрямую из GitHub Releases.
- * Использует стандартный `HttpURLConnection`, чтобы не тянуть сетевые зависимости в `:app`.
+ * Проверка, скачивание и проверка целостности (SHA-256) последнего `app-release.apk`
+ * напрямую из GitHub Releases. Использует стандартный `HttpURLConnection`.
  */
 object UpdateChecker {
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/sipocheno/granit/releases/latest"
@@ -77,6 +83,30 @@ object UpdateChecker {
         .split(".")
         .mapNotNull { it.toIntOrNull() }
 
+    fun computeSha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val read = input.read(buf)
+                if (read == -1) break
+                digest.update(buf, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Извлекает первый 64-символьный hex-хеш из файла формата `sha256sum`. */
+    fun parseSha256Text(raw: String): String? =
+        raw.trim()
+            .lineSequence()
+            .firstOrNull()
+            ?.trim()
+            ?.split(Regex("\\s+"))
+            ?.firstOrNull()
+            ?.lowercase()
+            ?.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
+
     private fun openConnectionFollowingRedirects(
         startUrl: String,
         accept: String? = null,
@@ -108,7 +138,7 @@ object UpdateChecker {
 
     suspend fun checkLatest(currentVersion: String = BuildConfig.VERSION_NAME): Result<AppUpdateInfo?> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val conn = openConnectionFollowingRedirects(
                     startUrl = LATEST_RELEASE_API,
                     accept = "application/vnd.github+json",
@@ -122,34 +152,58 @@ object UpdateChecker {
                     val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     val release = json.decodeFromString<GithubReleaseDto>(body)
                     if (!isNewerVersion(release.tagName, currentVersion)) {
-                        return@runCatching null
+                        return@withContext Result.success(null)
                     }
                     val apkAsset = release.assets.firstOrNull { it.name.equals(PREFERRED_ASSET, ignoreCase = true) }
                         ?: release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-                        ?: return@runCatching null
-                    AppUpdateInfo(
-                        versionName = release.tagName.removePrefix("v").removePrefix("V"),
-                        tagName = release.tagName,
-                        releaseNotes = release.body.orEmpty().trim(),
-                        apkUrl = apkAsset.browserDownloadUrl,
-                        apkSizeBytes = apkAsset.size,
-                        htmlUrl = release.htmlUrl,
+                        ?: return@withContext Result.success(null)
+                    val shaAsset = release.assets.firstOrNull {
+                        it.name.equals("${apkAsset.name}.sha256", ignoreCase = true)
+                    }
+                    Result.success(
+                        AppUpdateInfo(
+                            versionName = release.tagName.removePrefix("v").removePrefix("V"),
+                            tagName = release.tagName,
+                            releaseNotes = release.body.orEmpty().trim(),
+                            apkUrl = apkAsset.browserDownloadUrl,
+                            apkSizeBytes = apkAsset.size,
+                            htmlUrl = release.htmlUrl,
+                            sha256Url = shaAsset?.browserDownloadUrl,
+                        ),
                     )
                 } finally {
                     conn.disconnect()
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Result.failure(t)
             }
         }
+
+    private fun fetchExpectedSha256(shaUrl: String): String? {
+        val conn = openConnectionFollowingRedirects(
+            startUrl = shaUrl,
+            userAgent = "GranitDiary/${BuildConfig.VERSION_NAME}",
+        )
+        return try {
+            if (conn.responseCode !in 200..299) return null
+            val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            parseSha256Text(text)
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     suspend fun downloadApk(
         context: Context,
         update: AppUpdateInfo,
         onProgress: (percent: Int) -> Unit,
     ): Result<Uri> = withContext(Dispatchers.IO) {
-        runCatching {
-            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val targetFile = File(dir, "granit-${update.versionName}.apk")
-            // Чистим старые APK перед скачиванием нового
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val targetFile = File(dir, "granit-${update.versionName}.apk")
+        try {
+            val expectedSha = update.sha256Url?.let { fetchExpectedSha256(it) }
             dir.listFiles()?.forEach { if (it.isFile && it != targetFile) it.delete() }
 
             val conn = openConnectionFollowingRedirects(
@@ -168,6 +222,7 @@ object UpdateChecker {
                     FileOutputStream(targetFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val read = input.read(buffer)
                             if (read == -1) break
                             output.write(buffer, 0, read)
@@ -185,8 +240,21 @@ object UpdateChecker {
             } finally {
                 conn.disconnect()
             }
+            if (expectedSha != null) {
+                val actualSha = computeSha256Hex(targetFile)
+                if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                    targetFile.delete()
+                    error("Контрольная сумма SHA-256 не совпала")
+                }
+            }
             onProgress(100)
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
+            Result.success(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile))
+        } catch (e: CancellationException) {
+            if (targetFile.exists()) targetFile.delete()
+            throw e
+        } catch (t: Throwable) {
+            if (targetFile.exists()) targetFile.delete()
+            Result.failure(t)
         }
     }
 

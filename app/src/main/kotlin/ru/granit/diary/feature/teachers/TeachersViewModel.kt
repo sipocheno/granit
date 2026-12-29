@@ -86,10 +86,11 @@ class TeachersViewModel(
         else repository.observeGradesInRange(sid, period.startDate, period.endDate)
     }
 
-    private val allPeriodGradesFlow = combine(studentIdFlow, periodSelectionFlow) { sid, sel ->
-        sid to sel.periods
-    }.flatMapLatest { (sid, periods) ->
-        if (sid == null || periods.isEmpty()) flowOf(emptyList())
+    private val allPeriodGradesFlow = combine(studentIdFlow, periodSelectionFlow, _selectedTeacherId) { sid, sel, selectedId ->
+        Triple(sid, sel.periods, selectedId)
+    }.flatMapLatest { (sid, periods, selectedId) ->
+        // Ленивая загрузка истории за весь год — только когда открыта карточка преподавателя.
+        if (sid == null || selectedId == null || periods.isEmpty()) flowOf(emptyList())
         else {
             val from = periods.minOf { it.startDate }
             val to = periods.maxOf { it.endDate }

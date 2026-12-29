@@ -35,6 +35,8 @@ class SpbPortalProvider(
         description = "dnevnik2.petersburgedu.ru (вход через Госуслуги)",
         authKind = PortalAuthKind.WEB_VIEW_COOKIES,
         baseUrl = SpbSessionConfig.BASE_URL,
+        authButtonLabel = "Войти через ЕСИА (Госуслуги)",
+        sessionExpiredHint = "Сессия ЕСИА истекла",
         capabilities = PortalCapabilities(
             supportsTeachers = true,
             supportsFinalGrades = true,

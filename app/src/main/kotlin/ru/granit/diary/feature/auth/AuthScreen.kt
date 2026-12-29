@@ -2,10 +2,21 @@ package ru.granit.diary.feature.auth
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.Uri
+import android.net.http.SslError
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +80,14 @@ fun AuthScreen(
     onCancel: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    val restoreSessionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+        }
+    }
 
     LaunchedEffect(pickStudentOnly) {
         if (pickStudentOnly) {
@@ -91,6 +110,7 @@ fun AuthScreen(
             isLoading = state.isLoading,
             errorMessage = state.errorMessage,
             onEsiaClick = { viewModel.openEsiaLogin(state.selectedPortalId) },
+            onRestoreSessionClick = { restoreSessionLauncher.launch(arrayOf("*/*")) },
             onDemoClick = viewModel::enterDemoMode,
             onBack = onCancel,
         )
@@ -118,6 +138,47 @@ fun AuthScreen(
             },
         )
     }
+
+    pendingRestoreUri?.let { uri ->
+        var password by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            title = { Text("Восстановление сессии") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Введите пароль, указанный при экспорте файла .granit-session.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Пароль") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val pwd = password
+                        pendingRestoreUri = null
+                        viewModel.restoreSessionFromUri(uri, pwd)
+                    },
+                    enabled = password.length >= 4,
+                ) { Text("Восстановить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreUri = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -128,6 +189,7 @@ private fun WelcomeContent(
     isLoading: Boolean,
     errorMessage: String?,
     onEsiaClick: () -> Unit,
+    onRestoreSessionClick: () -> Unit,
     onDemoClick: () -> Unit,
     onBack: (() -> Unit)?,
 ) {
@@ -280,6 +342,8 @@ private fun WelcomeContent(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                val authButtonText = portals.firstOrNull { it.id == selectedPortalId }?.authButtonLabel
+                    ?: stringResource(R.string.auth_esia_button)
                 Button(
                     onClick = onEsiaClick,
                     enabled = !isLoading,
@@ -289,9 +353,17 @@ private fun WelcomeContent(
                     shape = RoundedCornerShape(16.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.auth_esia_button),
+                        text = authButtonText,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     )
+                }
+
+                TextButton(
+                    onClick = onRestoreSessionClick,
+                    enabled = !isLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Восстановить сессию из файла")
                 }
 
                 if (ru.granit.diary.di.DemoSourceProvider.isAvailable) {
@@ -329,6 +401,8 @@ private fun PortalWebViewContent(
 ) {
     var isPageLoading by remember { mutableStateOf(true) }
     var captured by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     Scaffold(
         topBar = {
@@ -353,12 +427,41 @@ private fun PortalWebViewContent(
             if (isPageLoading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
+            loadError?.let { msg ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                loadError = null
+                                webViewRef?.reload() ?: onBack()
+                            },
+                        ) { Text("Повторить") }
+                    }
+                }
+            }
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     val cookieManager = CookieManager.getInstance()
                     cookieManager.setAcceptCookie(true)
                     WebView(ctx).apply {
+                        webViewRef = this
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.userAgentString = authConfig.defaultUserAgent
@@ -368,6 +471,7 @@ private fun PortalWebViewContent(
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 isPageLoading = true
+                                loadError = null
                             }
 
                             private fun tryCaptureCookies(url: String?) {
@@ -407,6 +511,37 @@ private fun PortalWebViewContent(
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 super.doUpdateVisitedHistory(view, url, isReload)
                                 tryCaptureCookies(url)
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?,
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    isPageLoading = false
+                                    loadError = "Не удалось загрузить страницу входа. Проверьте интернет или повторите позже."
+                                }
+                            }
+
+                            override fun onReceivedSslError(
+                                view: WebView?,
+                                handler: SslErrorHandler?,
+                                error: SslError?,
+                            ) {
+                                handler?.cancel()
+                                isPageLoading = false
+                                loadError = "Ошибка защищённого соединения (SSL). Вход остановлен для безопасности."
+                            }
+
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?,
+                            ): Boolean {
+                                isPageLoading = false
+                                webViewRef = null
+                                loadError = "Системный WebView завершился со сбоем. Вернитесь назад и откройте вход снова."
+                                return true
                             }
 
                             override fun shouldOverrideUrlLoading(

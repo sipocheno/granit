@@ -277,15 +277,9 @@ fun LessonDetailsSheet(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            LinkableText(
+                            ru.granit.diary.ui.components.LinkableText(
                                 text = hw.text,
                                 linkColor = MaterialTheme.colorScheme.primary,
-                                onLinkClick = { url ->
-                                    try {
-                                        uriHandler.openUri(url)
-                                    } catch (_: Exception) {
-                                    }
-                                },
                             )
 
                             if (hw.attachments.isNotEmpty()) {
@@ -582,40 +576,4 @@ fun LessonDetailsSheet(
             },
         )
     }
-}
-
-private val URL_REGEX = Regex("""https?://[^\s,]+""")
-
-@Composable
-private fun LinkableText(
-    text: String,
-    linkColor: androidx.compose.ui.graphics.Color,
-    onLinkClick: (String) -> Unit,
-) {
-    val annotated = buildAnnotatedString {
-        append(text)
-        URL_REGEX.findAll(text).forEach { match ->
-            addLink(
-                url = LinkAnnotation.Url(
-                    url = match.value,
-                    linkInteractionListener = { onLinkClick(match.value) },
-                ),
-                start = match.range.first,
-                end = match.range.last + 1,
-            )
-            addStyle(
-                style = SpanStyle(
-                    color = linkColor,
-                    textDecoration = TextDecoration.Underline,
-                ),
-                start = match.range.first,
-                end = match.range.last + 1,
-            )
-        }
-    }
-    Text(
-        text = annotated,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
 }

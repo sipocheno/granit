@@ -36,11 +36,6 @@ import ru.granit.diary.provider.spb.session.SpbSessionConfig
  */
 internal object SpbMappers {
     private val RU_LOCALE = Locale.forLanguageTag("ru-RU")
-    private val DMY_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy", RU_LOCALE)
-    private val DMY_SHORT_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yy", RU_LOCALE)
-    private val ISO_FORMAT = DateTimeFormatter.ISO_LOCAL_DATE
-    private val TIME_HM = DateTimeFormatter.ofPattern("HH:mm", RU_LOCALE)
-    private val TIME_HMS = DateTimeFormatter.ofPattern("HH:mm:ss", RU_LOCALE)
     private val FINAL_KEYWORDS = listOf("итогов", "четверт", "полугод", "годов", "триместр", "экзамен", "за год")
 
     val json = Json {
@@ -749,29 +744,9 @@ internal object SpbMappers {
         return "$prefix-$hex"
     }
 
-    internal fun parseDate(raw: String?): LocalDate? {
-        if (raw.isNullOrBlank()) return null
-        val cleaned = raw.trim().substringBefore(" ").substringBefore("T")
-        return runCatching { LocalDate.parse(cleaned, DMY_FORMAT) }.getOrNull()
-            ?: runCatching { LocalDate.parse(cleaned, ISO_FORMAT) }.getOrNull()
-            ?: runCatching { LocalDate.parse(cleaned, DMY_SHORT_FORMAT) }.getOrNull()
-    }
+    internal fun parseDate(raw: String?): LocalDate? = SpbDateParser.parseDate(raw)
 
-    internal fun parseTime(raw: String?): LocalTime? {
-        if (raw.isNullOrBlank()) return null
-        val cleaned = raw.trim().replace("T", " ")
-        val timePart = if (" " in cleaned) cleaned.substringAfterLast(" ") else cleaned
-        val parts = timePart.split(":")
-        if (parts.size >= 2) {
-            val h = parts[0].toIntOrNull()
-            val m = parts[1].toIntOrNull()
-            if (h != null && m != null && h in 0..23 && m in 0..59) {
-                return LocalTime.of(h, m)
-            }
-        }
-        return runCatching { LocalTime.parse(timePart.take(5), TIME_HM) }.getOrNull()
-            ?: runCatching { LocalTime.parse(timePart.take(8), TIME_HMS) }.getOrNull()
-    }
+    internal fun parseTime(raw: String?): LocalTime? = SpbDateParser.parseTime(raw)
 
     private fun parseNumericGrade(raw: String): Int? =
         raw.trim().toIntOrNull()?.takeIf { it in 2..5 }
@@ -788,14 +763,5 @@ internal object SpbMappers {
         }
     }
 
-    private fun defaultStartTime(lessonNumber: Int): LocalTime = when (lessonNumber) {
-        1 -> LocalTime.of(9, 0)
-        2 -> LocalTime.of(9, 55)
-        3 -> LocalTime.of(10, 55)
-        4 -> LocalTime.of(11, 55)
-        5 -> LocalTime.of(13, 0)
-        6 -> LocalTime.of(13, 55)
-        7 -> LocalTime.of(14, 50)
-        else -> LocalTime.of(15, 45)
-    }
+    private fun defaultStartTime(lessonNumber: Int): LocalTime = SpbDateParser.defaultStartTime(lessonNumber)
 }

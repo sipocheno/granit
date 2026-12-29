@@ -44,4 +44,19 @@ class UpdateAndBackupTest {
         val wrong = SessionBackupCrypto.decrypt(encrypted, "wrong-pass")
         assertTrue(wrong.isFailure)
     }
+
+    @Test
+    fun sha256ParsingAndComputationMatch() {
+        val temp = kotlin.io.path.createTempFile("granit-sha", ".bin").toFile()
+        try {
+            temp.writeText("granit-test", Charsets.UTF_8)
+            val hash = UpdateChecker.computeSha256Hex(temp)
+            assertEquals(64, hash.length)
+            assertEquals(hash, UpdateChecker.parseSha256Text("$hash  app-release.apk\n"))
+            assertEquals(hash, UpdateChecker.parseSha256Text(hash.uppercase()))
+            assertEquals(null, UpdateChecker.parseSha256Text("invalid-checksum"))
+        } finally {
+            temp.delete()
+        }
+    }
 }

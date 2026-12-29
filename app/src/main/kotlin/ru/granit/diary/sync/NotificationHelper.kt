@@ -378,6 +378,21 @@ class NotificationHelper(private val context: Context) {
         )
     }
 
+    fun showTestNotification(): Boolean {
+        if (!canPostNotifications()) return false
+        ensureChannels()
+        val notification = NotificationCompat.Builder(context, CHANNEL_GRADES_ID)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("Гранит — проверка уведомлений")
+            .setContentText("Уведомления работают: канал, звук и разрешения в порядке")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(tabPendingIntent(NOTIFICATION_ID_TEST, TAB_DIARY))
+            .setAutoCancel(true)
+            .build()
+        safeNotify(NOTIFICATION_ID_TEST, notification)
+        return true
+    }
+
     private fun canPostNotifications(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -404,6 +419,7 @@ class NotificationHelper(private val context: Context) {
         const val NOTIFICATION_ID_DIGEST = 1004
         const val NOTIFICATION_ID_LESSON_TIMER = 1005
         const val NOTIFICATION_ID_MORNING = 1006
+        const val NOTIFICATION_ID_TEST = 1007
 
         const val EXTRA_OPEN_TAB = "extra_open_tab"
         const val EXTRA_OPEN_ACTION = "extra_open_action"

@@ -65,6 +65,7 @@ data class UserPreferences(
     val liveLessonTimerEnabled: Boolean = false,
     val syncIntervalMinutes: Int = 60,
     val quietHoursEnabled: Boolean = true,
+    val quietDuringLessonsEnabled: Boolean = false,
     val quietHoursStartMinutes: Int = 22 * 60, // 22:00
     val quietHoursEndMinutes: Int = 7 * 60 + 30, // 07:30
     val workTypeWeights: Map<String, Double> = emptyMap(),
@@ -144,6 +145,7 @@ class UserPreferencesStore(private val context: Context) {
             liveLessonTimerEnabled = prefs[KEY_LIVE_LESSON_TIMER_ENABLED] ?: false,
             syncIntervalMinutes = (prefs[KEY_SYNC_INTERVAL_MINUTES] ?: 60).coerceIn(30, 180),
             quietHoursEnabled = prefs[KEY_QUIET_HOURS_ENABLED] ?: true,
+            quietDuringLessonsEnabled = prefs[KEY_QUIET_DURING_LESSONS] ?: false,
             quietHoursStartMinutes = (prefs[KEY_QUIET_START_MINUTES] ?: (22 * 60)).coerceIn(0, 1439),
             quietHoursEndMinutes = (prefs[KEY_QUIET_END_MINUTES] ?: (7 * 60 + 30)).coerceIn(0, 1439),
             workTypeWeights = workTypeWeights,
@@ -375,6 +377,10 @@ class UserPreferencesStore(private val context: Context) {
         dataStore.edit { it[KEY_CUSTOM_BELLS_ENABLED] = enabled }
     }
 
+    suspend fun setQuietDuringLessonsEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_QUIET_DURING_LESSONS] = enabled }
+    }
+
     suspend fun setCustomBells(slots: List<BellSlot>) {
         if (slots.isEmpty()) return
         val normalized = slots
@@ -407,6 +413,7 @@ class UserPreferencesStore(private val context: Context) {
         val KEY_LIVE_LESSON_TIMER_ENABLED = booleanPreferencesKey("live_lesson_timer_enabled")
         val KEY_SYNC_INTERVAL_MINUTES = intPreferencesKey("sync_interval_minutes")
         val KEY_QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
+        val KEY_QUIET_DURING_LESSONS = booleanPreferencesKey("quiet_during_lessons_enabled")
         val KEY_QUIET_START_MINUTES = intPreferencesKey("quiet_hours_start_minutes")
         val KEY_QUIET_END_MINUTES = intPreferencesKey("quiet_hours_end_minutes")
         val KEY_WORK_TYPE_WEIGHTS = stringPreferencesKey("work_type_weights")
