@@ -75,12 +75,11 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesStore.setRoundingThreshold(threshold) }
     }
 
-    fun setWeekDays(days: Int) {
-        viewModelScope.launch { preferencesStore.setWeekDays(days) }
-    }
-
-    fun setShowSunday(show: Boolean) {
-        viewModelScope.launch { preferencesStore.setShowSunday(show) }
+    fun setWeekLength(days: Int) {
+        viewModelScope.launch {
+            preferencesStore.setShowSunday(days == 7)
+            preferencesStore.setWeekDays(if (days >= 6) 6 else 5)
+        }
     }
 
     fun setAutoSwitchMinutes(minutes: Int) {

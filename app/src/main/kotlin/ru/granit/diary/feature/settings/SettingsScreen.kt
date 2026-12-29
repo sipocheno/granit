@@ -192,27 +192,28 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
                     Text(stringResource(R.string.settings_week_mode), style = MaterialTheme.typography.labelLarge)
+                    val selectedWeekLength = when {
+                        prefs.showSunday -> 7
+                        prefs.weekDays == 6 -> 6
+                        else -> 5
+                    }
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         SegmentedButton(
-                            selected = prefs.weekDays == 5,
-                            onClick = { viewModel.setWeekDays(5) },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2),
+                            selected = selectedWeekLength == 5,
+                            onClick = { viewModel.setWeekLength(5) },
+                            shape = SegmentedButtonDefaults.itemShape(0, 3),
                         ) { Text(stringResource(R.string.settings_week_5)) }
                         SegmentedButton(
-                            selected = prefs.weekDays == 6,
-                            onClick = { viewModel.setWeekDays(6) },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2),
+                            selected = selectedWeekLength == 6,
+                            onClick = { viewModel.setWeekLength(6) },
+                            shape = SegmentedButtonDefaults.itemShape(1, 3),
                         ) { Text(stringResource(R.string.settings_week_6)) }
+                        SegmentedButton(
+                            selected = selectedWeekLength == 7,
+                            onClick = { viewModel.setWeekLength(7) },
+                            shape = SegmentedButtonDefaults.itemShape(2, 3),
+                        ) { Text(stringResource(R.string.settings_week_7)) }
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    SwitchRow(
-                        title = stringResource(R.string.settings_show_sunday),
-                        subtitle = stringResource(R.string.settings_show_sunday_desc),
-                        checked = prefs.showSunday,
-                        onCheckedChange = viewModel::setShowSunday,
-                    )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 

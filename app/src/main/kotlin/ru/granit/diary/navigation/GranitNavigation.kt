@@ -196,6 +196,7 @@ fun GranitNavHost(
                         AnalyticsScreen(
                             viewModel = koinViewModel(),
                             onOpenSettings = { backStack.add(SettingsRoute) },
+                            onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
                             onOpenSubject = { id, name, periodId ->
                                 backStack.add(SubjectRoute(id, name, periodId))
                             },

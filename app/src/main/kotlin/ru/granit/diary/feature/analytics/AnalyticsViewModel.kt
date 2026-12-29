@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.calculator.AnalyticsCalculator
 import ru.granit.diary.core.model.calculator.AnalyticsReport
+import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DiaryRepository
@@ -25,6 +26,8 @@ data class AnalyticsUiState(
     val roundingThreshold: Double = 4.50,
     val report: AnalyticsReport? = null,
     val isRefreshing: Boolean = false,
+    val syncError: DiaryError? = null,
+    val lastSyncEpochMillis: Long? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -98,8 +101,8 @@ class AnalyticsViewModel(
         combine(periodsFlow, activePeriodPairFlow) { periods, pair -> periods to pair },
         combine(periodGradesFlow, prevGradesFlow, finalsFlow) { g, p, f -> Triple(g, p, f) },
         combine(lessonsFlow, homeworksFlow, teachersCountFlow) { l, h, t -> Triple(l, h, t) },
-        combine(preferencesStore.preferencesFlow, _isRefreshing) { pr, r -> pr to r },
-    ) { (periods, pair), (grades, prevGrades, finals), (lessons, homeworks, teachersCount), (prefs, refreshing) ->
+        combine(preferencesStore.preferencesFlow, _isRefreshing, repository.observeSyncStatus()) { pr, r, s -> Triple(pr, r, s) },
+    ) { (periods, pair), (grades, prevGrades, finals), (lessons, homeworks, teachersCount), (prefs, refreshing, syncStatus) ->
         val (active, prev) = pair
         val filteredHomeworks = if (active != null) {
             homeworks.filter { !it.date.isBefore(active.startDate) && !it.date.isAfter(active.endDate) }
@@ -126,6 +129,8 @@ class AnalyticsViewModel(
             roundingThreshold = prefs.roundingThreshold,
             report = report,
             isRefreshing = refreshing,
+            syncError = syncStatus.lastError,
+            lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,
         )
     }.stateIn(
         scope = viewModelScope,

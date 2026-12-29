@@ -72,6 +72,7 @@ import ru.granit.diary.core.model.calculator.WeekdayAnalytics
 import ru.granit.diary.core.model.calculator.WorkTypeAnalytics
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.ui.components.AverageBadge
+import ru.granit.diary.ui.components.StatusBanner
 import ru.granit.diary.ui.theme.LocalGradePalette
 import ru.granit.diary.ui.theme.tabular
 
@@ -82,6 +83,7 @@ private val RU = Locale.forLanguageTag("ru-RU")
 fun AnalyticsScreen(
     viewModel: AnalyticsViewModel,
     onOpenSettings: () -> Unit,
+    onOpenAuth: () -> Unit,
     onOpenSubject: (subjectId: String, subjectName: String, periodId: String?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -125,6 +127,12 @@ fun AnalyticsScreen(
                     }
                 }
             }
+
+            StatusBanner(
+                error = state.syncError,
+                lastSyncEpochMillis = state.lastSyncEpochMillis,
+                onReLogin = onOpenAuth,
+            )
 
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,

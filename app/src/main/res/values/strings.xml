@@ -119,8 +119,7 @@
     <string name="settings_week_mode">Режим учебной недели</string>
     <string name="settings_week_5">5 дней</string>
     <string name="settings_week_6">6 дней</string>
-    <string name="settings_show_sunday">Показывать воскресенье</string>
-    <string name="settings_show_sunday_desc">Добавлять воскресенье в ленту и свайп по дням</string>
+    <string name="settings_week_7">7 дней</string>
     <string name="settings_auto_switch">Переключение на завтра</string>
     <string name="settings_auto_switch_desc">После этого времени дневник предлагает следующий учебный день</string>
     <string name="settings_notifications_enabled">Проверка новых оценок</string>
