@@ -544,6 +544,15 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
                     SwitchRow(
+                        title = "Виджет ДЗ: только невыполненные",
+                        subtitle = "Скрывать отмеченные задания в виджете «Домашка»",
+                        checked = prefs.widgetShowOnlyUndoneHomework,
+                        onCheckedChange = viewModel::setWidgetShowOnlyUndoneHomework,
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    SwitchRow(
                         title = stringResource(R.string.settings_evening_digest),
                         subtitle = stringResource(R.string.settings_evening_digest_desc),
                         checked = prefs.eveningDigestEnabled,

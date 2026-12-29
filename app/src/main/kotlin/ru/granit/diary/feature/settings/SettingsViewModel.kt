@@ -215,6 +215,13 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesStore.setQuietHours(startMinutes, endMinutes) }
     }
 
+    fun setWidgetShowOnlyUndoneHomework(onlyUndone: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.setWidgetShowOnlyUndoneHomework(onlyUndone)
+            WidgetUpdater.refreshAll(appContext)
+        }
+    }
+
     fun setNotifyRemarks(enabled: Boolean) {
         viewModelScope.launch { preferencesStore.setNotifyRemarks(enabled) }
     }

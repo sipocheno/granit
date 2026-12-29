@@ -58,6 +58,7 @@ data class UserPreferences(
     val customBells: List<BellSlot> = BellPresets.STANDARD,
     val customBellDurationMinutes: Int = 45,
     val customBreakDurationMinutes: Int = 10,
+    val widgetShowOnlyUndoneHomework: Boolean = false,
 )
 
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -141,6 +142,7 @@ class UserPreferencesStore(private val context: Context) {
             customBells = customBells,
             customBellDurationMinutes = (prefs[KEY_CUSTOM_BELL_DURATION] ?: 45).coerceIn(25, 60),
             customBreakDurationMinutes = (prefs[KEY_CUSTOM_BREAK_DURATION] ?: 10).coerceIn(5, 30),
+            widgetShowOnlyUndoneHomework = prefs[KEY_WIDGET_SHOW_ONLY_UNDONE_HW] ?: false,
         )
     }
 
@@ -213,6 +215,10 @@ class UserPreferencesStore(private val context: Context) {
             it[KEY_CUSTOM_BELL_DURATION] = lessonMinutes.coerceIn(25, 60)
             it[KEY_CUSTOM_BREAK_DURATION] = breakMinutes.coerceIn(5, 30)
         }
+    }
+
+    suspend fun setWidgetShowOnlyUndoneHomework(onlyUndone: Boolean) {
+        dataStore.edit { it[KEY_WIDGET_SHOW_ONLY_UNDONE_HW] = onlyUndone }
     }
 
     suspend fun setNotifyNewHomework(enabled: Boolean) {
@@ -320,5 +326,6 @@ class UserPreferencesStore(private val context: Context) {
         val KEY_CUSTOM_BELLS = stringPreferencesKey("custom_bells_json")
         val KEY_CUSTOM_BELL_DURATION = intPreferencesKey("custom_bell_duration_min")
         val KEY_CUSTOM_BREAK_DURATION = intPreferencesKey("custom_break_duration_min")
+        val KEY_WIDGET_SHOW_ONLY_UNDONE_HW = booleanPreferencesKey("widget_show_only_undone_hw")
     }
 }

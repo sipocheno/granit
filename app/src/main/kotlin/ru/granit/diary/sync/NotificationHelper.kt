@@ -237,14 +237,27 @@ class NotificationHelper(private val context: Context) {
             .setContentIntent(tabPendingIntent(NOTIFICATION_ID_LESSON_TIMER, TAB_DIARY))
 
         if (progressPercent != null) {
-            builder.setProgress(100, progressPercent.coerceIn(0, 100), false)
-        }
-        // На Android 16+ включаем запрос Live Update (Promoted Ongoing Notification)
-        if (Build.VERSION.SDK_INT >= 36) {
-            try {
-                val method = builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-                method.invoke(builder, true)
-            } catch (_: ReflectiveOperationException) {
+            val safeProgress = progressPercent.coerceIn(0, 100)
+            if (Build.VERSION.SDK_INT >= 36) {
+                val style = NotificationCompat.ProgressStyle()
+                    .setStyledByProgress(true)
+                    .setProgress(safeProgress)
+                    .addProgressSegment(
+                        NotificationCompat.ProgressStyle.Segment(safeProgress.coerceAtLeast(1))
+                            .setColor(0xFF2563EB.toInt()),
+                    )
+                    .addProgressSegment(
+                        NotificationCompat.ProgressStyle.Segment((100 - safeProgress).coerceAtLeast(1))
+                            .setColor(0xFFE2E8F0.toInt()),
+                    )
+                builder.setStyle(style)
+                try {
+                    val method = builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
+                    method.invoke(builder, true)
+                } catch (_: ReflectiveOperationException) {
+                }
+            } else {
+                builder.setProgress(100, safeProgress, false)
             }
         }
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_LESSON_TIMER, builder.build())

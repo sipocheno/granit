@@ -1,6 +1,7 @@
 package ru.granit.diary.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -125,6 +126,12 @@ fun LessonCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(ru.granit.diary.ui.theme.SubjectColors.colorFor(lesson.subjectName)),
+                        )
                         Text(
                             text = lesson.subjectName,
                             style = MaterialTheme.typography.titleMedium.copy(

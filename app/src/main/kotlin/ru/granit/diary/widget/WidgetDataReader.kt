@@ -162,8 +162,13 @@ object WidgetDataReader : KoinComponent {
         } else {
             DateFormatting.nextSchoolDay(today, prefs.weekDays)
         }
-        val items = repository.getHomeworksForDate(studentId, targetDate)
-            .sortedWith(compareBy<Homework> { it.isCompleted }.thenBy { it.subjectName })
+        val rawItems = repository.getHomeworksForDate(studentId, targetDate)
+        val filtered = if (prefs.widgetShowOnlyUndoneHomework) {
+            rawItems.filter { !it.isCompleted }
+        } else {
+            rawItems
+        }
+        val items = filtered.sortedWith(compareBy<Homework> { it.isCompleted }.thenBy { it.subjectName })
         val header = DateFormatting.homeworkSectionHeader(targetDate, today)
         return HomeworkWidgetSnapshot(headerTitle = header, items = items)
     }

@@ -130,3 +130,85 @@ fun HorizontalDayStrip(
         }
     }
 }
+
+/**
+ * Равномерная полоса дней недели (5/6/7 дней) на базе тех же цветов и индикаторов, что и [HorizontalDayStrip].
+ */
+@Composable
+fun EqualWidthWeekStrip(
+    dates: List<LocalDate>,
+    selectedDate: LocalDate,
+    today: LocalDate,
+    onSelectDate: (LocalDate) -> Unit,
+    primaryDotDates: Set<LocalDate> = emptySet(),
+    secondaryDotDates: Set<LocalDate> = emptySet(),
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalGradePalette.current
+    Row(
+        modifier = modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        dates.forEach { date ->
+            val isSelected = date == selectedDate
+            val isToday = date == today
+            val hasPrimary = date in primaryDotDates
+            val hasSecondary = date in secondaryDotDates
+            val bg = when {
+                isSelected -> MaterialTheme.colorScheme.primary
+                isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                else -> MaterialTheme.colorScheme.surfaceContainerLow
+            }
+            val fg = when {
+                isSelected -> MaterialTheme.colorScheme.onPrimary
+                isToday -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurface
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(bg)
+                    .clickable { onSelectDate(date) }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = DateFormatting.shortWeekday(date),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fg.copy(alpha = if (isSelected) 0.85f else 0.7f),
+                )
+                Text(
+                    text = date.dayOfMonth.toString(),
+                    style = MaterialTheme.typography.titleSmall.tabular().copy(
+                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = fg,
+                )
+                Row(
+                    modifier = Modifier.height(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasPrimary) {
+                        Box(
+                            modifier = Modifier
+                                .size(4.5.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) fg else palette.five.content),
+                        )
+                    }
+                    if (hasSecondary) {
+                        Box(
+                            modifier = Modifier
+                                .size(4.5.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) fg.copy(alpha = 0.75f) else palette.three.content),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

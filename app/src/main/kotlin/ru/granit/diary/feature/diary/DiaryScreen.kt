@@ -2,6 +2,8 @@ package ru.granit.diary.feature.diary
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -216,16 +218,25 @@ fun DiaryScreen(
         },
         containerColor = MaterialTheme.colorScheme.surface,
     ) { innerPadding ->
+        val monday = DateFormatting.mondayOf(state.selectedDate)
+        val weekDates = remember(monday, state.weekDays) {
+            (0 until state.weekDays).map { monday.plusDays(it.toLong()) }
+        }
+        val gradeDates = remember(state.indicators) {
+            state.indicators.filterValues { it.hasGrades }.keys
+        }
+        val hwDates = remember(state.indicators) {
+            state.indicators.filterValues { it.hasUndoneHomework }.keys
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            WeekStrip(
+            ru.granit.diary.ui.components.EqualWidthWeekStrip(
+                dates = weekDates,
                 selectedDate = state.selectedDate,
                 today = state.today,
-                weekDays = state.weekDays,
-                indicators = state.indicators,
                 onSelectDate = { date ->
                     viewModel.selectDate(date)
                     val targetPage = dateToPage[date]
@@ -233,6 +244,8 @@ fun DiaryScreen(
                         coroutineScope.launch { pagerState.animateScrollToPage(targetPage) }
                     }
                 },
+                primaryDotDates = gradeDates,
+                secondaryDotDates = hwDates,
             )
 
             StatusBanner(
@@ -261,43 +274,98 @@ fun DiaryScreen(
                 onRefresh = viewModel::refresh,
                 modifier = Modifier.weight(1f),
             ) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                ) { page ->
-                    val pageDate = pageDates.getOrNull(page) ?: LocalDate.now()
-                    val lessons = state.lessonsByDate[pageDate].orEmpty()
-                    val nowTime = remember { LocalTime.now() }
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val isWide = maxWidth >= 840.dp
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        ) { page ->
+                            val pageDate = pageDates.getOrNull(page) ?: LocalDate.now()
+                            val lessons = state.lessonsByDate[pageDate].orEmpty()
+                            val nowTime = remember { LocalTime.now() }
 
-                    if (lessons.isEmpty()) {
-                        WeekendCard(
-                            nextSchoolDay = state.nextSchoolDayDate,
-                            vacations = state.vacations,
-                            today = state.today,
-                            onNextSchoolDay = { viewModel.jumpToNextSchoolDay() },
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            items(
-                                items = lessons,
-                                key = { it.id },
-                                contentType = { "lesson" },
-                            ) { lesson ->
-                                val isCurrent = pageDate == state.today &&
-                                    !nowTime.isBefore(lesson.startTime) &&
-                                    nowTime.isBefore(lesson.endTime)
-                                LessonCard(
-                                    lesson = lesson,
-                                    isCurrentLesson = isCurrent,
-                                    nowTime = nowTime,
-                                    hasNote = !state.lessonNotes[lesson.id].isNullOrBlank(),
-                                    onClick = { viewModel.openLessonDetails(lesson) },
-                                    onToggleHomework = viewModel::toggleHomework,
+                            if (lessons.isEmpty()) {
+                                WeekendCard(
+                                    nextSchoolDay = state.nextSchoolDayDate,
+                                    vacations = state.vacations,
+                                    today = state.today,
+                                    onNextSchoolDay = { viewModel.jumpToNextSchoolDay() },
                                 )
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(
+                                        items = lessons,
+                                        key = { it.id },
+                                        contentType = { "lesson" },
+                                    ) { lesson ->
+                                        val isCurrent = pageDate == state.today &&
+                                            !nowTime.isBefore(lesson.startTime) &&
+                                            nowTime.isBefore(lesson.endTime)
+                                        LessonCard(
+                                            lesson = lesson,
+                                            isCurrentLesson = isCurrent,
+                                            nowTime = nowTime,
+                                            hasNote = !state.lessonNotes[lesson.id].isNullOrBlank(),
+                                            onClick = { viewModel.openLessonDetails(lesson) },
+                                            onToggleHomework = viewModel::toggleHomework,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (isWide) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+                                modifier = Modifier
+                                    .weight(0.9f)
+                                    .fillMaxHeight()
+                                    .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 12.dp),
+                            ) {
+                                val wideLesson = state.selectedLesson
+                                if (wideLesson == null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(24.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        ru.granit.diary.ui.components.EmptyStateCard(
+                                            title = "Выберите урок",
+                                            subtitle = "Здесь отобразятся тема, оценки, ДЗ и заметка",
+                                        )
+                                    }
+                                } else {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(20.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Text(
+                                            text = wideLesson.subjectName,
+                                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                        )
+                                        wideLesson.topic?.let {
+                                            Text(text = it, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                        wideLesson.homework?.takeIf { it.isMeaningful }?.let { hw ->
+                                            Text(text = "ДЗ: ${hw.text}", style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                        FilledTonalButton(
+                                            onClick = { onOpenSubject(wideLesson.subjectId, wideLesson.subjectName, state.currentPeriodId) },
+                                        ) {
+                                            Text(stringResource(R.string.diary_open_subject_grades))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -341,89 +409,6 @@ fun DiaryScreen(
             attachment = preview,
             onDismiss = viewModel::dismissAttachmentPreview,
         )
-    }
-}
-
-@Composable
-private fun WeekStrip(
-    selectedDate: LocalDate,
-    today: LocalDate,
-    weekDays: Int,
-    indicators: Map<LocalDate, DayIndicator>,
-    onSelectDate: (LocalDate) -> Unit,
-) {
-    val monday = DateFormatting.mondayOf(selectedDate)
-    val dates = (0 until weekDays).map { monday.plusDays(it.toLong()) }
-    val gradePalette = LocalGradePalette.current
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        dates.forEach { date ->
-            val isSelected = date == selectedDate
-            val isToday = date == today
-            val indicator = indicators[date]
-
-            val bgColor = when {
-                isSelected -> MaterialTheme.colorScheme.primary
-                isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                else -> MaterialTheme.colorScheme.surfaceContainerLow
-            }
-            val fgColor = when {
-                isSelected -> MaterialTheme.colorScheme.onPrimary
-                isToday -> MaterialTheme.colorScheme.onPrimaryContainer
-                else -> MaterialTheme.colorScheme.onSurface
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(bgColor)
-                    .clickable { onSelectDate(date) }
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = DateFormatting.shortWeekday(date),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = fgColor.copy(alpha = if (isSelected) 0.85f else 0.7f),
-                )
-                Text(
-                    text = date.dayOfMonth.toString(),
-                    style = MaterialTheme.typography.titleSmall.tabular().copy(
-                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
-                    ),
-                    color = fgColor,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.height(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (indicator?.hasGrades == true) {
-                        Box(
-                            modifier = Modifier
-                                .size(4.5.dp)
-                                .clip(CircleShape)
-                                .background(if (isSelected) fgColor else gradePalette.five.content),
-                        )
-                    }
-                    if (indicator?.hasUndoneHomework == true) {
-                        Box(
-                            modifier = Modifier
-                                .size(4.5.dp)
-                                .clip(CircleShape)
-                                .background(if (isSelected) fgColor.copy(alpha = 0.75f) else gradePalette.three.content),
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

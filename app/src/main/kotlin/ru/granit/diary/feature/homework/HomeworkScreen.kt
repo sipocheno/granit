@@ -321,6 +321,12 @@ private fun HomeworkItemCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(ru.granit.diary.ui.theme.SubjectColors.colorFor(homework.subjectName)),
+                    )
                     Text(
                         text = homework.subjectName,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),

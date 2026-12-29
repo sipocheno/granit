@@ -4,6 +4,8 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -179,6 +181,12 @@ fun GranitNavHost(
             ) {
                 val quickFade: ContentTransform =
                     fadeIn(animationSpec = tween(140)) togetherWith fadeOut(animationSpec = tween(110))
+                val pushSlide: ContentTransform =
+                    (slideInHorizontally(tween(220)) { it / 6 } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(180)) { -it / 10 } + fadeOut(tween(130)))
+                val popSlide: ContentTransform =
+                    (slideInHorizontally(tween(200)) { -it / 10 } + fadeIn(tween(160))) togetherWith
+                        (slideOutHorizontally(tween(200)) { it / 6 } + fadeOut(tween(140)))
                 NavDisplay(
                     backStack = backStack,
                     onBack = {
@@ -186,9 +194,15 @@ fun GranitNavHost(
                             backStack.removeLastOrNull()
                         }
                     },
-                    transitionSpec = { quickFade },
-                    popTransitionSpec = { quickFade },
-                    predictivePopTransitionSpec = { quickFade },
+                    transitionSpec = {
+                        val dest = targetState.key
+                        if (dest is SubjectRoute || dest is SettingsRoute) pushSlide else quickFade
+                    },
+                    popTransitionSpec = {
+                        val src = initialState.key
+                        if (src is SubjectRoute || src is SettingsRoute) popSlide else quickFade
+                    },
+                    predictivePopTransitionSpec = { popSlide },
                     entryDecorators = listOf(
                         rememberSaveableStateHolderNavEntryDecorator(),
                         rememberViewModelStoreNavEntryDecorator(),
