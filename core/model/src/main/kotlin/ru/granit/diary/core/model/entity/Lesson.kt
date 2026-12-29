@@ -19,4 +19,5 @@ data class Lesson(
     val topic: String? = null,
     val grades: List<Grade> = emptyList(),
     val homework: Homework? = null,
+    val isCancelled: Boolean = false,
 )

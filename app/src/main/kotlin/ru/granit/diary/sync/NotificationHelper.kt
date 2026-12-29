@@ -118,6 +118,16 @@ class NotificationHelper(private val context: Context) {
         if (items.size == 1) {
             val hw = items.first()
             val openSubject = subjectPendingIntent(NOTIFICATION_ID_HOMEWORK + 1, hw.subjectId, hw.subjectName)
+            val markDoneIntent = Intent(context, HomeworkNotificationActionReceiver::class.java).apply {
+                putExtra(HomeworkNotificationActionReceiver.EXTRA_HOMEWORK_ID, hw.id)
+                putExtra(HomeworkNotificationActionReceiver.EXTRA_NOTIFICATION_ID, NOTIFICATION_ID_HOMEWORK)
+            }
+            val markDonePending = PendingIntent.getBroadcast(
+                context,
+                NOTIFICATION_ID_HOMEWORK + 10,
+                markDoneIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
             val n = NotificationCompat.Builder(context, CHANNEL_HOMEWORK_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_agenda)
                 .setContentTitle("Новое ДЗ: ${hw.subjectName}")
@@ -126,6 +136,7 @@ class NotificationHelper(private val context: Context) {
                 .setAutoCancel(true)
                 .setContentIntent(openHw)
                 .addAction(0, context.getString(R.string.notification_open_subject), openSubject)
+                .addAction(0, context.getString(R.string.action_done), markDonePending)
                 .build()
             mgr.notify(NOTIFICATION_ID_HOMEWORK, n)
         } else {

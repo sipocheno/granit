@@ -34,10 +34,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +90,9 @@ fun LessonDetailsSheet(
     val uriHandler = LocalUriHandler.current
     var draftNote by remember(lesson.id, noteText) { mutableStateOf(noteText) }
     var draftReminder by remember(lesson.id, reminderAtEpochMillis) { mutableStateOf(reminderAtEpochMillis) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+    var pickedDateMillis by remember(lesson.id) { mutableStateOf<Long?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -376,6 +385,11 @@ fun LessonDetailsSheet(
                             label = { Text("За 30 мин до урока") },
                         )
                     }
+                    FilterChip(
+                        selected = false,
+                        onClick = { showDatePicker = true },
+                        label = { Text("Своё время…") },
+                    )
                 }
                 draftReminder?.let { millis ->
                     val dt = Instant.ofEpochMilli(millis).atZone(zone).toLocalDateTime()
@@ -412,6 +426,62 @@ fun LessonDetailsSheet(
                 Text(stringResource(R.string.diary_open_subject_grades))
             }
         }
+    }
+
+    if (showDatePicker) {
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = draftReminder ?: System.currentTimeMillis(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickedDateMillis = dateState.selectedDateMillis
+                        showDatePicker = false
+                        if (pickedDateMillis != null) {
+                            showTimePicker = true
+                        }
+                    },
+                ) { Text("Далее") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        ) {
+            DatePicker(state = dateState)
+        }
+    }
+
+    if (showTimePicker) {
+        val timeState = rememberTimePickerState(initialHour = 18, initialMinute = 0, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title = { Text("Время напоминания") },
+            text = { TimePicker(state = timeState) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val zone = ZoneId.systemDefault()
+                        val selectedDate = Instant.ofEpochMilli(pickedDateMillis ?: System.currentTimeMillis())
+                            .atZone(ZoneId.of("UTC"))
+                            .toLocalDate()
+                        draftReminder = LocalDateTime.of(
+                            selectedDate,
+                            LocalTime.of(timeState.hour, timeState.minute),
+                        ).atZone(zone).toInstant().toEpochMilli()
+                        showTimePicker = false
+                    },
+                ) { Text(stringResource(R.string.action_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 

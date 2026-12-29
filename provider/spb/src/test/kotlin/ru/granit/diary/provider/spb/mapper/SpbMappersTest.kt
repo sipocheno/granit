@@ -219,6 +219,28 @@ class SpbMappersTest {
     }
 
     @Test
+    fun `preserves cancelled lessons with flag`() {
+        val raw = """
+            {
+              "data": {
+                "items": [
+                  {
+                    "id": 901,
+                    "date": "29.12.2026",
+                    "number": 3,
+                    "subject_name": "Физика",
+                    "is_cancelled": true
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val lessons = SpbMappers.parseScheduleJson(raw, studentId = "192908")
+        assertEquals(1, lessons.size)
+        assertTrue(lessons.first().isCancelled)
+    }
+
+    @Test
     fun `maps teacher remarks to exclamation mark and separates final grades`() {
         val raw = """
             {

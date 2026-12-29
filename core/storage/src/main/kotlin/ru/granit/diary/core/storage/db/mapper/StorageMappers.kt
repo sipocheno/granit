@@ -93,6 +93,7 @@ fun LessonEntity.toDomain(
     topic = topic,
     grades = grades,
     homework = homework,
+    isCancelled = isCancelled,
 )
 
 fun Lesson.toEntity(studentId: String): LessonEntity = LessonEntity(
@@ -107,6 +108,7 @@ fun Lesson.toEntity(studentId: String): LessonEntity = LessonEntity(
     teacherName = teacherName,
     room = room,
     topic = topic,
+    isCancelled = isCancelled,
 )
 
 fun GradeEntity.toDomain(): Grade = Grade(

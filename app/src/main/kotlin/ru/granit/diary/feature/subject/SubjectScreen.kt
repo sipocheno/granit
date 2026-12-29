@@ -216,6 +216,90 @@ fun SubjectScreen(
                 }
             }
 
+            // Цель и план исправления
+            item(key = "target_plan") {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Цель и план исправления",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            if (state.targetGrade != null) {
+                                TextButton(onClick = { viewModel.setTargetGrade(null) }) {
+                                    Text("Убрать")
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(5, 4, 3).forEach { goal ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = state.targetGrade == goal,
+                                    onClick = {
+                                        viewModel.setTargetGrade(if (state.targetGrade == goal) null else goal)
+                                    },
+                                    label = { Text("Цель: $goal") },
+                                )
+                            }
+                        }
+                        val target = state.targetGrade
+                        val avg = state.summary.average
+                        if (target != null && avg != null) {
+                            val offset = ru.granit.diary.core.model.calculator.GradeCalculator.normalizeOffset(state.roundingThreshold)
+                            val goalAvg = (target - 1) + offset
+                            val progress = (avg / goalAvg).toFloat().coerceIn(0f, 1f)
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = palette.forGrade(target).content,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            )
+                            val planText = when {
+                                avg >= goalAvg - 1e-9 -> "Цель «$target» уже достигнута (${DateFormatting.formatAverage(avg)} ≥ ${DateFormatting.formatAverage(goalAvg)})!"
+                                else -> buildString {
+                                    state.neededForTargetFives?.let { n5 ->
+                                        append("Нужно ${ru.granit.diary.core.model.calculator.RussianPlural.fivesGenitive(n5)}")
+                                    }
+                                    val n4 = state.neededForTargetFours
+                                    if (target == 4 && n4 != null && n4 != state.neededForTargetFives) {
+                                        if (isNotEmpty()) append(" или ")
+                                        append(ru.granit.diary.core.model.calculator.RussianPlural.foursGenitive(n4))
+                                    }
+                                    if (isNotEmpty()) append(" (порог ${DateFormatting.formatAverage(goalAvg)})")
+                                    else append("До цели «$target» осталось поднять средний балл до ${DateFormatting.formatAverage(goalAvg)}")
+                                }
+                            }
+                            Text(
+                                text = planText,
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (avg < goalAvg - 1e-9 && state.recommendedWorkType != null) {
+                                Text(
+                                    text = "Быстрее всего влияет тип работы: «${state.recommendedWorkType}»",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Интерактивная сетка оценок (реальные + виртуальные)
             item(key = "grid") {
                 val numericReal = state.grades.filter { it.isNumeric }

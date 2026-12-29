@@ -49,18 +49,19 @@ fun LessonCard(
     hasNote: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val containerColor = if (isCurrentLesson) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+    val isCancelled = lesson.isCancelled
+    val containerColor = when {
+        isCancelled -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f)
+        isCurrentLesson -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
-    val border = if (isCurrentLesson) {
+    val border = if (!isCancelled && isCurrentLesson) {
         BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
     } else {
         null
     }
 
-    val progress = if (isCurrentLesson) {
+    val progress = if (isCurrentLesson && !isCancelled) {
         val total = Duration.between(lesson.startTime, lesson.endTime).seconds.coerceAtLeast(1)
         val elapsed = Duration.between(lesson.startTime, nowTime).seconds.coerceIn(0, total)
         elapsed.toFloat() / total.toFloat()
@@ -128,13 +129,26 @@ fun LessonCard(
                             text = lesson.subjectName,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.SemiBold,
+                                textDecoration = if (isCancelled) TextDecoration.LineThrough else TextDecoration.None,
                             ),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (isCancelled) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (isCurrentLesson) {
+                        if (isCancelled) {
+                            Text(
+                                text = "Отменён",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        } else if (isCurrentLesson) {
                             Text(
                                 text = stringResource(R.string.diary_lesson_now),
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -211,7 +225,7 @@ fun LessonCard(
                 }
             }
 
-            if (isCurrentLesson) {
+            if (isCurrentLesson && !isCancelled) {
                 Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
                     progress = { progress },

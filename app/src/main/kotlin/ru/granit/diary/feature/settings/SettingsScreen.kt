@@ -19,7 +19,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,6 +78,8 @@ fun SettingsScreen(
     val cacheClearedText = stringResource(R.string.settings_cache_cleared)
     var weightsExpanded by remember { mutableStateOf(false) }
     var bellsExpanded by remember { mutableStateOf(false) }
+    var editingQuietStart by remember { mutableStateOf(false) }
+    var editingQuietEnd by remember { mutableStateOf(false) }
 
     val importBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -403,6 +408,38 @@ fun SettingsScreen(
                             )
                         }
                         if (prefs.customBellsEnabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Длительность урока", style = MaterialTheme.typography.bodyMedium)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { viewModel.setBellDurations(prefs.customBellDurationMinutes - 5, prefs.customBreakDurationMinutes) }) {
+                                        Icon(Icons.Rounded.Remove, contentDescription = "Короче на 5 мин")
+                                    }
+                                    Text("${prefs.customBellDurationMinutes} мин", style = MaterialTheme.typography.labelLarge.tabular().copy(fontWeight = FontWeight.SemiBold))
+                                    IconButton(onClick = { viewModel.setBellDurations(prefs.customBellDurationMinutes + 5, prefs.customBreakDurationMinutes) }) {
+                                        Icon(Icons.Rounded.Add, contentDescription = "Длиннее на 5 мин")
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Перемена", style = MaterialTheme.typography.bodyMedium)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { viewModel.setBellDurations(prefs.customBellDurationMinutes, prefs.customBreakDurationMinutes - 5) }) {
+                                        Icon(Icons.Rounded.Remove, contentDescription = "Короче на 5 мин")
+                                    }
+                                    Text("${prefs.customBreakDurationMinutes} мин", style = MaterialTheme.typography.labelLarge.tabular().copy(fontWeight = FontWeight.SemiBold))
+                                    IconButton(onClick = { viewModel.setBellDurations(prefs.customBellDurationMinutes, prefs.customBreakDurationMinutes + 5) }) {
+                                        Icon(Icons.Rounded.Add, contentDescription = "Длиннее на 5 мин")
+                                    }
+                                }
+                            }
                             TextButton(onClick = { bellsExpanded = !bellsExpanded }) {
                                 Icon(
                                     imageVector = if (bellsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
@@ -478,6 +515,21 @@ fun SettingsScreen(
                                 label = { Text(stringResource(R.string.settings_notify_schedule)) },
                             )
                         }
+                        if (prefs.notifyNewGrades) {
+                            Text("Порог уведомлений об оценках", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                listOf(null to "Все", 4 to "≤ 4", 3 to "≤ 3", 2 to "Только 2").forEach { (limit, label) ->
+                                    FilterChip(
+                                        selected = prefs.notifyGradeMaxValue == limit,
+                                        onClick = { viewModel.setNotifyGradeMaxValue(limit) },
+                                        label = { Text(label) },
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -534,6 +586,20 @@ fun SettingsScreen(
                         checked = prefs.quietHoursEnabled,
                         onCheckedChange = viewModel::setQuietHoursEnabled,
                     )
+                    if (prefs.quietHoursEnabled) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = false,
+                                onClick = { editingQuietStart = true },
+                                label = { Text("С ${DateFormatting.formatMinutesOfDay(prefs.quietHoursStartMinutes)}") },
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = { editingQuietEnd = true },
+                                label = { Text("До ${DateFormatting.formatMinutesOfDay(prefs.quietHoursEndMinutes)}") },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -609,6 +675,50 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (editingQuietStart || editingQuietEnd) {
+        val isStart = editingQuietStart
+        val initial = if (isStart) prefs.quietHoursStartMinutes else prefs.quietHoursEndMinutes
+        val pickerState = rememberTimePickerState(
+            initialHour = (initial / 60).coerceIn(0, 23),
+            initialMinute = (initial % 60).coerceIn(0, 59),
+            is24Hour = true,
+        )
+        AlertDialog(
+            onDismissRequest = {
+                editingQuietStart = false
+                editingQuietEnd = false
+            },
+            title = { Text(if (isStart) "Начало тихих часов" else "Окончание тихих часов") },
+            text = { TimePicker(state = pickerState) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val picked = pickerState.hour * 60 + pickerState.minute
+                        if (isStart) {
+                            viewModel.setQuietHours(picked, prefs.quietHoursEndMinutes)
+                        } else {
+                            viewModel.setQuietHours(prefs.quietHoursStartMinutes, picked)
+                        }
+                        editingQuietStart = false
+                        editingQuietEnd = false
+                    },
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        editingQuietStart = false
+                        editingQuietEnd = false
+                    },
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 

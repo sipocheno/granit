@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.calculator.GradeCalculator
 import ru.granit.diary.core.model.calculator.WorkTypeWeights
 import ru.granit.diary.core.model.contract.DiaryError
+import ru.granit.diary.core.model.entity.BellPresets
 import ru.granit.diary.core.model.entity.BellSlot
 import ru.granit.diary.core.model.entity.Student
 import ru.granit.diary.core.storage.prefs.GradeColorScheme
@@ -184,6 +185,34 @@ class SettingsViewModel(
 
     fun setNotifyNewGrades(enabled: Boolean) {
         viewModelScope.launch { preferencesStore.setNotifyNewGrades(enabled) }
+    }
+
+    fun setNotifyGradeMaxValue(maxValue: Int?) {
+        viewModelScope.launch { preferencesStore.setNotifyGradeMaxValue(maxValue) }
+    }
+
+    fun setBellDurations(lessonMinutes: Int, breakMinutes: Int) {
+        viewModelScope.launch {
+            val prefs = preferencesStore.getPreferences()
+            val firstStart = prefs.customBells.firstOrNull()?.startMinutes ?: (9 * 60)
+            val safeLesson = lessonMinutes.coerceIn(25, 60)
+            val safeBreak = breakMinutes.coerceIn(5, 30)
+            val generated = BellPresets.generate(
+                firstStartMinutes = firstStart,
+                lessonDurationMinutes = safeLesson,
+                breakDurationMinutes = safeBreak,
+                count = prefs.customBells.size.coerceAtLeast(8),
+            )
+            preferencesStore.setCustomBellDurations(safeLesson, safeBreak)
+            preferencesStore.setCustomBells(generated)
+            preferencesStore.setCustomBellsEnabled(true)
+            WidgetUpdater.refreshAll(appContext)
+            LessonAlarmScheduler.scheduleNext(appContext)
+        }
+    }
+
+    fun setQuietHours(startMinutes: Int, endMinutes: Int) {
+        viewModelScope.launch { preferencesStore.setQuietHours(startMinutes, endMinutes) }
     }
 
     fun setNotifyRemarks(enabled: Boolean) {

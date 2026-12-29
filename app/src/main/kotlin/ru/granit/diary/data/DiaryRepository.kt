@@ -49,6 +49,22 @@ data class SubjectOption(
     val name: String,
 )
 
+enum class SearchHitKind(val label: String) {
+    TOPIC("Тема урока"),
+    HOMEWORK("ДЗ"),
+    NOTE("Заметка"),
+    COMMENT("Комментарий"),
+}
+
+data class DiarySearchHit(
+    val id: String,
+    val kind: SearchHitKind,
+    val subjectId: String?,
+    val subjectName: String,
+    val date: LocalDate?,
+    val snippet: String,
+)
+
 data class ScheduleChange(
     val date: LocalDate,
     val lessonNumber: Int,
@@ -167,6 +183,7 @@ interface DiaryRepository {
     suspend fun buildDiagnosticReport(studentId: String?): String
     suspend fun exportBackupJson(studentId: String): String
     suspend fun importBackupJson(studentId: String, rawJson: String): Result<Int>
+    suspend fun searchLocal(studentId: String, query: String): List<DiarySearchHit>
     suspend fun addPersonalHomework(studentId: String, subjectId: String, subjectName: String, date: LocalDate, text: String)
     suspend fun deletePersonalHomework(homeworkId: String)
 }
@@ -712,7 +729,7 @@ class DiaryRepositoryImpl(
         val lastOk = meta?.lastSuccessEpochMillis?.let { DateFormatting.formatEpochMillisTime(it) } ?: "—"
         return buildString {
             appendLine("Гранит — диагностический отчёт")
-            appendLine("Версия БД: 5")
+            appendLine("Версия БД: 1")
             appendLine("Расширенный режим: ${if (prefs.advancedModeEnabled) "вкл" else "выкл"}")
             appendLine("Периоды (включая каникулы): $periodsCount")
             appendLine("Оценки: $gradesCount")
@@ -748,7 +765,7 @@ class DiaryRepositoryImpl(
         return backupJson.encodeToString(payload)
     }
 
-    override suspend fun importBackupJson(studentId: String, rawJson: String): Result<Int> = runCatching {
+    override suspend fun importBackupJson(studentId: String, rawJson: String): Result<Int> = try {
         val payload = backupJson.decodeFromString<GranitBackupPayload>(rawJson)
         var restored = 0
         payload.homeworkChecks.forEach {
@@ -773,7 +790,59 @@ class DiaryRepositoryImpl(
             preferencesStore.setWorkTypeWeight(k, v)
             restored++
         }
-        restored
+        Result.success(restored)
+    } catch (e: Exception) {
+        android.util.Log.w("GranitBackup", "importBackupJson failed: ${e.javaClass.simpleName}")
+        Result.failure(e)
+    }
+
+    override suspend fun searchLocal(studentId: String, query: String): List<DiarySearchHit> {
+        val q = query.trim().lowercase()
+        if (q.length < 2) return emptyList()
+        val hits = mutableListOf<DiarySearchHit>()
+        val today = LocalDate.now()
+        val lessons = database.lessonDao().getLessonsInRange(studentId, today.minusDays(180).toEpochDay(), today.plusDays(60).toEpochDay())
+        lessons.forEach { l ->
+            val topic = l.topic
+            if (!topic.isNullOrBlank() && q in topic.lowercase()) {
+                hits += DiarySearchHit("topic-${l.id}", SearchHitKind.TOPIC, l.subjectId, l.subjectName, LocalDate.ofEpochDay(l.dateEpochDay), topic)
+            }
+        }
+        val homeworks = database.homeworkDao().observeHomeworks(studentId).firstOrNull().orEmpty()
+        homeworks.forEach { hw ->
+            if (q in hw.text.lowercase() || q in hw.subjectName.lowercase()) {
+                hits += DiarySearchHit("hw-${hw.id}", SearchHitKind.HOMEWORK, hw.subjectId, hw.subjectName, LocalDate.ofEpochDay(hw.dateEpochDay), hw.text)
+            }
+        }
+        val personal = database.homeworkDao().getAllPersonalHomeworks(studentId)
+        personal.forEach { hw ->
+            if (q in hw.text.lowercase() || q in hw.subjectName.lowercase()) {
+                hits += DiarySearchHit("phw-${hw.id}", SearchHitKind.HOMEWORK, hw.subjectId, hw.subjectName, LocalDate.ofEpochDay(hw.dateEpochDay), hw.text)
+            }
+        }
+        val grades = database.gradeDao().observeAllGrades(studentId).firstOrNull().orEmpty()
+        grades.forEach { g ->
+            val comment = g.comment
+            if (!comment.isNullOrBlank() && q in comment.lowercase()) {
+                hits += DiarySearchHit("grd-${g.id}", SearchHitKind.COMMENT, g.subjectId, g.subjectName, LocalDate.ofEpochDay(g.dateEpochDay), "${g.rawValue}: $comment")
+            }
+        }
+        val lessonById = lessons.associateBy { it.id }
+        val notes = database.lessonNoteDao().getAll()
+        notes.forEach { n ->
+            if (q in n.text.lowercase()) {
+                val l = lessonById[n.lessonId]
+                hits += DiarySearchHit(
+                    id = "note-${n.lessonId}",
+                    kind = SearchHitKind.NOTE,
+                    subjectId = l?.subjectId,
+                    subjectName = l?.subjectName ?: "Урок",
+                    date = l?.let { LocalDate.ofEpochDay(it.dateEpochDay) },
+                    snippet = n.text,
+                )
+            }
+        }
+        return hits.sortedByDescending { it.date ?: LocalDate.MIN }.take(50)
     }
 
     private fun Grade.applyWeights(

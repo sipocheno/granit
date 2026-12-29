@@ -34,6 +34,10 @@ data class SubjectUiState(
     val officialFinal: FinalGrade? = null,
     val roundingThreshold: Double = 4.50,
     val chartPoints: List<AveragePoint> = emptyList(),
+    val targetGrade: Int? = null,
+    val neededForTargetFives: Int? = null,
+    val neededForTargetFours: Int? = null,
+    val recommendedWorkType: String? = null,
 ) {
     val hasSimulation: Boolean
         get() = excludedGradeIds.isNotEmpty() || virtualGrades.isNotEmpty()
@@ -45,7 +49,7 @@ class SubjectViewModel(
     private val subjectName: String,
     private val periodId: String?,
     private val repository: DiaryRepository,
-    preferencesStore: UserPreferencesStore,
+    private val preferencesStore: UserPreferencesStore,
 ) : ViewModel() {
 
     private val _excludedIds = MutableStateFlow<Set<String>>(emptySet())
@@ -90,6 +94,25 @@ class SubjectViewModel(
             excludedGradeIds = excluded,
             virtualGrades = virtual,
         )
+        val targetGrade = prefs.subjectTargets[subjectId]
+        var wSum = 0.0
+        var tWeight = 0.0
+        grades.forEach { g ->
+            if (g.id !in excluded && g.isNumeric) {
+                val w = g.weight.takeIf { it > 0.0 } ?: 1.0
+                wSum += (g.value ?: 0) * w
+                tWeight += w
+            }
+        }
+        virtual.forEach { v ->
+            val w = v.weight.takeIf { it > 0.0 } ?: 1.0
+            wSum += v.value * w
+            tWeight += w
+        }
+        val neededTarget5 = targetGrade?.let { GradeCalculator.calculateNeeded(wSum, tWeight, it, 5, threshold) }
+        val neededTarget4 = targetGrade?.let { GradeCalculator.calculateNeeded(wSum, tWeight, it, 4, threshold) }
+        val recommendedType = prefs.workTypeWeights.maxByOrNull { it.value }?.key
+            ?.replaceFirstChar { it.titlecase() }
         SubjectUiState(
             subjectName = subjectName,
             grades = grades.sortedByDescending { it.date },
@@ -103,6 +126,10 @@ class SubjectViewModel(
             chartPoints = GradeCalculator.runningAverages(
                 grades.filter { it.id !in excluded },
             ),
+            targetGrade = targetGrade,
+            neededForTargetFives = neededTarget5,
+            neededForTargetFours = neededTarget4,
+            recommendedWorkType = recommendedType,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -148,5 +175,11 @@ class SubjectViewModel(
     fun resetSimulation() {
         _excludedIds.value = emptySet()
         _virtualGrades.value = emptyList()
+    }
+
+    fun setTargetGrade(target: Int?) {
+        viewModelScope.launch {
+            preferencesStore.setSubjectTarget(subjectId, target)
+        }
     }
 }

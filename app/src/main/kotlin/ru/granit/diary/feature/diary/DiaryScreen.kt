@@ -21,9 +21,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Weekend
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,6 +80,9 @@ fun DiaryScreen(
     onOpenSubject: (subjectId: String, subjectName: String, periodId: String?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshOnResume()
+    }
     val pageDates = remember(state.showSunday) {
         val today = LocalDate.now()
         val start = if (!state.showSunday && today.dayOfWeek == java.time.DayOfWeek.SUNDAY) {
@@ -193,6 +199,12 @@ fun DiaryScreen(
                             Text(stringResource(R.string.action_today))
                         }
                     }
+                    IconButton(onClick = viewModel::openSearch) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Поиск",
+                        )
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
@@ -228,6 +240,21 @@ fun DiaryScreen(
                 lastSyncEpochMillis = state.lastSyncEpochMillis,
                 onReLogin = onOpenAuth,
             )
+
+            state.scheduleHint?.let { hint ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
 
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
@@ -290,6 +317,29 @@ fun DiaryScreen(
             onDismiss = viewModel::closeLessonDetails,
             onToggleHomework = viewModel::toggleHomework,
             onOpenSubject = { id, name -> onOpenSubject(id, name, state.currentPeriodId) },
+        )
+    }
+
+    if (state.isSearchOpen) {
+        DiarySearchSheet(
+            query = state.searchQuery,
+            results = state.searchResults,
+            onQueryChange = viewModel::updateSearchQuery,
+            onSelectHit = { hit ->
+                viewModel.closeSearch()
+                hit.date?.let { viewModel.selectDate(it) }
+                if (!hit.subjectId.isNullOrBlank()) {
+                    onOpenSubject(hit.subjectId, hit.subjectName, state.currentPeriodId)
+                }
+            },
+            onDismiss = viewModel::closeSearch,
+        )
+    }
+
+    state.previewAttachment?.let { preview ->
+        ru.granit.diary.ui.components.AttachmentPreviewDialog(
+            attachment = preview,
+            onDismiss = viewModel::dismissAttachmentPreview,
         )
     }
 }

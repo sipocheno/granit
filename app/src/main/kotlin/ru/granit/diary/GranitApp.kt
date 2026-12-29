@@ -28,6 +28,7 @@ class GranitApp : Application() {
             modules(allAppModules)
         }
         notificationHelper.ensureChannels()
+        ru.granit.diary.data.ExportManager.pruneOldCache(this, maxAgeDays = 7)
         appScope.launch {
             val prefs = preferencesStore.getPreferences()
             SyncScheduler.schedule(

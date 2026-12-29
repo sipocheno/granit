@@ -211,6 +211,11 @@ object ExportManager {
     }
 
     fun saveAttachmentToCache(context: Context, file: DownloadedFile): Pair<Uri, String> {
+        val saved = saveAttachmentToFile(context, file)
+        return saved.second to saved.third
+    }
+
+    fun saveAttachmentToFile(context: Context, file: DownloadedFile): Triple<File, Uri, String> {
         val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
         val out = File(dir, file.fileName)
         out.writeBytes(file.bytes)
@@ -219,7 +224,7 @@ object ExportManager {
         val mime = file.contentType
             ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
             ?: "*/*"
-        return uri to mime
+        return Triple(out, uri, mime)
     }
 
     fun shareUri(context: Context, uri: Uri, mimeType: String, chooserTitle: String) {
@@ -240,6 +245,127 @@ object ExportManager {
             context.startActivity(Intent.createChooser(intent, "Открыть файл").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             true
         }.getOrDefault(false)
+    }
+
+    fun exportSummaryCardPng(
+        context: Context,
+        title: String,
+        subtitle: String,
+        averageText: String,
+        qualityText: String,
+        streakText: String,
+        distribution: GradeDistribution,
+    ): Uri {
+        val width = 1080
+        val height = 720
+        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        // Фон карточки
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                Color.rgb(20, 29, 48),
+                Color.rgb(33, 52, 86),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 48f, 48f, bgPaint)
+
+        val whiteTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 48f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(200, 220, 230, 250)
+            textSize = 28f
+        }
+        val bigNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 112f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(185, 200, 214, 240)
+            textSize = 24f
+        }
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(38, 255, 255, 255)
+        }
+
+        canvas.drawText(title, 64f, 96f, whiteTitle)
+        canvas.drawText(subtitle, 64f, 140f, mutedPaint)
+
+        // KPI средний балл
+        canvas.drawRoundRect(64f, 190f, 520f, 410f, 32f, 32f, cardPaint)
+        canvas.drawText("Средний балл", 96f, 242f, labelPaint)
+        canvas.drawText(averageText, 96f, 368f, bigNumPaint)
+
+        // Правые KPI
+        canvas.drawRoundRect(556f, 190f, 1016f, 290f, 24f, 24f, cardPaint)
+        canvas.drawText("Качество знаний", 588f, 228f, labelPaint)
+        canvas.drawText(qualityText, 588f, 270f, Paint(whiteTitle).apply { textSize = 36f })
+
+        canvas.drawRoundRect(556f, 310f, 1016f, 410f, 24f, 24f, cardPaint)
+        canvas.drawText("Серия хороших оценок", 588f, 348f, labelPaint)
+        canvas.drawText(streakText, 588f, 390f, Paint(whiteTitle).apply { textSize = 36f })
+
+        // Распределение оценок
+        canvas.drawRoundRect(64f, 446f, 1016f, 608f, 32f, 32f, cardPaint)
+        canvas.drawText("Распределение оценок", 96f, 492f, labelPaint)
+        val total = distribution.total.coerceAtLeast(1).toFloat()
+        val barLeft = 96f
+        val barRight = 984f
+        val barTop = 516f
+        val barHeight = 32f
+        val segments = listOf(
+            distribution.count5 to Color.rgb(34, 197, 94),
+            distribution.count4 to Color.rgb(59, 130, 246),
+            distribution.count3 to Color.rgb(234, 179, 8),
+            distribution.count2 to Color.rgb(239, 68, 68),
+        )
+        var cursorX = barLeft
+        val fullW = barRight - barLeft
+        segments.forEach { (count, col) ->
+            if (count > 0) {
+                val segW = fullW * (count / total)
+                canvas.drawRect(cursorX, barTop, cursorX + segW, barTop + barHeight, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col })
+                cursorX += segW
+            }
+        }
+        canvas.drawText(
+            "5: ${distribution.count5}     4: ${distribution.count4}     3: ${distribution.count3}     2: ${distribution.count2}",
+            96f,
+            586f,
+            mutedPaint,
+        )
+
+        canvas.drawText("Дневник «Гранит» · ${DateFormatting.weekdayAndDate(LocalDate.now())}", 64f, 672f, labelPaint)
+
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File(dir, "granit_summary_${LocalDate.now()}.png")
+        FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, it) }
+        bitmap.recycle()
+        return FileProvider.getUriForFile(context, authority(context), file)
+    }
+
+    /**
+     * Удаляет устаревшие временные файлы экспортов и вложений старше [maxAgeDays] дней.
+     */
+    fun pruneOldCache(context: Context, maxAgeDays: Int = 7): Int {
+        val cutoffMillis = System.currentTimeMillis() - maxAgeDays * 24L * 60L * 60L * 1000L
+        var removed = 0
+        listOf("exports", "attachments").forEach { sub ->
+            val dir = File(context.cacheDir, sub)
+            if (!dir.isDirectory) return@forEach
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.lastModified() < cutoffMillis && f.delete()) {
+                    removed++
+                }
+            }
+        }
+        return removed
     }
 
     private fun escapeIcs(raw: String): String = raw

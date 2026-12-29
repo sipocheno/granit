@@ -39,6 +39,7 @@ data class LessonEntity(
     val teacherName: String?,
     val room: String?,
     val topic: String?,
+    val isCancelled: Boolean = false,
 )
 
 @Entity(tableName = "grades")

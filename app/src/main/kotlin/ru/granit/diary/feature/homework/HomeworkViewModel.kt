@@ -25,14 +25,17 @@ import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
 import ru.granit.diary.data.SubjectOption
 import ru.granit.diary.provider.spb.api.SpbFileDownloader
+import ru.granit.diary.ui.components.PreviewableAttachment
 
 enum class HomeworkFilter {
     ACTIVE,
+    OVERDUE,
     DONE,
 }
 
 data class HomeworkUiState(
     val filter: HomeworkFilter = HomeworkFilter.ACTIVE,
+    val overdueCount: Int = 0,
     val selectedDate: LocalDate? = null,
     val dayStripDates: List<LocalDate> = emptyList(),
     val datesWithUndoneHomework: Set<LocalDate> = emptySet(),
@@ -42,6 +45,7 @@ data class HomeworkUiState(
     val isRefreshing: Boolean = false,
     val isAddDialogOpen: Boolean = false,
     val downloadingAttachmentId: String? = null,
+    val previewAttachment: PreviewableAttachment? = null,
     val syncError: DiaryError? = null,
     val lastSyncEpochMillis: Long? = null,
 )
@@ -60,6 +64,7 @@ class HomeworkViewModel(
     private val _isRefreshing = MutableStateFlow(false)
     private val _isAddOpen = MutableStateFlow(false)
     private val _downloadingAttachmentId = MutableStateFlow<String?>(null)
+    private val _previewAttachment = MutableStateFlow<PreviewableAttachment?>(null)
 
     private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
 
@@ -75,8 +80,8 @@ class HomeworkViewModel(
         homeworkFlow,
         subjectsFlow,
         combine(_filter, _selectedDate, _selectedSubjectId) { a, b, c -> Triple(a, b, c) },
-        combine(_isRefreshing, _isAddOpen, preferencesStore.preferencesFlow, _downloadingAttachmentId) { r, a, p, d ->
-            HwFlags(r, a, p, d)
+        combine(_isRefreshing, _isAddOpen, preferencesStore.preferencesFlow, _downloadingAttachmentId, _previewAttachment) { r, a, p, d, pa ->
+            HwFlags(r, a, p, d, pa)
         },
         repository.observeSyncStatus(),
     ) { allItems, subjects, (filter, selectedDate, subjectId), flags, syncStatus ->
@@ -93,6 +98,7 @@ class HomeworkViewModel(
         }
         val meaningfulItems = allItems.filter { it.isMeaningful }
         val undoneDates = meaningfulItems.filter { !it.isCompleted }.map { it.date }.toSet()
+        val overdueCount = meaningfulItems.count { !it.isCompleted && it.date.isBefore(today) }
 
         val filtered = meaningfulItems.filter { item ->
             val subjectOk = subjectId == null || item.subjectId == subjectId
@@ -101,6 +107,7 @@ class HomeworkViewModel(
             } else {
                 when (filter) {
                     HomeworkFilter.ACTIVE -> !item.isCompleted && !item.date.isBefore(today)
+                    HomeworkFilter.OVERDUE -> !item.isCompleted && item.date.isBefore(today)
                     HomeworkFilter.DONE -> item.isCompleted
                 }
             }
@@ -114,6 +121,7 @@ class HomeworkViewModel(
 
         HomeworkUiState(
             filter = filter,
+            overdueCount = overdueCount,
             selectedDate = selectedDate,
             dayStripDates = stripDates,
             datesWithUndoneHomework = undoneDates,
@@ -123,6 +131,7 @@ class HomeworkViewModel(
             isRefreshing = flags.isRefreshing,
             isAddDialogOpen = flags.isAddOpen,
             downloadingAttachmentId = flags.downloadingAttachmentId,
+            previewAttachment = flags.previewAttachment,
             syncError = syncStatus.lastError,
             lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,
         )
@@ -173,8 +182,11 @@ class HomeworkViewModel(
             _downloadingAttachmentId.value = attachment.id
             when (val res = fileDownloader.download(attachment.url, attachment.title)) {
                 is DiaryResult.Success -> {
-                    val (uri, mime) = ExportManager.saveAttachmentToCache(appContext, res.data)
-                    if (!ExportManager.openUri(appContext, uri, mime)) {
+                    val (file, uri, mime) = ExportManager.saveAttachmentToFile(appContext, res.data)
+                    val preview = PreviewableAttachment(res.data.fileName, file, uri, mime)
+                    if (preview.isPdf || preview.isImage) {
+                        _previewAttachment.value = preview
+                    } else if (!ExportManager.openUri(appContext, uri, mime)) {
                         Toast.makeText(appContext, "Не найдено приложение для открытия файла", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -190,6 +202,10 @@ class HomeworkViewModel(
             }
             _downloadingAttachmentId.value = null
         }
+    }
+
+    fun dismissAttachmentPreview() {
+        _previewAttachment.value = null
     }
 
     fun openAddDialog() {
@@ -225,4 +241,5 @@ private data class HwFlags(
     val isAddOpen: Boolean,
     val prefs: ru.granit.diary.core.storage.prefs.UserPreferences,
     val downloadingAttachmentId: String?,
+    val previewAttachment: PreviewableAttachment?,
 )

@@ -28,6 +28,12 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -102,6 +108,8 @@ fun AnalyticsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val palette = LocalGradePalette.current
+    val context = LocalContext.current
+    val shareScope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -114,6 +122,30 @@ fun AnalyticsScreen(
                     )
                 },
                 actions = {
+                    if (state.report != null) {
+                        IconButton(
+                            onClick = {
+                                val report = state.report ?: return@IconButton
+                                val periodTitle = state.periods.firstOrNull { it.id == state.selectedPeriodId }?.fullTitle ?: "Период"
+                                shareScope.launch {
+                                    val uri = withContext(Dispatchers.IO) {
+                                        ru.granit.diary.data.ExportManager.exportSummaryCardPng(
+                                            context = context,
+                                            title = "Итоги учёбы",
+                                            subtitle = periodTitle,
+                                            averageText = report.overallAverage?.let(DateFormatting::formatAverage) ?: "—",
+                                            qualityText = report.weightedQualityPercent?.let { "${it.roundToInt()}%" } ?: "—",
+                                            streakText = RussianPlural.grades(report.bestGoodStreak),
+                                            distribution = report.distribution,
+                                        )
+                                    }
+                                    ru.granit.diary.data.ExportManager.shareUri(context, uri, "image/png", "Поделиться итогами")
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Поделиться итогами")
+                        }
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
                     }

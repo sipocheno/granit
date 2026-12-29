@@ -144,6 +144,18 @@ fun HomeworkScreen(
                     )
                 }
                 item {
+                    val overdueLabel = if (state.overdueCount > 0) {
+                        "Просроченные (${state.overdueCount})"
+                    } else {
+                        "Просроченные"
+                    }
+                    FilterChip(
+                        selected = state.selectedDate == null && state.filter == HomeworkFilter.OVERDUE,
+                        onClick = { viewModel.selectFilter(HomeworkFilter.OVERDUE) },
+                        label = { Text(overdueLabel) },
+                    )
+                }
+                item {
                     FilterChip(
                         selected = state.selectedDate == null && state.filter == HomeworkFilter.DONE,
                         onClick = { viewModel.selectFilter(HomeworkFilter.DONE) },
@@ -259,6 +271,13 @@ fun HomeworkScreen(
             },
             onDismiss = viewModel::closeAddDialog,
             onSave = viewModel::addPersonalHomework,
+        )
+    }
+
+    state.previewAttachment?.let { preview ->
+        ru.granit.diary.ui.components.AttachmentPreviewDialog(
+            attachment = preview,
+            onDismiss = viewModel::dismissAttachmentPreview,
         )
     }
 }

@@ -4,8 +4,9 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import ru.granit.diary.core.storage.db.dao.GradeDao
 import ru.granit.diary.core.storage.db.dao.GradeWeightDao
 import ru.granit.diary.core.storage.db.dao.HomeworkDao
@@ -43,7 +44,7 @@ import ru.granit.diary.core.storage.db.entity.TeacherEntity
         GradeWeightOverrideEntity::class,
         LessonNoteEntity::class,
     ],
-    version = 5,
+    version = 1,
     exportSchema = true,
 )
 abstract class DiaryDatabase : RoomDatabase() {
@@ -71,68 +72,51 @@ abstract class DiaryDatabase : RoomDatabase() {
     companion object {
         const val DATABASE_NAME = "granit_diary.db"
 
-        val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE students ADD COLUMN groupId TEXT NOT NULL DEFAULT ''")
-            }
-        }
-
-        val MIGRATION_2_3 = object : Migration(2, 3) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS `teachers` (
-                        `id` TEXT NOT NULL,
-                        `studentId` TEXT NOT NULL,
-                        `fullName` TEXT NOT NULL,
-                        `positionName` TEXT,
-                        `subjectsJson` TEXT NOT NULL,
-                        PRIMARY KEY(`id`)
-                    )
-                    """.trimIndent(),
-                )
-            }
-        }
-
-        val MIGRATION_3_4 = object : Migration(3, 4) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS `grade_weight_overrides` (
-                        `gradeId` TEXT NOT NULL,
-                        `weight` REAL NOT NULL,
-                        `updatedAtEpochMillis` INTEGER NOT NULL,
-                        PRIMARY KEY(`gradeId`)
-                    )
-                    """.trimIndent(),
-                )
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS `lesson_notes` (
-                        `lessonId` TEXT NOT NULL,
-                        `text` TEXT NOT NULL,
-                        `updatedAtEpochMillis` INTEGER NOT NULL,
-                        PRIMARY KEY(`lessonId`)
-                    )
-                    """.trimIndent(),
-                )
-            }
-        }
-
-        val MIGRATION_4_5 = object : Migration(4, 5) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE lesson_notes ADD COLUMN reminderAtEpochMillis INTEGER")
-            }
-        }
-
         fun create(context: Context): DiaryDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 DiaryDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .openHelperFactory(SelfHealingOpenHelperFactory(context.applicationContext))
+                .fallbackToDestructiveMigration(dropAllTables = true)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
+    }
+}
+
+/**
+ * При разработке с фиксированной `version = 1` изменение полей сущностей меняет identity hash,
+ * но не запускает fallbackToDestructiveMigration. Эта обёртка пересоздаёт только файл БД,
+ * не затрагивая зашифрованную сессию ЕСИА и настройки DataStore.
+ */
+private class SelfHealingOpenHelperFactory(
+    private val context: Context,
+    private val delegate: SupportSQLiteOpenHelper.Factory = FrameworkSQLiteOpenHelperFactory(),
+) : SupportSQLiteOpenHelper.Factory {
+    override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper {
+        val helper = delegate.create(configuration)
+        return object : SupportSQLiteOpenHelper by helper {
+            override val writableDatabase: SupportSQLiteDatabase
+                get() = openWithReset { helper.writableDatabase }
+
+            override val readableDatabase: SupportSQLiteDatabase
+                get() = openWithReset { helper.readableDatabase }
+
+            private fun openWithReset(block: () -> SupportSQLiteDatabase): SupportSQLiteDatabase = try {
+                block()
+            } catch (e: IllegalStateException) {
+                if (e.message?.contains("Room cannot verify the data integrity") == true) {
+                    try {
+                        helper.close()
+                    } catch (_: Exception) {
+                    }
+                    context.deleteDatabase(DiaryDatabase.DATABASE_NAME)
+                    block()
+                } else {
+                    throw e
+                }
+            }
+        }
     }
 }

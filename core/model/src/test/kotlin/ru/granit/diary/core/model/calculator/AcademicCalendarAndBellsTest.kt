@@ -47,4 +47,29 @@ class AcademicCalendarAndBellsTest {
         assertEquals(LocalTime.of(13, 30), shifted.first().startTime)
         assertEquals(LocalTime.of(14, 15), shifted.first().endTime)
     }
+
+    @Test
+    fun `generates bells with custom durations and detects second shift or shortened day`() {
+        val generated = BellPresets.generate(
+            firstStartMinutes = 13 * 60,
+            lessonDurationMinutes = 35,
+            breakDurationMinutes = 10,
+            count = 3,
+        )
+        assertEquals(3, generated.size)
+        assertEquals(LocalTime.of(13, 0), generated[0].startTime)
+        assertEquals(LocalTime.of(13, 35), generated[0].endTime)
+        assertEquals(LocalTime.of(13, 45), generated[1].startTime)
+
+        val lesson = Lesson(
+            id = "l2",
+            date = LocalDate.of(2026, 12, 21),
+            number = 1,
+            startTime = generated[0].startTime,
+            endTime = generated[0].endTime,
+            subjectId = "phy",
+            subjectName = "Физика",
+        )
+        assertEquals("Вторая смена · сокращённые", BellPresets.detectScheduleHint(listOf(lesson)))
+    }
 }

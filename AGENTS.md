@@ -4,7 +4,7 @@
 **«Гранит»** (`ru.granit.diary`) — нативное offline-first Android-приложение электронного дневника для школьников Санкт-Петербурга (`dnevnik2.petersburgedu.ru`).
 
 ## Свобода рефакторинга и эволюции
-- **Можно ломать обратную совместимость и менять архитектуру на любом этапе разработки.** Если упрощение схемы БД, смена контракта между модулями, переработка навигации или удаление устаревших слоёв делают код чище и надёжнее — делай это смело.
+- **Можно ломать обратную совместимость на любом этапе разработки, включая схему БД Room.** Не пиши ручные миграции `Migration(x, y)` и не повышай версию схемы — держи `DiaryDatabase` на `version = 1` с `fallbackToDestructiveMigration(dropAllTables = true)` и `fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)`. Если упрощение схемы БД, смена контракта между модулями, переработка навигации или удаление устаревших слоёв делают код чище и надёжнее — делай это смело.
 
 ## Язык и локализация
 - Единственный поддерживаемый язык — **русский**. Не добавляй английскую локализацию и i18n-обвязки.
@@ -15,7 +15,7 @@
 ## Архитектура (4 модуля)
 ```text
 core/model       # Pure Kotlin (JVM), 0 зависимостей от Android: сущности, контракты, GradeCalculator, AnalyticsCalculator, RussianPlural
-core/storage     # Android Library: Room (exportSchema = true), миграции, Tink + Android Keystore EncryptedSessionStore, UserPreferencesStore
+core/storage     # Android Library: Room (v1, exportSchema = true, без миграций), Tink + Android Keystore EncryptedSessionStore, UserPreferencesStore
 provider/spb     # Pure Kotlin (JVM): Ktor + OkHttp, вся специфика dnevnik2.petersburgedu.ru, DTO, мапперы, FakeSpbRemoteSource
 app              # Android Application: Compose Material 3, Navigation 3, Koin, DiaryRepositoryImpl, WorkManager, Jetpack Glance
 ```
@@ -49,7 +49,7 @@ app              # Android Application: Compose Material 3, Navigation 3, Koin, 
   ```bash
   ./gradlew test assembleDebug
   ```
-- Проверка на подключённом устройстве (`adb devices`) **не обязательна после каждого изменения**, если ты уверен в корректности кода и прохождении тестов/сборки. Используй её для крупных UI-изменений, миграций БД или отладки проблем на реальном портале:
+- Проверка на подключённом устройстве (`adb devices`) **не обязательна после каждого изменения**, если ты уверен в корректности кода и прохождении тестов/сборки. Используй её для крупных UI-изменений или отладки проблем на реальном портале:
   ```bash
   adb -s <SERIAL> install -r app/build/outputs/apk/debug/app-debug.apk
   adb -s <SERIAL> shell am start -n ru.granit.diary/.MainActivity
@@ -58,7 +58,7 @@ app              # Android Application: Compose Material 3, Navigation 3, Koin, 
   ```bash
   adb -s <SERIAL> logcat -d -s 'AndroidRuntime:E'
   ```
-- При изменении структуры Room-сущностей увеличивай `version` в `DiaryDatabase`, добавляй миграцию (или `fallbackToDestructiveMigration` при сознательном сломе схемы) и проверяй экспорт JSON-схемы в `core/storage/schemas/`.
+- При изменении структуры Room-сущностей **оставляй `version = 1`** в `DiaryDatabase` (без миграций) и перезаписывай `core/storage/schemas/.../1.json`.
 
 ## Навигация и основные экраны
 Нижняя панель (`NavigationBar`, 5 вкладок):
@@ -66,8 +66,8 @@ app              # Android Application: Compose Material 3, Navigation 3, Koin, 
 2. **Оценки** (`GradesRoute`: `Предметы` | `Лента` | `Пропуски`)
 3. **Домашка** (`HomeworkRoute`: полоса дней, фильтры, личные ДЗ)
 4. **Учителя** (`TeachersRoute`: поиск по фамилии и предмету)
-5. **Аналитика** (`AnalyticsRoute`: KPI, тренды, распределение, дни недели, месяцы, типы работ, пропуски/замечания, ДЗ)
+5. **Аналитика** (`AnalyticsRoute`: в обычном режиме `Обзор` | `Предметы`; в «Расширенном режиме» также `Время` | `Учёба`, включая календарь каникул)
 
-Вложенные экраны: `SubjectRoute` (калькулятор с коэффициентами `×1 / ×1.5 / ×2 / ×3`), `SettingsRoute`, `AuthRoute` (WebView ЕСИА + демо-режим).
+Вложенные экраны: `SubjectRoute` (калькулятор с коэффициентами `×1 / ×1.5 / ×2 / ×3`), `SettingsRoute` (коэффициенты по типам работ, звонки, уведомления, экспорт/бэкап), `AuthRoute` (WebView ЕСИА + демо-режим).
 
-Виджеты (Jetpack Glance): `NextLessonWidget`, `DayScheduleWidget`.
+Виджеты (Jetpack Glance): `NextLessonWidget`, `DayScheduleWidget`, `AverageGradesWidget`, `HomeworkWidget`. Плитка Quick Settings: `NextLessonTileService`.

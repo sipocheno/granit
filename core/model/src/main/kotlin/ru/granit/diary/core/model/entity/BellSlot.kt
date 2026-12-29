@@ -50,6 +50,46 @@ object BellPresets {
         BellSlot(8, 20 * 60 + 5, 20 * 60 + 50),
     )
 
+    fun generate(
+        firstStartMinutes: Int,
+        lessonDurationMinutes: Int,
+        breakDurationMinutes: Int,
+        count: Int = 8,
+    ): List<BellSlot> {
+        val safeStart = firstStartMinutes.coerceIn(7 * 60, 16 * 60)
+        val safeDuration = lessonDurationMinutes.coerceIn(25, 60)
+        val safeBreak = breakDurationMinutes.coerceIn(5, 30)
+        var cursor = safeStart
+        return (1..count.coerceIn(1, 10)).map { num ->
+            val start = cursor.coerceAtMost(22 * 60)
+            val end = (start + safeDuration).coerceAtMost(23 * 60)
+            cursor = end + safeBreak
+            BellSlot(number = num, startMinutes = start, endMinutes = end)
+        }
+    }
+
+    /**
+     * Автоматически определяет режим дня по фактическому времени уроков с портала.
+     */
+    fun detectScheduleHint(lessons: List<Lesson>): String? {
+        val active = lessons.filter { !it.isCancelled }.sortedBy { it.number }
+        if (active.isEmpty()) return null
+        val first = active.first()
+        val firstStartMins = first.startTime.hour * 60 + first.startTime.minute
+        val durations = active.map {
+            (it.endTime.toSecondOfDay() - it.startTime.toSecondOfDay()) / 60
+        }.filter { it in 20..60 }
+        val avgDuration = durations.takeIf { it.isNotEmpty() }?.average()
+        val isSecondShift = firstStartMins >= 12 * 60 + 30
+        val isShortened = avgDuration != null && avgDuration <= 38.0
+        return when {
+            isSecondShift && isShortened -> "Вторая смена · сокращённые"
+            isSecondShift -> "Вторая смена"
+            isShortened -> "Сокращённые уроки"
+            else -> null
+        }
+    }
+
     fun applyToLessons(
         lessons: List<Lesson>,
         enabled: Boolean,

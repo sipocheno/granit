@@ -65,8 +65,14 @@ class GradesSyncWorker(
                 force = true,
             )
             if (!quiet && prefs.notificationsEnabled) {
-                if (prefs.notifyNewGrades && gradesResult.newGrades.isNotEmpty()) {
-                    notificationHelper.showNewGradesNotification(gradesResult.newGrades)
+                val maxGrade = prefs.notifyGradeMaxValue
+                val filteredGrades = if (maxGrade != null) {
+                    gradesResult.newGrades.filter { (it.value ?: 5) <= maxGrade }
+                } else {
+                    gradesResult.newGrades
+                }
+                if (prefs.notifyNewGrades && filteredGrades.isNotEmpty()) {
+                    notificationHelper.showNewGradesNotification(filteredGrades)
                 }
                 if (prefs.notifyRemarks && gradesResult.newRemarks.isNotEmpty()) {
                     notificationHelper.showRemarksNotification(gradesResult.newRemarks)

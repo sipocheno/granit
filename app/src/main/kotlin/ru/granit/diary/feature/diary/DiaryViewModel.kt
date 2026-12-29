@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.contract.DiaryResult
 import ru.granit.diary.core.model.entity.Attachment
+import ru.granit.diary.core.model.entity.BellPresets
 import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.model.entity.Student
@@ -27,12 +28,14 @@ import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.data.DiarySearchHit
 import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
 import ru.granit.diary.provider.spb.api.SpbFileDownloader
 import ru.granit.diary.sync.LessonAlarmScheduler
 import ru.granit.diary.sync.LessonNoteReminderScheduler
 import ru.granit.diary.sync.SilentEsiaRefresher
+import ru.granit.diary.ui.components.PreviewableAttachment
 
 data class DayIndicator(
     val hasGrades: Boolean = false,
@@ -56,6 +59,11 @@ data class DiaryUiState(
     val lessonNotes: Map<String, String> = emptyMap(),
     val lessonNoteReminders: Map<String, Long?> = emptyMap(),
     val downloadingAttachmentId: String? = null,
+    val previewAttachment: PreviewableAttachment? = null,
+    val isSearchOpen: Boolean = false,
+    val searchQuery: String = "",
+    val searchResults: List<DiarySearchHit> = emptyList(),
+    val scheduleHint: String? = null,
     val vacations: List<Period> = emptyList(),
     val students: List<Student> = emptyList(),
     val activeStudentId: String? = null,
@@ -75,6 +83,10 @@ class DiaryViewModel(
     private val _isRefreshing = MutableStateFlow(false)
     private val _selectedLessonId = MutableStateFlow<String?>(null)
     private val _downloadingAttachmentId = MutableStateFlow<String?>(null)
+    private val _previewAttachment = MutableStateFlow<PreviewableAttachment?>(null)
+    private val _isSearchOpen = MutableStateFlow(false)
+    private val _searchQuery = MutableStateFlow("")
+    private val _searchResults = MutableStateFlow<List<DiarySearchHit>>(emptyList())
 
     private val activeStudentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
 
@@ -110,8 +122,11 @@ class DiaryViewModel(
             repository.observeLessonNoteEntities(),
             repository.observeStudents(),
             vacationsFlow,
-        ) { sync, notes, students, vacations ->
-            DiaryMetaBundle(sync, notes, students, vacations)
+            combine(_previewAttachment, _isSearchOpen, _searchQuery, _searchResults) { pa, open, q, res ->
+                DiaryExtraUi(pa, open, q, res)
+            },
+        ) { sync, notes, students, vacations, extra ->
+            DiaryMetaBundle(sync, notes, students, vacations, extra)
         },
         combine(
             _isRefreshing,
@@ -170,6 +185,11 @@ class DiaryViewModel(
             lessonNotes = meta.notes.mapValues { it.value.text },
             lessonNoteReminders = meta.notes.mapValues { it.value.reminderAtEpochMillis },
             downloadingAttachmentId = ctrl.downloadingAttachmentId,
+            previewAttachment = meta.extra.previewAttachment,
+            isSearchOpen = meta.extra.isSearchOpen,
+            searchQuery = meta.extra.searchQuery,
+            searchResults = meta.extra.searchResults,
+            scheduleHint = BellPresets.detectScheduleHint(grouped[selectedDate].orEmpty()),
             vacations = meta.vacations,
             students = meta.students,
             activeStudentId = ctrl.activeStudentId,
@@ -240,9 +260,11 @@ class DiaryViewModel(
             _downloadingAttachmentId.value = attachment.id
             when (val res = fileDownloader.download(attachment.url, attachment.title)) {
                 is DiaryResult.Success -> {
-                    val (uri, mime) = ExportManager.saveAttachmentToCache(appContext, res.data)
-                    val opened = ExportManager.openUri(appContext, uri, mime)
-                    if (!opened) {
+                    val (file, uri, mime) = ExportManager.saveAttachmentToFile(appContext, res.data)
+                    val preview = PreviewableAttachment(res.data.fileName, file, uri, mime)
+                    if (preview.isPdf || preview.isImage) {
+                        _previewAttachment.value = preview
+                    } else if (!ExportManager.openUri(appContext, uri, mime)) {
                         Toast.makeText(appContext, "Не найдено приложение для открытия файла", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -257,6 +279,33 @@ class DiaryViewModel(
                 }
             }
             _downloadingAttachmentId.value = null
+        }
+    }
+
+    fun dismissAttachmentPreview() {
+        _previewAttachment.value = null
+    }
+
+    fun openSearch() {
+        _isSearchOpen.value = true
+    }
+
+    fun closeSearch() {
+        _isSearchOpen.value = false
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+        viewModelScope.launch {
+            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
+            _searchResults.value = repository.searchLocal(studentId, query)
+        }
+    }
+
+    fun refreshOnResume() {
+        viewModelScope.launch {
+            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
+            repository.bootstrapStudent(studentId, force = false)
         }
     }
 
@@ -301,11 +350,19 @@ class DiaryViewModel(
     }
 }
 
+private data class DiaryExtraUi(
+    val previewAttachment: PreviewableAttachment?,
+    val isSearchOpen: Boolean,
+    val searchQuery: String,
+    val searchResults: List<DiarySearchHit>,
+)
+
 private data class DiaryMetaBundle(
     val syncStatus: ru.granit.diary.data.SyncStatus,
     val notes: Map<String, LessonNoteEntity>,
     val students: List<Student>,
     val vacations: List<Period>,
+    val extra: DiaryExtraUi,
 )
 
 private data class DiaryControls(

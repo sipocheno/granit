@@ -266,10 +266,7 @@ internal object SpbMappers {
         val result = mutableListOf<Lesson>()
 
         items.forEachIndexed { idx, row ->
-            // Пропускаем отменённые уроки, если портал передаёт флаг отмены
-            if (row.pickBool("is_cancelled", "cancelled", "is_canceled", "canceled") == true) {
-                return@forEachIndexed
-            }
+            val isCancelled = row.pickBool("is_cancelled", "cancelled", "is_canceled", "canceled") == true
             // Фильтруем чужие подгруппы по education_ids, если поле присутствует в ответе
             val eduIds = row["education_ids"] as? JsonArray
             if (studentId.isNotBlank() && eduIds != null && eduIds.isNotEmpty()) {
@@ -337,6 +334,7 @@ internal object SpbMappers {
                 topic = topic,
                 grades = grades,
                 homework = homework,
+                isCancelled = isCancelled,
             )
         }
         return result.sortedWith(compareBy<Lesson> { it.date }.thenBy { it.number }.thenBy { it.startTime })
