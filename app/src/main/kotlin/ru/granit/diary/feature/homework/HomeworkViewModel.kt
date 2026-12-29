@@ -82,9 +82,10 @@ class HomeworkViewModel(
                 d = d.plusDays(1)
             }
         }
-        val undoneDates = allItems.filter { !it.isCompleted }.map { it.date }.toSet()
+        val meaningfulItems = allItems.filter { it.isMeaningful }
+        val undoneDates = meaningfulItems.filter { !it.isCompleted }.map { it.date }.toSet()
 
-        val filtered = allItems.filter { item ->
+        val filtered = meaningfulItems.filter { item ->
             val subjectOk = subjectId == null || item.subjectId == subjectId
             val dateOk = if (selectedDate != null) {
                 item.date == selectedDate

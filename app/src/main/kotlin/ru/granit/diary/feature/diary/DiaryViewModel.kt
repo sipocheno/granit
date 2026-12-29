@@ -88,7 +88,10 @@ class DiaryViewModel(
         val indicators = grouped.mapValues { (_, dayLessons) ->
             DayIndicator(
                 hasGrades = dayLessons.any { it.grades.isNotEmpty() },
-                hasUndoneHomework = dayLessons.any { it.homework != null && !it.homework!!.isCompleted },
+                hasUndoneHomework = dayLessons.any {
+                    val hw = it.homework
+                    hw != null && hw.isMeaningful && !hw.isCompleted
+                },
             )
         }
         val todayLessons = grouped[today].orEmpty()

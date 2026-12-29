@@ -322,12 +322,13 @@ object AnalyticsCalculator {
             null
         }
 
-        // Домашние задания
-        val totalHw = homeworks.size
-        val doneHw = homeworks.count { it.isCompleted }
-        val personalHw = homeworks.count { it.isPersonal }
+        // Домашние задания (исключаем пустые заглушки вроде «не задано» / «нет»)
+        val meaningfulHomeworks = homeworks.filter { it.isMeaningful }
+        val totalHw = meaningfulHomeworks.size
+        val doneHw = meaningfulHomeworks.count { it.isCompleted }
+        val personalHw = meaningfulHomeworks.count { it.isPersonal }
         val hwPercent = if (totalHw > 0) doneHw * 100.0 / totalHw else null
-        val topHwSubjects = homeworks
+        val topHwSubjects = meaningfulHomeworks
             .groupBy { it.subjectName }
             .map { (name, list) ->
                 HomeworkSubjectLoad(

@@ -151,7 +151,7 @@ fun LessonCard(
                         )
                     }
 
-                    lesson.homework?.let { hw ->
+                    lesson.homework?.takeIf { it.isMeaningful }?.let { hw ->
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = hw.text,
@@ -187,7 +187,7 @@ fun LessonCard(
                             }
                         }
                     }
-                    lesson.homework?.let { hw ->
+                    lesson.homework?.takeIf { it.isMeaningful }?.let { hw ->
                         Checkbox(
                             checked = hw.isCompleted,
                             onCheckedChange = { checked -> onToggleHomework(hw.id, checked) },
