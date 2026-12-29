@@ -95,11 +95,14 @@ class FakeSpbRemoteSource(
         val h1 = Period("h1", "1 полуг.", "1 полугодие", PeriodType.SEMESTER, q1.startDate, q2.endDate)
         val h2 = Period("h2", "2 полуг.", "2 полугодие", PeriodType.SEMESTER, q3.startDate, q4.endDate)
         val yr = Period("year", "Год", "Учебный год", PeriodType.YEAR, q1.startDate, q4.endDate)
+        val vacAutumn = Period("vac-autumn", "Осенние каникулы", "Осенние каникулы", PeriodType.VACATION, LocalDate.of(yearStart, 10, 27), LocalDate.of(yearStart, 11, 4))
+        val vacWinter = Period("vac-winter", "Зимние каникулы", "Зимние каникулы", PeriodType.VACATION, LocalDate.of(yearStart, 12, 31), LocalDate.of(yearStart + 1, 1, 10))
+        val vacSpring = Period("vac-spring", "Весенние каникулы", "Весенние каникулы", PeriodType.VACATION, LocalDate.of(yearStart + 1, 3, 22), LocalDate.of(yearStart + 1, 3, 31))
 
         val currentQuarter = listOf(q1, q2, q3, q4).firstOrNull { anchorDate in it.startDate..it.endDate } ?: q2
         return listOf(q1, q2, q3, q4, h1, h2, yr).map {
             it.copy(isCurrent = it.id == currentQuarter.id)
-        }
+        } + listOf(vacAutumn, vacWinter, vacSpring)
     }
 
     override suspend fun fetchStudents(): DiaryResult<List<Student>> {

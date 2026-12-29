@@ -20,6 +20,7 @@ data class SubjectAnalytics(
     val fivesCount: Int,
     val twosCount: Int,
     val absencesCount: Int,
+    val excusedAbsencesCount: Int = 0,
     val latesCount: Int,
     val remarksCount: Int,
     val borderStatus: BorderStatus,
@@ -104,6 +105,7 @@ data class AnalyticsReport(
     val busiestWeekday: WeekdayAnalytics?,
     val distribution: GradeDistribution,
     val absencesCount: Int,
+    val excusedAbsencesCount: Int = 0,
     val latesCount: Int,
     val remarksCount: Int,
     val currentGoodStreak: Int,
@@ -173,9 +175,10 @@ object AnalyticsCalculator {
             null
         }
 
-        val absences = grades.count { it.rawValue.equals("н", ignoreCase = true) }
-        val lates = grades.count { it.rawValue.equals("о", ignoreCase = true) }
-        val remarks = grades.count { it.rawValue == "!" }
+        val absences = grades.count { it.isUnexcusedAbsence }
+        val excusedAbsences = grades.count { it.isExcusedAbsence }
+        val lates = grades.count { it.isLate }
+        val remarks = grades.count { it.isRemark }
         val totalLessons = lessons.size
         val uniqueDays = lessons.map { it.date }.distinct().size
         val avgLessonsPerDay = if (uniqueDays > 0) totalLessons.toDouble() / uniqueDays else null
@@ -183,7 +186,7 @@ object AnalyticsCalculator {
         val maxLessonDate = lessons.maxOfOrNull { it.date }
         val absencesInLessonSpan = if (minLessonDate != null && maxLessonDate != null) {
             grades.count {
-                it.rawValue.equals("н", ignoreCase = true) &&
+                it.isAbsence &&
                     !it.date.isBefore(minLessonDate) &&
                     !it.date.isAfter(maxLessonDate)
             }
@@ -241,9 +244,10 @@ object AnalyticsCalculator {
                     gradesCount = summary.totalCount,
                     fivesCount = summary.distribution.count5,
                     twosCount = summary.distribution.count2,
-                    absencesCount = list.count { it.rawValue.equals("н", ignoreCase = true) },
-                    latesCount = list.count { it.rawValue.equals("о", ignoreCase = true) },
-                    remarksCount = list.count { it.rawValue == "!" },
+                    absencesCount = list.count { it.isUnexcusedAbsence },
+                    excusedAbsencesCount = list.count { it.isExcusedAbsence },
+                    latesCount = list.count { it.isLate },
+                    remarksCount = list.count { it.isRemark },
                     borderStatus = summary.borderStatus,
                     deltaToThreshold = delta,
                 )
@@ -494,6 +498,7 @@ object AnalyticsCalculator {
             busiestWeekday = busiestWeekday,
             distribution = dist,
             absencesCount = absences,
+            excusedAbsencesCount = excusedAbsences,
             latesCount = lates,
             remarksCount = remarks,
             currentGoodStreak = currentStreak,

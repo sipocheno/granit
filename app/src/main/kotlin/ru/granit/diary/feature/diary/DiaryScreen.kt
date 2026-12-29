@@ -245,6 +245,8 @@ fun DiaryScreen(
                     if (lessons.isEmpty()) {
                         WeekendCard(
                             nextSchoolDay = state.nextSchoolDayDate,
+                            vacations = state.vacations,
+                            today = state.today,
                             onNextSchoolDay = { viewModel.jumpToNextSchoolDay() },
                         )
                     } else {
@@ -281,7 +283,10 @@ fun DiaryScreen(
         LessonDetailsSheet(
             lesson = lesson,
             noteText = state.lessonNotes[lesson.id].orEmpty(),
-            onSaveNote = { text -> viewModel.saveLessonNote(lesson.id, text) },
+            reminderAtEpochMillis = state.lessonNoteReminders[lesson.id],
+            downloadingAttachmentId = state.downloadingAttachmentId,
+            onSaveNote = { text, reminder -> viewModel.saveLessonNote(lesson.id, text, reminder) },
+            onDownloadAttachment = viewModel::downloadAndOpenAttachment,
             onDismiss = viewModel::closeLessonDetails,
             onToggleHomework = viewModel::toggleHomework,
             onOpenSubject = { id, name -> onOpenSubject(id, name, state.currentPeriodId) },
@@ -375,50 +380,39 @@ private fun WeekStrip(
 @Composable
 private fun WeekendCard(
     nextSchoolDay: LocalDate?,
+    vacations: List<ru.granit.diary.core.model.entity.Period>,
+    today: LocalDate,
     onNextSchoolDay: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center,
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Weekend,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(44.dp),
+        item {
+            ru.granit.diary.ui.components.EmptyStateCard(
+                title = stringResource(R.string.diary_weekend_title),
+                subtitle = stringResource(R.string.diary_weekend_subtitle),
+                icon = Icons.Rounded.Weekend,
+                action = {
+                    FilledTonalButton(onClick = onNextSchoolDay) {
+                        Text(
+                            text = if (nextSchoolDay != null) {
+                                "К учебному дню · ${DateFormatting.dayMonthShort(nextSchoolDay)}"
+                            } else {
+                                stringResource(R.string.diary_next_school_day)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        if (vacations.isNotEmpty()) {
+            item {
+                ru.granit.diary.ui.components.VacationListCard(
+                    vacations = vacations,
+                    today = today,
                 )
-                Text(
-                    text = stringResource(R.string.diary_weekend_title),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                )
-                Text(
-                    text = stringResource(R.string.diary_weekend_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(6.dp))
-                FilledTonalButton(onClick = onNextSchoolDay) {
-                    Text(
-                        text = if (nextSchoolDay != null) {
-                            "К учебному дню · ${DateFormatting.dayMonthShort(nextSchoolDay)}"
-                        } else {
-                            stringResource(R.string.diary_next_school_day)
-                        },
-                    )
-                }
             }
         }
     }

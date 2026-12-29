@@ -34,6 +34,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -136,6 +139,27 @@ fun AnalyticsScreen(
                 onReLogin = onOpenAuth,
             )
 
+            val visibleSections = if (state.advancedModeEnabled) {
+                AnalyticsSection.entries
+            } else {
+                listOf(AnalyticsSection.OVERVIEW, AnalyticsSection.SUBJECTS)
+            }
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                visibleSections.forEachIndexed { idx, section ->
+                    SegmentedButton(
+                        selected = state.selectedSection == section,
+                        onClick = { viewModel.selectSection(section) },
+                        shape = SegmentedButtonDefaults.itemShape(idx, visibleSections.size),
+                    ) {
+                        Text(section.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = viewModel::refresh,
@@ -143,218 +167,225 @@ fun AnalyticsScreen(
             ) {
                 val report = state.report
                 if (report == null || (report.totalNumericGrades == 0 && report.absencesCount == 0 && report.remarksCount == 0 && report.totalLessons == 0)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center,
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            text = stringResource(R.string.analytics_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        state.calendar?.let { cal ->
+                            item(key = "calendar_empty") {
+                                ru.granit.diary.ui.components.AcademicCalendarCard(calendar = cal)
+                            }
+                        }
+                        item(key = "empty") {
+                            ru.granit.diary.ui.components.EmptyStateCard(
+                                title = stringResource(R.string.analytics_empty),
+                            )
+                        }
                     }
                 } else {
                     LazyColumn(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // 1. Главные KPI
-                        item(key = "kpi") {
-                            KpiOverviewSection(report = report, threshold = state.roundingThreshold)
-                        }
+                        when (state.selectedSection) {
+                            AnalyticsSection.OVERVIEW -> {
+                                // 1. Главные KPI
+                                item(key = "kpi") {
+                                    KpiOverviewSection(report = report, threshold = state.roundingThreshold)
+                                }
 
-                        // 2. Стрики и рекорды
-                        if (report.bestGoodStreak > 0 || report.periodBestDayCount > 0 || report.busiestWeekday != null) {
-                            item(key = "streaks") {
-                                StreaksCard(report = report)
-                            }
-                        }
+                                // 2. Стрики и рекорды
+                                if (report.bestGoodStreak > 0 || report.periodBestDayCount > 0 || report.busiestWeekday != null) {
+                                    item(key = "streaks") {
+                                        StreaksCard(report = report)
+                                    }
+                                }
 
-                        // 3. Распределение оценок (кольцо + столбики)
-                        if (report.distribution.total > 0) {
-                            item(key = "distribution") {
-                                DistributionCard(
-                                    title = "Распределение оценок",
-                                    distribution = report.distribution,
-                                )
-                            }
-                        }
+                                // 3. Распределение оценок (кольцо + столбики)
+                                if (report.distribution.total > 0) {
+                                    item(key = "distribution") {
+                                        DistributionCard(
+                                            title = "Распределение оценок",
+                                            distribution = report.distribution,
+                                        )
+                                    }
+                                }
 
-                        // 4. Динамика среднего балла (с интерактивной подсказкой при касании)
-                        if (report.runningAverages.size >= 2) {
-                            item(key = "trend") {
-                                InteractiveTrendCard(
-                                    points = report.runningAverages,
-                                    threshold = 4.0 + GradeCalculator.normalizeOffset(state.roundingThreshold),
-                                )
-                            }
-                        }
+                                // 4. Динамика среднего балла
+                                if (report.runningAverages.size >= 2) {
+                                    item(key = "trend") {
+                                        InteractiveTrendCard(
+                                            points = report.runningAverages,
+                                            threshold = 4.0 + GradeCalculator.normalizeOffset(state.roundingThreshold),
+                                        )
+                                    }
+                                }
 
-                        // 4b. Тепловая карта активности по дням
-                        if (report.dailyActivity.isNotEmpty()) {
-                            item(key = "heatmap") {
-                                ActivityHeatmapCard(activity = report.dailyActivity)
-                            }
-                        }
+                                // В обычном режиме показываем компактную шкалу учебного года прямо в Обзоре
+                                if (!state.advancedModeEnabled) {
+                                    state.calendar?.let { cal ->
+                                        item(key = "calendar_compact") {
+                                            ru.granit.diary.ui.components.AcademicCalendarCard(calendar = cal)
+                                        }
+                                    }
+                                }
 
-                        // 4c. Сравнение предметов на одном графике (до 3)
-                        if (report.subjectTrends.size >= 2) {
-                            item(key = "compare_subjects") {
-                                SubjectComparisonCard(
-                                    series = report.subjectTrends,
-                                    threshold = 4.0 + GradeCalculator.normalizeOffset(state.roundingThreshold),
-                                )
-                            }
-                        }
-
-                        // 4d. Где быстрее всего поднять итог
-                        if (report.upgradeLevers.isNotEmpty()) {
-                            item(key = "levers") {
-                                UpgradeLeversCard(
-                                    levers = report.upgradeLevers,
-                                    threshold = state.roundingThreshold,
-                                    onClick = { l -> onOpenSubject(l.subjectId, l.subjectName, state.selectedPeriodId) },
-                                )
-                            }
-                        }
-
-                        // 4e. Корреляция оценок и пропусков
-                        report.attendanceCorrelation?.let { corr ->
-                            item(key = "correlation") {
-                                AttendanceCorrelationCard(corr = corr, threshold = state.roundingThreshold)
-                            }
-                        }
-
-                        // 4f. Сравнение взвешенного и простого среднего (если заданы коэффициенты)
-                        if (report.overallAverage != null && report.unweightedAverage != null &&
-                            abs(report.overallAverage!! - report.unweightedAverage!!) >= 0.005
-                        ) {
-                            item(key = "weighted_vs_simple") {
-                                WeightedVsSimpleCard(
-                                    weighted = report.overallAverage!!,
-                                    simple = report.unweightedAverage!!,
-                                    threshold = state.roundingThreshold,
-                                )
-                            }
-                        }
-
-                        // 5. Посещаемость и замечания
-                        item(key = "attendance") {
-                            AttendanceAnalyticsCard(report = report)
-                        }
-
-                        // 6. Итоговые оценки vs прогноз
-                        report.finalSummary?.let { finals ->
-                            item(key = "finals") {
-                                AnalyticsCard(title = "Итоговые оценки") {
-                                    DistributionBarsOnly(distribution = finals.distribution)
-                                    if (finals.matchingProjected + finals.higherThanProjected + finals.lowerThanProjected > 0) {
-                                        Text(
-                                            text = "Совпадает с прогнозом: ${finals.matchingProjected} · Выше: ${finals.higherThanProjected} · Ниже: ${finals.lowerThanProjected}",
-                                            style = MaterialTheme.typography.bodySmall.tabular(),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                // 5. Сравнение взвешенного и простого среднего
+                                if (report.overallAverage != null && report.unweightedAverage != null &&
+                                    abs(report.overallAverage!! - report.unweightedAverage!!) >= 0.005
+                                ) {
+                                    item(key = "weighted_vs_simple") {
+                                        WeightedVsSimpleCard(
+                                            weighted = report.overallAverage!!,
+                                            simple = report.unweightedAverage!!,
+                                            threshold = state.roundingThreshold,
                                         )
                                     }
                                 }
                             }
-                        }
 
-                        // 7. По дням недели
-                        if (report.weekdays.any { it.gradesCount > 0 || it.lessonsCount > 0 || it.absencesCount > 0 }) {
-                            item(key = "weekdays") {
-                                WeekdaysCard(weekdays = report.weekdays, threshold = state.roundingThreshold)
-                            }
-                        }
-
-                        // 8. По месяцам
-                        if (report.months.isNotEmpty()) {
-                            item(key = "months") {
-                                MonthsCard(months = report.months, threshold = state.roundingThreshold)
-                            }
-                        }
-
-                        // 9. Сильные предметы и зоны роста
-                        if (report.bestSubjects.isNotEmpty()) {
-                            item(key = "best_subjects") {
-                                SubjectRankingCard(
-                                    title = "Лучшие предметы",
-                                    items = report.bestSubjects,
-                                    threshold = state.roundingThreshold,
-                                    onClick = { s -> onOpenSubject(s.subjectId, s.subjectName, state.selectedPeriodId) },
-                                )
-                            }
-                        }
-                        if (report.borderlineSubjects.isNotEmpty()) {
-                            item(key = "borderline") {
-                                BorderlineSubjectsCard(
-                                    items = report.borderlineSubjects,
-                                    threshold = state.roundingThreshold,
-                                    onClick = { s -> onOpenSubject(s.subjectId, s.subjectName, state.selectedPeriodId) },
-                                )
-                            }
-                        }
-                        if (report.focusSubjects.isNotEmpty() && report.focusSubjects != report.bestSubjects) {
-                            item(key = "focus_subjects") {
-                                SubjectRankingCard(
-                                    title = "Зоны роста (самые низкие)",
-                                    items = report.focusSubjects,
-                                    threshold = state.roundingThreshold,
-                                    onClick = { s -> onOpenSubject(s.subjectId, s.subjectName, state.selectedPeriodId) },
-                                )
-                            }
-                        }
-
-                        // 10. Типы работ
-                        if (report.workTypes.isNotEmpty()) {
-                            item(key = "work_types") {
-                                WorkTypesCard(items = report.workTypes, threshold = state.roundingThreshold)
-                            }
-                        }
-
-                        // 11. Пропуски и замечания по предметам
-                        if (report.topAbsenceSubjects.isNotEmpty()) {
-                            item(key = "top_absences") {
-                                CountBySubjectCard(
-                                    title = "Больше всего пропусков",
-                                    items = report.topAbsenceSubjects.map { it.subjectName to it.absencesCount },
-                                    barColor = palette.absence.content,
-                                    bgColor = palette.absence.container,
-                                )
-                            }
-                        }
-                        if (report.topRemarkSubjects.isNotEmpty()) {
-                            item(key = "top_remarks") {
-                                CountBySubjectCard(
-                                    title = "Больше всего замечаний",
-                                    items = report.topRemarkSubjects.map { it.subjectName to it.remarksCount },
-                                    barColor = palette.remark.content,
-                                    bgColor = palette.remark.container,
-                                )
-                            }
-                        }
-
-                        // 12. Домашние задания
-                        if (report.totalHomework > 0) {
-                            item(key = "homework") {
-                                HomeworkAnalyticsCard(report = report)
-                            }
-                        }
-
-                        // 13. Справочная сводка по расписанию
-                        item(key = "meta") {
-                            AnalyticsCard(title = "Сводка по учёбе") {
-                                MetaRow("Всего уроков в кэше", RussianPlural.lessons(report.totalLessons))
-                                report.avgLessonsPerDay?.let {
-                                    MetaRow("В среднем уроков в день", String.format(RU, "%.1f", it))
+                            AnalyticsSection.SUBJECTS -> {
+                                if (report.upgradeLevers.isNotEmpty()) {
+                                    item(key = "levers") {
+                                        UpgradeLeversCard(
+                                            levers = report.upgradeLevers,
+                                            threshold = state.roundingThreshold,
+                                            onClick = { l -> onOpenSubject(l.subjectId, l.subjectName, state.selectedPeriodId) },
+                                        )
+                                    }
                                 }
-                                report.busiestWeekday?.let {
-                                    MetaRow("Самый загруженный день", "${it.shortLabel} (${RussianPlural.lessons(it.lessonsCount)})")
+                                if (report.subjectTrends.size >= 2) {
+                                    item(key = "compare_subjects") {
+                                        SubjectComparisonCard(
+                                            series = report.subjectTrends,
+                                            threshold = 4.0 + GradeCalculator.normalizeOffset(state.roundingThreshold),
+                                        )
+                                    }
                                 }
-                                MetaRow("Сумма весов оценок", String.format(RU, "%.1f", report.totalWeightSum))
-                                if (report.totalTeachers > 0) {
-                                    MetaRow("Учителей в списке", report.totalTeachers.toString())
+                                if (report.bestSubjects.isNotEmpty()) {
+                                    item(key = "best_subjects") {
+                                        SubjectRankingCard(
+                                            title = "Лучшие предметы",
+                                            items = report.bestSubjects,
+                                            threshold = state.roundingThreshold,
+                                            onClick = { s -> onOpenSubject(s.subjectId, s.subjectName, state.selectedPeriodId) },
+                                        )
+                                    }
+                                }
+                                if (report.borderlineSubjects.isNotEmpty()) {
+                                    item(key = "borderline") {
+                                        BorderlineSubjectsCard(
+                                            items = report.borderlineSubjects,
+                                            threshold = state.roundingThreshold,
+                                            onClick = { s -> onOpenSubject(s.subjectId, s.subjectName, state.selectedPeriodId) },
+                                        )
+                                    }
+                                }
+                                if (report.focusSubjects.isNotEmpty() && report.focusSubjects != report.bestSubjects) {
+                                    item(key = "focus_subjects") {
+                                        SubjectRankingCard(
+                                            title = "Зоны роста (самые низкие)",
+                                            items = report.focusSubjects,
+                                            threshold = state.roundingThreshold,
+                                            onClick = { s -> onOpenSubject(s.subjectId, s.subjectName, state.selectedPeriodId) },
+                                        )
+                                    }
+                                }
+                                report.finalSummary?.let { finals ->
+                                    item(key = "finals") {
+                                        AnalyticsCard(title = "Итоговые оценки") {
+                                            DistributionBarsOnly(distribution = finals.distribution)
+                                            if (finals.matchingProjected + finals.higherThanProjected + finals.lowerThanProjected > 0) {
+                                                Text(
+                                                    text = "Совпадает с прогнозом: ${finals.matchingProjected} · Выше: ${finals.higherThanProjected} · Ниже: ${finals.lowerThanProjected}",
+                                                    style = MaterialTheme.typography.bodySmall.tabular(),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            AnalyticsSection.TIME -> {
+                                state.calendar?.let { cal ->
+                                    item(key = "calendar") {
+                                        ru.granit.diary.ui.components.AcademicCalendarCard(calendar = cal)
+                                    }
+                                }
+                                if (report.dailyActivity.isNotEmpty()) {
+                                    item(key = "heatmap") {
+                                        ActivityHeatmapCard(activity = report.dailyActivity)
+                                    }
+                                }
+                                if (report.weekdays.any { it.gradesCount > 0 || it.lessonsCount > 0 || it.absencesCount > 0 }) {
+                                    item(key = "weekdays") {
+                                        WeekdaysCard(weekdays = report.weekdays, threshold = state.roundingThreshold)
+                                    }
+                                }
+                                if (report.months.isNotEmpty()) {
+                                    item(key = "months") {
+                                        MonthsCard(months = report.months, threshold = state.roundingThreshold)
+                                    }
+                                }
+                            }
+
+                            AnalyticsSection.STUDY -> {
+                                item(key = "attendance") {
+                                    AttendanceAnalyticsCard(report = report)
+                                }
+                                report.attendanceCorrelation?.let { corr ->
+                                    item(key = "correlation") {
+                                        AttendanceCorrelationCard(corr = corr, threshold = state.roundingThreshold)
+                                    }
+                                }
+                                if (report.workTypes.isNotEmpty()) {
+                                    item(key = "work_types") {
+                                        WorkTypesCard(items = report.workTypes, threshold = state.roundingThreshold)
+                                    }
+                                }
+                                if (report.topAbsenceSubjects.isNotEmpty()) {
+                                    item(key = "top_absences") {
+                                        CountBySubjectCard(
+                                            title = "Больше всего пропусков",
+                                            items = report.topAbsenceSubjects.map { it.subjectName to it.absencesCount },
+                                            barColor = palette.absence.content,
+                                            bgColor = palette.absence.container,
+                                        )
+                                    }
+                                }
+                                if (report.topRemarkSubjects.isNotEmpty()) {
+                                    item(key = "top_remarks") {
+                                        CountBySubjectCard(
+                                            title = "Больше всего замечаний",
+                                            items = report.topRemarkSubjects.map { it.subjectName to it.remarksCount },
+                                            barColor = palette.remark.content,
+                                            bgColor = palette.remark.container,
+                                        )
+                                    }
+                                }
+                                if (report.totalHomework > 0) {
+                                    item(key = "homework") {
+                                        HomeworkAnalyticsCard(report = report)
+                                    }
+                                }
+                                item(key = "meta") {
+                                    AnalyticsCard(title = "Сводка по учёбе") {
+                                        MetaRow("Всего уроков в кэше", RussianPlural.lessons(report.totalLessons))
+                                        report.avgLessonsPerDay?.let {
+                                            MetaRow("В среднем уроков в день", String.format(RU, "%.1f", it))
+                                        }
+                                        report.busiestWeekday?.let {
+                                            MetaRow("Самый загруженный день", "${it.shortLabel} (${RussianPlural.lessons(it.lessonsCount)})")
+                                        }
+                                        MetaRow("Сумма весов оценок", String.format(RU, "%.1f", report.totalWeightSum))
+                                        if (report.excusedAbsencesCount > 0) {
+                                            MetaRow("Уважительные пропуски (б/уп)", report.excusedAbsencesCount.toString())
+                                        }
+                                        if (report.totalTeachers > 0) {
+                                            MetaRow("Учителей в списке", report.totalTeachers.toString())
+                                        }
+                                    }
                                 }
                             }
                         }

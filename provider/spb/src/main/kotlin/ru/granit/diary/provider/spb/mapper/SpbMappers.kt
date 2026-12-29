@@ -130,14 +130,14 @@ internal object SpbMappers {
         for (item in items) {
             val name = item.pickStr("name", "title", "period_name")
             val lower = name.lowercase(RU_LOCALE)
-            // Исключаем каникулы из списка учебных периодов для оценок
-            if ("каникул" in lower || "праздн" in lower || "выходн" in lower) continue
+            val isVacation = "каникул" in lower || "праздн" in lower || "выходн" in lower
             val start = parseDate(item.pickStr("date_from", "date_start", "start_date", "datetime_from")) ?: continue
             val end = parseDate(item.pickStr("date_to", "date_end", "end_date", "datetime_to")) ?: continue
             if (name.isBlank() || start.isAfter(end)) continue
 
             val durationDays = (end.toEpochDay() - start.toEpochDay()).toInt()
             val type = when {
+                isVacation -> PeriodType.VACATION
                 durationDays >= 200 || ("год" in lower && "полугод" !in lower) -> PeriodType.YEAR
                 "четверт" in lower || "триместр" in lower -> PeriodType.QUARTER
                 "полугод" in lower || "семестр" in lower -> PeriodType.SEMESTER
@@ -155,7 +155,7 @@ internal object SpbMappers {
                 .replace("четверть", "четв.", ignoreCase = true)
                 .replace("полугодие", "полуг.", ignoreCase = true)
                 .trim()
-            val explicitCurrent = item.pickBool("is_current")
+            val explicitCurrent = !isVacation && item.pickBool("is_current") == true
             rawParsed += Period(
                 id = id,
                 title = shortTitle,
@@ -163,29 +163,36 @@ internal object SpbMappers {
                 type = type,
                 startDate = start,
                 endDate = end,
-                isCurrent = explicitCurrent == true,
+                isCurrent = explicitCurrent,
             )
         }
 
-        // Расширяем конец полугодия/четверти на разрыв перед следующим периодом,
-        // чтобы текущие оценки ноября–декабря оставались доступны в I полугодии
-        val nonYearSorted = rawParsed
-            .filter { it.type != PeriodType.YEAR }
-            .sortedBy { it.startDate }
+        // Расширяем конец полугодия/четверти на разрыв перед следующим периодом ТОГО ЖЕ типа,
+        // чтобы четверти и полугодия не конфликтовали друг с другом. Каникулы не участвуют.
+        val academicOnly = rawParsed.filter { it.type != PeriodType.VACATION }
         val expandedById = mutableMapOf<String, Period>()
-        nonYearSorted.forEachIndexed { idx, period ->
-            val nextStart = nonYearSorted.getOrNull(idx + 1)?.startDate
-            val extendedEnd = if (nextStart != null && nextStart.minusDays(1).isAfter(period.endDate)) {
-                nextStart.minusDays(1)
-            } else {
-                period.endDate
+        academicOnly
+            .filter { it.type != PeriodType.YEAR }
+            .groupBy { it.type }
+            .values
+            .forEach { group ->
+                val sorted = group.sortedBy { it.startDate }
+                sorted.forEachIndexed { idx, period ->
+                    val nextStart = sorted.getOrNull(idx + 1)?.startDate
+                    val extendedEnd = if (nextStart != null && nextStart.minusDays(1).isAfter(period.endDate)) {
+                        nextStart.minusDays(1)
+                    } else {
+                        period.endDate
+                    }
+                    expandedById[period.id] = period.copy(endDate = extendedEnd)
+                }
             }
-            expandedById[period.id] = period.copy(endDate = extendedEnd)
-        }
         val parsed = rawParsed.map { expandedById[it.id] ?: it }
 
-        if (parsed.isNotEmpty() && parsed.none { it.isCurrent }) {
-            val subYear = parsed.filter { it.type != PeriodType.YEAR }.ifEmpty { parsed }
+        if (parsed.any { it.type != PeriodType.VACATION } && parsed.none { it.isCurrent && it.type != PeriodType.VACATION }) {
+            val subYear = parsed
+                .filter { it.type != PeriodType.YEAR && it.type != PeriodType.VACATION }
+                .ifEmpty { parsed.filter { it.type != PeriodType.VACATION } }
             val active = subYear
                 .filter { !today.isBefore(it.startDate) && !today.isAfter(it.endDate) }
                 .minByOrNull { it.endDate.toEpochDay() - it.startDate.toEpochDay() }
@@ -615,8 +622,15 @@ internal object SpbMappers {
         val date = parseDate(row.pickStr("date", "date_estimate", "lesson_date")) ?: fallbackDate ?: return null
         val subjectName = row.pickStr("subject_name", "subject").ifBlank { fallbackSubjectName }.ifBlank { "Предмет" }
         val subjectId = row.pickStr("subject_id").ifBlank { fallbackSubjectId }.ifBlank { stableId("subj", subjectName) }
-        val workType = row.pickStr("estimate_type_name", "type_name", "work_type", "type").takeIf { it.isNotBlank() }
-        val comment = row.pickStr("estimate_comment", "comment").takeIf { it.isNotBlank() }
+        val workType = row.pickStr(
+            "estimate_type_name",
+            "control_work_type_name",
+            "type_name",
+            "work_type",
+            "work_type_name",
+            "type",
+        ).takeIf { it.isNotBlank() }
+        val comment = row.pickStr("estimate_comment", "comment", "note", "teacher_comment", "remark").takeIf { it.isNotBlank() }
         val rawLessonId = row.pickStr("lesson_id").takeIf { it.isNotBlank() && it != "0" } ?: fallbackLessonId
         val weight = row.pickStr("weight", "estimate_weight", "rate", "coefficient")
             .replace(',', '.')
@@ -635,13 +649,25 @@ internal object SpbMappers {
             SpbEndpoints.ABSENCE_CODE -> Triple(null, "н", true)
             SpbEndpoints.LATE_CODE -> Triple(null, "о", true)
             else -> {
-                if (rawValueInput.isBlank()) return null
                 val lowerRaw = rawValueInput.trim().lowercase(RU_LOCALE)
-                if (lowerRaw.startsWith("замечан") || lowerRaw == "!") {
-                    Triple(null, "!", true)
-                } else {
-                    val num = parseNumericGrade(rawValueInput)
-                    Triple(num, normalizeRawMark(rawValueInput, num), num == null)
+                val lowerType = workType?.lowercase(RU_LOCALE).orEmpty()
+                val lowerComment = comment?.lowercase(RU_LOCALE).orEmpty()
+                when {
+                    lowerRaw.startsWith("замечан") || lowerRaw == "!" || lowerType.startsWith("замечан") ->
+                        Triple(null, "!", true)
+                    lowerRaw in setOf("б", "болезнь", "бол") || lowerRaw.startsWith("по болезн") || "болезн" in lowerComment && lowerRaw == "н" ->
+                        Triple(null, "б", true)
+                    lowerRaw in setOf("уп", "у/п", "ув", "уваж") || "уважительн" in lowerRaw || ("уважительн" in lowerComment && lowerRaw == "н") ->
+                        Triple(null, "уп", true)
+                    lowerRaw in setOf("о", "оп", "опозд", "опоздание") ->
+                        Triple(null, "о", true)
+                    lowerRaw in setOf("н", "н/б", "нб", "неявка", "отсутств") ->
+                        Triple(null, "н", true)
+                    rawValueInput.isBlank() -> return null
+                    else -> {
+                        val num = parseNumericGrade(rawValueInput)
+                        Triple(num, normalizeRawMark(rawValueInput, num), num == null)
+                    }
                 }
             }
         }

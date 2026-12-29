@@ -1,5 +1,7 @@
 package ru.granit.diary.feature.homework
 
+import android.content.Context
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.DayOfWeek
@@ -9,17 +11,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.contract.DiaryError
+import ru.granit.diary.core.model.contract.DiaryResult
+import ru.granit.diary.core.model.entity.Attachment
 import ru.granit.diary.core.model.entity.Homework
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.data.DiarySnapshots
+import ru.granit.diary.data.ExportManager
 import ru.granit.diary.data.SubjectOption
+import ru.granit.diary.provider.spb.api.SpbFileDownloader
 
 enum class HomeworkFilter {
     ACTIVE,
@@ -36,14 +41,17 @@ data class HomeworkUiState(
     val groupedByDate: Map<LocalDate, List<Homework>> = emptyMap(),
     val isRefreshing: Boolean = false,
     val isAddDialogOpen: Boolean = false,
+    val downloadingAttachmentId: String? = null,
     val syncError: DiaryError? = null,
     val lastSyncEpochMillis: Long? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeworkViewModel(
+    private val appContext: Context,
     private val repository: DiaryRepository,
     preferencesStore: UserPreferencesStore,
+    private val fileDownloader: SpbFileDownloader,
 ) : ViewModel() {
 
     private val _filter = MutableStateFlow(HomeworkFilter.ACTIVE)
@@ -51,10 +59,9 @@ class HomeworkViewModel(
     private val _selectedSubjectId = MutableStateFlow<String?>(null)
     private val _isRefreshing = MutableStateFlow(false)
     private val _isAddOpen = MutableStateFlow(false)
+    private val _downloadingAttachmentId = MutableStateFlow<String?>(null)
 
-    private val studentIdFlow = repository.sessionFlow
-        .map { it?.selectedStudentId }
-        .distinctUntilChanged()
+    private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
 
     private val homeworkFlow = studentIdFlow.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else repository.observeAllHomework(id)
@@ -68,15 +75,17 @@ class HomeworkViewModel(
         homeworkFlow,
         subjectsFlow,
         combine(_filter, _selectedDate, _selectedSubjectId) { a, b, c -> Triple(a, b, c) },
-        combine(_isRefreshing, _isAddOpen, preferencesStore.preferencesFlow) { a, b, c -> Triple(a, b, c) },
+        combine(_isRefreshing, _isAddOpen, preferencesStore.preferencesFlow, _downloadingAttachmentId) { r, a, p, d ->
+            HwFlags(r, a, p, d)
+        },
         repository.observeSyncStatus(),
-    ) { allItems, subjects, (filter, selectedDate, subjectId), (refreshing, addOpen, prefs), syncStatus ->
+    ) { allItems, subjects, (filter, selectedDate, subjectId), flags, syncStatus ->
         val today = LocalDate.now()
         val stripDates = buildList {
             var d = today.minusDays(7)
             val end = today.plusDays(14)
             while (!d.isAfter(end)) {
-                if (prefs.showSunday || d.dayOfWeek != DayOfWeek.SUNDAY) {
+                if (flags.prefs.showSunday || d.dayOfWeek != DayOfWeek.SUNDAY) {
                     add(d)
                 }
                 d = d.plusDays(1)
@@ -111,8 +120,9 @@ class HomeworkViewModel(
             selectedSubjectId = subjectId,
             subjects = subjects,
             groupedByDate = grouped,
-            isRefreshing = refreshing,
-            isAddDialogOpen = addOpen,
+            isRefreshing = flags.isRefreshing,
+            isAddDialogOpen = flags.isAddOpen,
+            downloadingAttachmentId = flags.downloadingAttachmentId,
             syncError = syncStatus.lastError,
             lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,
         )
@@ -157,6 +167,31 @@ class HomeworkViewModel(
         }
     }
 
+    fun downloadAndOpenAttachment(attachment: Attachment) {
+        if (_downloadingAttachmentId.value != null) return
+        viewModelScope.launch {
+            _downloadingAttachmentId.value = attachment.id
+            when (val res = fileDownloader.download(attachment.url, attachment.title)) {
+                is DiaryResult.Success -> {
+                    val (uri, mime) = ExportManager.saveAttachmentToCache(appContext, res.data)
+                    if (!ExportManager.openUri(appContext, uri, mime)) {
+                        Toast.makeText(appContext, "Не найдено приложение для открытия файла", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                is DiaryResult.Failure -> {
+                    val msg = when (val e = res.error) {
+                        DiaryError.SessionExpired -> "Сессия истекла — войдите заново"
+                        DiaryError.NetworkUnavailable -> "Нет подключения к сети"
+                        is DiaryError.Unknown -> e.message ?: "Не удалось скачать файл"
+                        else -> "Не удалось скачать файл"
+                    }
+                    Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+            _downloadingAttachmentId.value = null
+        }
+    }
+
     fun openAddDialog() {
         _isAddOpen.value = true
     }
@@ -179,8 +214,15 @@ class HomeworkViewModel(
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
             val today = LocalDate.now()
             _isRefreshing.value = true
-            repository.syncHomework(studentId, today.minusDays(7), today.plusDays(14))
+            repository.syncHomework(studentId, today.minusDays(7), today.plusDays(14), force = true)
             _isRefreshing.value = false
         }
     }
 }
+
+private data class HwFlags(
+    val isRefreshing: Boolean,
+    val isAddOpen: Boolean,
+    val prefs: ru.granit.diary.core.storage.prefs.UserPreferences,
+    val downloadingAttachmentId: String?,
+)

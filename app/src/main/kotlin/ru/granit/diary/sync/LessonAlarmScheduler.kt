@@ -1,0 +1,186 @@
+package ru.granit.diary.sync
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
+import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.widget.WidgetDataReader
+import ru.granit.diary.widget.WidgetUpdater
+
+/**
+ * Обновляет виджеты и Live Update таймер урока точно по расписанию звонков (AlarmManager),
+ * а не только раз в 30 минут через Glance/WorkManager.
+ */
+object LessonAlarmScheduler : KoinComponent {
+    private val repository: DiaryRepository by inject()
+    private val preferencesStore: UserPreferencesStore by inject()
+
+    private const val REQUEST_CODE = 5101
+
+    suspend fun scheduleNext(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val studentId = repository.getSession()?.selectedStudentId ?: return
+        val today = LocalDate.now()
+        val now = LocalTime.now()
+        val lessons = repository.getLessonsForDate(studentId, today).sortedBy { it.number }
+
+        val boundaries = buildList {
+            lessons.forEach { lesson ->
+                add(lesson.startTime)
+                add(lesson.endTime)
+            }
+        }.filter { it.isAfter(now) }.sorted()
+
+        val nextTriggerDateTime = if (boundaries.isNotEmpty()) {
+            LocalDateTime.of(today, boundaries.first()).plusSeconds(2)
+        } else {
+            LocalDateTime.of(today.plusDays(1), LocalTime.of(7, 30))
+        }
+        val triggerMillis = nextTriggerDateTime
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE,
+            Intent(context, LessonAlarmReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        try {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+        } catch (_: SecurityException) {
+            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+        }
+    }
+
+    suspend fun refreshTimerIfNeeded(context: Context, notificationHelper: NotificationHelper) {
+        val prefs = preferencesStore.getPreferences()
+        if (!prefs.liveLessonTimerEnabled) {
+            notificationHelper.cancelLessonTimerNotification()
+            return
+        }
+        val snap = WidgetDataReader.loadNextLesson()
+        val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
+        if (snap.isInProgress || progress != null) {
+            notificationHelper.updateLessonTimerNotification(snap, progress)
+        } else {
+            notificationHelper.cancelLessonTimerNotification()
+        }
+    }
+}
+
+class LessonAlarmReceiver : BroadcastReceiver(), KoinComponent {
+    private val notificationHelper: NotificationHelper by inject()
+
+    override fun onReceive(context: Context, intent: Intent?) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                WidgetUpdater.refreshAll(context.applicationContext)
+                LessonAlarmScheduler.refreshTimerIfNeeded(context.applicationContext, notificationHelper)
+                LessonAlarmScheduler.scheduleNext(context.applicationContext)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/**
+ * Напоминания к личным заметкам уроков через AlarmManager.
+ */
+object LessonNoteReminderScheduler {
+    fun schedule(context: Context, lessonId: String, text: String, triggerAtMillis: Long) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, LessonNoteReminderReceiver::class.java).apply {
+            putExtra(EXTRA_LESSON_ID, lessonId)
+            putExtra(EXTRA_NOTE_TEXT, text)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestCodeFor(lessonId),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (triggerAtMillis <= System.currentTimeMillis()) return
+        try {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+        } catch (_: SecurityException) {
+            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+        }
+    }
+
+    fun cancel(context: Context, lessonId: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, LessonNoteReminderReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestCodeFor(lessonId),
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent)
+        }
+    }
+
+    private fun requestCodeFor(lessonId: String): Int = 6000 + (lessonId.hashCode() and 0x0FFF)
+
+    const val EXTRA_LESSON_ID = "extra_lesson_id"
+    const val EXTRA_NOTE_TEXT = "extra_note_text"
+}
+
+class LessonNoteReminderReceiver : BroadcastReceiver(), KoinComponent {
+    private val notificationHelper: NotificationHelper by inject()
+
+    override fun onReceive(context: Context, intent: Intent?) {
+        val lessonId = intent?.getStringExtra(LessonNoteReminderScheduler.EXTRA_LESSON_ID) ?: return
+        val text = intent.getStringExtra(LessonNoteReminderScheduler.EXTRA_NOTE_TEXT).orEmpty()
+        notificationHelper.showLessonNoteReminder(lessonId, text)
+    }
+}
+
+class BootCompletedReceiver : BroadcastReceiver(), KoinComponent {
+    private val repository: DiaryRepository by inject()
+    private val preferencesStore: UserPreferencesStore by inject()
+
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val prefs = preferencesStore.getPreferences()
+                SyncScheduler.schedule(context, prefs.notificationsEnabled, prefs.syncIntervalMinutes)
+                EveningDigestScheduler.schedule(context, prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
+                LessonAlarmScheduler.scheduleNext(context)
+                val now = System.currentTimeMillis()
+                repository.getNotesWithReminders()
+                    .filter { (it.reminderAtEpochMillis ?: 0L) > now }
+                    .forEach { note ->
+                        LessonNoteReminderScheduler.schedule(
+                            context = context,
+                            lessonId = note.lessonId,
+                            text = note.text,
+                            triggerAtMillis = note.reminderAtEpochMillis!!,
+                        )
+                    }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}

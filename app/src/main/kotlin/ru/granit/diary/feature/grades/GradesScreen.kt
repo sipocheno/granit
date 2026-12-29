@@ -465,7 +465,7 @@ private fun GradeFeedCard(
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 )
                 Text(
-                    text = grade.workType ?: "Оценка",
+                    text = grade.workType ?: grade.attendanceLabel ?: "Оценка",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -484,9 +484,8 @@ private fun GradeFeedCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (grade.isNumeric && grade.weight > 1.0) {
-                    val wLabel = if (grade.weight % 1.0 == 0.0) grade.weight.toInt().toString() else grade.weight.toString()
                     Text(
-                        text = "×$wLabel",
+                        text = ru.granit.diary.core.model.calculator.WorkTypeWeights.formatWeight(grade.weight),
                         style = MaterialTheme.typography.labelSmall.tabular().copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -580,16 +579,8 @@ private fun AttendanceCounter(
 
 @Composable
 private fun EmptyGradesPlaceholder() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 40.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = stringResource(R.string.grades_empty),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    ru.granit.diary.ui.components.EmptyStateCard(
+        title = stringResource(R.string.grades_empty),
+        modifier = Modifier.padding(vertical = 24.dp),
+    )
 }

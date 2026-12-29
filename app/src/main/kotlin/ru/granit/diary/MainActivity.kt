@@ -1,5 +1,6 @@
 package ru.granit.diary
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.navigation3.runtime.NavKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import ru.granit.diary.core.model.contract.SessionStorage
 import ru.granit.diary.core.storage.prefs.UserPreferences
@@ -20,6 +26,8 @@ import ru.granit.diary.navigation.DiaryRoute
 import ru.granit.diary.navigation.GradesRoute
 import ru.granit.diary.navigation.GranitNavHost
 import ru.granit.diary.navigation.HomeworkRoute
+import ru.granit.diary.navigation.SubjectRoute
+import ru.granit.diary.sync.LessonAlarmScheduler
 import ru.granit.diary.sync.NotificationHelper
 import ru.granit.diary.ui.theme.GranitTheme
 
@@ -27,14 +35,13 @@ class MainActivity : ComponentActivity() {
 
     private val preferencesStore: UserPreferencesStore by inject()
     private val sessionStorage: SessionStorage by inject()
+    private val pendingDeepLink = MutableStateFlow<NavKey?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val tabExtra = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_TAB)
-        val initialTab = when (tabExtra) {
-            NotificationHelper.TAB_GRADES -> GradesRoute
-            "homework" -> HomeworkRoute
-            else -> DiaryRoute
+        val initialTab = extractTargetRoute(intent) ?: DiaryRoute
+        lifecycleScope.launch(Dispatchers.IO) {
+            LessonAlarmScheduler.scheduleNext(applicationContext)
         }
         enableEdgeToEdge()
         setContent {
@@ -44,6 +51,7 @@ class MainActivity : ComponentActivity() {
             val sessionState by sessionStorage.sessionFlow.collectAsStateWithLifecycle(
                 initialValue = SentinelLoadingSession,
             )
+            val deepLink by pendingDeepLink.collectAsStateWithLifecycle()
 
             GranitTheme(
                 themeMode = prefs.themeMode,
@@ -62,10 +70,35 @@ class MainActivity : ComponentActivity() {
                         GranitNavHost(
                             isAuthorized = sessionState?.isAuthorized == true,
                             initialTab = initialTab,
+                            pendingDeepLink = deepLink,
+                            onConsumeDeepLink = { pendingDeepLink.value = null },
                         )
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractTargetRoute(intent)?.let { target ->
+            pendingDeepLink.value = target
+        }
+    }
+
+    private fun extractTargetRoute(intent: Intent?): NavKey? {
+        if (intent == null) return null
+        val openSubjectId = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_SUBJECT_ID)
+        val openSubjectName = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_SUBJECT_NAME)
+        val tabExtra = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_TAB)
+        return when {
+            !openSubjectId.isNullOrBlank() && !openSubjectName.isNullOrBlank() ->
+                SubjectRoute(subjectId = openSubjectId, subjectName = openSubjectName)
+            tabExtra == NotificationHelper.TAB_GRADES -> GradesRoute
+            tabExtra == NotificationHelper.TAB_HOMEWORK -> HomeworkRoute
+            tabExtra == NotificationHelper.TAB_DIARY -> DiaryRoute
+            else -> null
         }
     }
 }

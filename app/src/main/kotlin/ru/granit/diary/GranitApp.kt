@@ -27,7 +27,7 @@ class GranitApp : Application() {
             workManagerFactory()
             modules(allAppModules)
         }
-        notificationHelper.ensureChannel()
+        notificationHelper.ensureChannels()
         appScope.launch {
             val prefs = preferencesStore.getPreferences()
             SyncScheduler.schedule(

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.widget.WidgetDataReader
 import ru.granit.diary.widget.WidgetUpdater
 
 class GradesSyncWorker(
@@ -28,38 +29,76 @@ class GradesSyncWorker(
     override suspend fun doWork(): Result {
         val session = repository.getSession() ?: return Result.success()
         val studentId = session.selectedStudentId ?: return Result.success()
+        val prefs = preferencesStore.getPreferences()
+
         if (session.isDemoMode) {
-            // В демо-режиме просто обновляем виджеты из кэша без сетевых запросов
             WidgetUpdater.refreshAll(applicationContext)
+            LessonAlarmScheduler.scheduleNext(applicationContext)
             return Result.success()
         }
 
-        val prefs = preferencesStore.getPreferences()
-        val monday = DateFormatting.mondayOf(LocalDate.now())
-        repository.syncWeek(studentId, monday)
+        val quiet = QuietHoursChecker.isQuietTime(
+            now = LocalTime.now(),
+            enabled = prefs.quietHoursEnabled,
+            startMinutes = prefs.quietHoursStartMinutes,
+            endMinutes = prefs.quietHoursEndMinutes,
+        )
 
-        val periods = repository.observePeriods(studentId).firstOrNull().orEmpty()
+        val monday = DateFormatting.mondayOf(LocalDate.now())
+        val weekResult = repository.syncWeek(
+            studentId = studentId,
+            weekStart = monday,
+            force = true,
+            detectChanges = prefs.notificationsEnabled && prefs.notifyScheduleChanges,
+        )
+        if (!quiet && prefs.notificationsEnabled && prefs.notifyScheduleChanges && weekResult.changes.isNotEmpty()) {
+            notificationHelper.showScheduleChangesNotification(weekResult.changes)
+        }
+
+        val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
         val currentPeriod = periods.firstOrNull { it.isCurrent } ?: periods.firstOrNull()
         if (currentPeriod != null) {
-            val result = repository.syncGrades(
+            val gradesResult = repository.syncGrades(
                 studentId = studentId,
                 period = currentPeriod,
-                detectNewGrades = prefs.notificationsEnabled,
+                detectNewGrades = prefs.notificationsEnabled && (prefs.notifyNewGrades || prefs.notifyRemarks),
+                force = true,
             )
-            if (result.newGrades.isNotEmpty() && prefs.notificationsEnabled) {
-                val quiet = QuietHoursChecker.isQuietTime(
-                    now = LocalTime.now(),
-                    enabled = prefs.quietHoursEnabled,
-                    startMinutes = prefs.quietHoursStartMinutes,
-                    endMinutes = prefs.quietHoursEndMinutes,
-                )
-                if (!quiet) {
-                    notificationHelper.showNewGradesNotification(result.newGrades)
+            if (!quiet && prefs.notificationsEnabled) {
+                if (prefs.notifyNewGrades && gradesResult.newGrades.isNotEmpty()) {
+                    notificationHelper.showNewGradesNotification(gradesResult.newGrades)
+                }
+                if (prefs.notifyRemarks && gradesResult.newRemarks.isNotEmpty()) {
+                    notificationHelper.showRemarksNotification(gradesResult.newRemarks)
                 }
             }
         }
 
+        val hwResult = repository.syncHomework(
+            studentId = studentId,
+            from = LocalDate.now(),
+            to = LocalDate.now().plusDays(14),
+            force = true,
+            detectNew = prefs.notificationsEnabled && prefs.notifyNewHomework,
+        )
+        if (!quiet && prefs.notificationsEnabled && prefs.notifyNewHomework && hwResult.newHomeworks.isNotEmpty()) {
+            notificationHelper.showNewHomeworkNotification(hwResult.newHomeworks)
+        }
+
+        if (prefs.liveLessonTimerEnabled) {
+            val snap = WidgetDataReader.loadNextLesson()
+            val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
+            if (snap.isInProgress || progress != null) {
+                notificationHelper.updateLessonTimerNotification(snap, progress)
+            } else {
+                notificationHelper.cancelLessonTimerNotification()
+            }
+        } else {
+            notificationHelper.cancelLessonTimerNotification()
+        }
+
         WidgetUpdater.refreshAll(applicationContext)
+        LessonAlarmScheduler.scheduleNext(applicationContext)
         return Result.success()
     }
 

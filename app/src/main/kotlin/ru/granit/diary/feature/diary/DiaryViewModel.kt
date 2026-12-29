@@ -1,5 +1,7 @@
 package ru.granit.diary.feature.diary
 
+import android.content.Context
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
@@ -14,14 +16,23 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.contract.DiaryError
+import ru.granit.diary.core.model.contract.DiaryResult
+import ru.granit.diary.core.model.entity.Attachment
 import ru.granit.diary.core.model.entity.Lesson
+import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.model.entity.Student
+import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.data.DiarySnapshots
+import ru.granit.diary.data.ExportManager
+import ru.granit.diary.provider.spb.api.SpbFileDownloader
+import ru.granit.diary.sync.LessonAlarmScheduler
+import ru.granit.diary.sync.LessonNoteReminderScheduler
+import ru.granit.diary.sync.SilentEsiaRefresher
 
 data class DayIndicator(
     val hasGrades: Boolean = false,
@@ -43,6 +54,9 @@ data class DiaryUiState(
     val showTomorrowSuggestion: Boolean = false,
     val currentPeriodId: String? = null,
     val lessonNotes: Map<String, String> = emptyMap(),
+    val lessonNoteReminders: Map<String, Long?> = emptyMap(),
+    val downloadingAttachmentId: String? = null,
+    val vacations: List<Period> = emptyList(),
     val students: List<Student> = emptyList(),
     val activeStudentId: String? = null,
     val nextSchoolDayDate: LocalDate? = null,
@@ -50,17 +64,19 @@ data class DiaryUiState(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiaryViewModel(
+    private val appContext: Context,
     private val repository: DiaryRepository,
     preferencesStore: UserPreferencesStore,
+    private val fileDownloader: SpbFileDownloader,
+    private val silentEsiaRefresher: SilentEsiaRefresher,
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
     private val _isRefreshing = MutableStateFlow(false)
     private val _selectedLessonId = MutableStateFlow<String?>(null)
+    private val _downloadingAttachmentId = MutableStateFlow<String?>(null)
 
-    private val activeStudentIdFlow = repository.sessionFlow
-        .map { it?.selectedStudentId }
-        .distinctUntilChanged()
+    private val activeStudentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
 
     private val activeWeekMondayFlow = _selectedDate
         .map { DateFormatting.mondayOf(it) }
@@ -75,26 +91,38 @@ class DiaryViewModel(
 
     private val currentPeriodIdFlow = activeStudentIdFlow.flatMapLatest { studentId ->
         if (studentId == null) flowOf(null)
-        else repository.observePeriods(studentId).map { periods ->
+        else repository.observeAcademicPeriods(studentId).map { periods ->
             periods.firstOrNull { it.isCurrent }?.id ?: periods.firstOrNull()?.id
         }
+    }
+
+    private val vacationsFlow = activeStudentIdFlow.flatMapLatest { studentId ->
+        if (studentId == null) flowOf(emptyList())
+        else repository.observeVacations(studentId)
     }
 
     val uiState: StateFlow<DiaryUiState> = combine(
         _selectedDate,
         preferencesStore.preferencesFlow,
         loadedRangeFlow,
-        combine(repository.observeSyncStatus(), repository.observeLessonNotes(), repository.observeStudents()) { a, b, c ->
-            Triple(a, b, c)
+        combine(
+            repository.observeSyncStatus(),
+            repository.observeLessonNoteEntities(),
+            repository.observeStudents(),
+            vacationsFlow,
+        ) { sync, notes, students, vacations ->
+            DiaryMetaBundle(sync, notes, students, vacations)
         },
-        combine(_isRefreshing, _selectedLessonId, currentPeriodIdFlow, activeStudentIdFlow) { a, b, c, d ->
-            DiaryControls(a, b, c, d)
+        combine(
+            _isRefreshing,
+            _selectedLessonId,
+            currentPeriodIdFlow,
+            activeStudentIdFlow,
+            _downloadingAttachmentId,
+        ) { r, sel, pid, sid, dl ->
+            DiaryControls(r, sel, pid, sid, dl)
         },
-    ) { selectedDate, prefs, lessons, (syncStatus, notes, students), ctrl ->
-        val refreshing = ctrl.isRefreshing
-        val selectedLessonId = ctrl.selectedLessonId
-        val periodId = ctrl.currentPeriodId
-        val activeStudentId = ctrl.activeStudentId
+    ) { selectedDate, prefs, lessons, meta, ctrl ->
         val today = LocalDate.now()
         val nowTime = LocalTime.now()
         val grouped = lessons.groupBy { it.date }
@@ -133,15 +161,18 @@ class DiaryViewModel(
             autoSwitchMinutes = prefs.autoSwitchTomorrowMinutes,
             lessonsByDate = grouped,
             indicators = indicators,
-            isRefreshing = refreshing,
-            selectedLesson = selectedLessonId?.let { id -> lessons.firstOrNull { it.id == id } },
-            syncError = syncStatus.lastError,
-            lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,
+            isRefreshing = ctrl.isRefreshing,
+            selectedLesson = ctrl.selectedLessonId?.let { id -> lessons.firstOrNull { it.id == id } },
+            syncError = meta.syncStatus.lastError,
+            lastSyncEpochMillis = meta.syncStatus.lastSuccessEpochMillis,
             showTomorrowSuggestion = selectedDate == today && afterLessons,
-            currentPeriodId = periodId,
-            lessonNotes = notes,
-            students = students,
-            activeStudentId = activeStudentId,
+            currentPeriodId = ctrl.currentPeriodId,
+            lessonNotes = meta.notes.mapValues { it.value.text },
+            lessonNoteReminders = meta.notes.mapValues { it.value.reminderAtEpochMillis },
+            downloadingAttachmentId = ctrl.downloadingAttachmentId,
+            vacations = meta.vacations,
+            students = meta.students,
+            activeStudentId = ctrl.activeStudentId,
             nextSchoolDayDate = nextWithLessons,
         )
     }.stateIn(
@@ -154,7 +185,11 @@ class DiaryViewModel(
         viewModelScope.launch {
             activeStudentIdFlow.collect { studentId ->
                 if (studentId != null) {
-                    repository.bootstrapStudent(studentId)
+                    val err = repository.bootstrapStudent(studentId)
+                    if (err is DiaryError.SessionExpired && silentEsiaRefresher.tryRefresh()) {
+                        repository.bootstrapStudent(studentId, force = true)
+                    }
+                    LessonAlarmScheduler.scheduleNext(appContext)
                 }
             }
         }
@@ -167,7 +202,7 @@ class DiaryViewModel(
         if (prevMonday != newMonday) {
             viewModelScope.launch {
                 val studentId = repository.getSession()?.selectedStudentId ?: return@launch
-                refreshWeek(studentId, date, showIndicator = false)
+                refreshWeek(studentId, date, showIndicator = false, force = false)
             }
         }
     }
@@ -182,23 +217,62 @@ class DiaryViewModel(
         selectDate(next)
     }
 
-    fun saveLessonNote(lessonId: String, text: String) {
+    fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long?) {
         viewModelScope.launch {
-            repository.saveLessonNote(lessonId, text)
+            repository.saveLessonNote(lessonId, text, reminderAtEpochMillis)
+            if (reminderAtEpochMillis != null && reminderAtEpochMillis > System.currentTimeMillis()) {
+                LessonNoteReminderScheduler.schedule(
+                    context = appContext,
+                    lessonId = lessonId,
+                    text = text.trim().ifBlank { "Заметка к уроку" },
+                    triggerAtMillis = reminderAtEpochMillis,
+                )
+                Toast.makeText(appContext, "Напоминание установлено", Toast.LENGTH_SHORT).show()
+            } else {
+                LessonNoteReminderScheduler.cancel(appContext, lessonId)
+            }
+        }
+    }
+
+    fun downloadAndOpenAttachment(attachment: Attachment) {
+        if (_downloadingAttachmentId.value != null) return
+        viewModelScope.launch {
+            _downloadingAttachmentId.value = attachment.id
+            when (val res = fileDownloader.download(attachment.url, attachment.title)) {
+                is DiaryResult.Success -> {
+                    val (uri, mime) = ExportManager.saveAttachmentToCache(appContext, res.data)
+                    val opened = ExportManager.openUri(appContext, uri, mime)
+                    if (!opened) {
+                        Toast.makeText(appContext, "Не найдено приложение для открытия файла", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                is DiaryResult.Failure -> {
+                    val msg = when (val e = res.error) {
+                        DiaryError.SessionExpired -> "Сессия истекла — войдите заново"
+                        DiaryError.NetworkUnavailable -> "Нет подключения к сети"
+                        is DiaryError.Unknown -> e.message ?: "Не удалось скачать файл"
+                        else -> "Не удалось скачать файл"
+                    }
+                    Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+            _downloadingAttachmentId.value = null
         }
     }
 
     fun selectStudent(studentId: String) {
         viewModelScope.launch {
             repository.selectStudent(studentId)
-            repository.bootstrapStudent(studentId)
+            repository.bootstrapStudent(studentId, force = true)
+            LessonAlarmScheduler.scheduleNext(appContext)
         }
     }
 
     fun refresh() {
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
-            refreshWeek(studentId, _selectedDate.value, showIndicator = true)
+            refreshWeek(studentId, _selectedDate.value, showIndicator = true, force = true)
+            LessonAlarmScheduler.scheduleNext(appContext)
         }
     }
 
@@ -216,17 +290,28 @@ class DiaryViewModel(
         }
     }
 
-    private suspend fun refreshWeek(studentId: String, date: LocalDate, showIndicator: Boolean) {
+    private suspend fun refreshWeek(studentId: String, date: LocalDate, showIndicator: Boolean, force: Boolean) {
         if (showIndicator) _isRefreshing.value = true
         val monday = DateFormatting.mondayOf(date)
-        repository.syncWeek(studentId, monday)
+        val result = repository.syncWeek(studentId, monday, force = force)
+        if (result.error is DiaryError.SessionExpired && silentEsiaRefresher.tryRefresh()) {
+            repository.syncWeek(studentId, monday, force = true)
+        }
         if (showIndicator) _isRefreshing.value = false
     }
 }
+
+private data class DiaryMetaBundle(
+    val syncStatus: ru.granit.diary.data.SyncStatus,
+    val notes: Map<String, LessonNoteEntity>,
+    val students: List<Student>,
+    val vacations: List<Period>,
+)
 
 private data class DiaryControls(
     val isRefreshing: Boolean,
     val selectedLessonId: String?,
     val currentPeriodId: String?,
     val activeStudentId: String?,
+    val downloadingAttachmentId: String?,
 )

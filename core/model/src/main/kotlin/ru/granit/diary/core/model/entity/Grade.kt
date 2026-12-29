@@ -22,6 +22,26 @@ data class Grade(
     val isAttendanceMark: Boolean = value == null,
 ) {
     val isNumeric: Boolean get() = value != null && value in 2..5
+    val normalizedRaw: String get() = rawValue.trim().lowercase()
+    val isAbsence: Boolean get() = normalizedRaw in ABSENCE_MARKS
+    val isExcusedAbsence: Boolean get() = normalizedRaw == "б" || normalizedRaw == "уп"
+    val isUnexcusedAbsence: Boolean get() = normalizedRaw == "н"
+    val isLate: Boolean get() = normalizedRaw == "о"
+    val isRemark: Boolean get() = normalizedRaw == "!"
+
+    val attendanceLabel: String?
+        get() = when (normalizedRaw) {
+            "н" -> "Пропуск"
+            "б" -> "Болезнь"
+            "уп" -> "Уважительная причина"
+            "о" -> "Опоздание"
+            "!" -> "Замечание"
+            else -> null
+        }
+
+    companion object {
+        val ABSENCE_MARKS = setOf("н", "б", "уп")
+    }
 }
 
 /**

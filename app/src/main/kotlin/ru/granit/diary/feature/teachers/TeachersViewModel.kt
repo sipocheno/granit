@@ -18,6 +18,7 @@ import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.model.entity.Teacher
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.data.DiarySnapshots
 
 data class TeacherSubjectStat(
     val subjectId: String,
@@ -59,28 +60,16 @@ class TeachersViewModel(
     private val _selectedTeacherId = MutableStateFlow<String?>(null)
     private val _isRefreshing = MutableStateFlow(false)
 
-    private val studentIdFlow = repository.sessionFlow
-        .map { it?.selectedStudentId }
-        .distinctUntilChanged()
+    private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
 
     private val teachersFlow = studentIdFlow.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else repository.observeTeachers(id)
     }
 
-    private val activePeriodFlow = combine(
-        studentIdFlow.flatMapLatest { id ->
-            if (id == null) flowOf(emptyList()) else repository.observePeriods(id)
-        },
-        repository.selectedPeriodIdFlow,
-    ) { periods, explicit ->
-        val ordered = periods.sortedWith(compareBy<Period> { it.type.ordinal }.thenBy { it.startDate }.thenBy { it.id })
-        ordered.firstOrNull { it.id == explicit }
-            ?: ordered.firstOrNull { it.isCurrent }
-            ?: ordered.firstOrNull()
-    }.distinctUntilChanged()
+    private val periodSelectionFlow = DiarySnapshots.academicPeriodSelectionFlow(repository, studentIdFlow)
 
-    private val gradesFlow = combine(studentIdFlow, activePeriodFlow) { sid, period ->
-        sid to period
+    private val gradesFlow = combine(studentIdFlow, periodSelectionFlow) { sid, sel ->
+        sid to sel.active
     }.flatMapLatest { (sid, period) ->
         if (sid == null || period == null) flowOf(emptyList())
         else repository.observeGradesInRange(sid, period.startDate, period.endDate)
@@ -89,10 +78,11 @@ class TeachersViewModel(
     val uiState: StateFlow<TeachersUiState> = combine(
         teachersFlow,
         gradesFlow,
-        activePeriodFlow,
+        periodSelectionFlow,
         combine(_query, _selectedTeacherId, _isRefreshing) { a, b, c -> Triple(a, b, c) },
         preferencesStore.preferencesFlow,
-    ) { teachers, grades, activePeriod, (query, selectedId, refreshing), prefs ->
+    ) { teachers, grades, sel, (query, selectedId, refreshing), prefs ->
+        val activePeriod = sel.active
         val q = query.trim().lowercase()
         val gradesBySubjectName = grades.groupBy { it.subjectName.lowercase() }
 
@@ -124,8 +114,8 @@ class TeachersViewModel(
                             subjectName = first.subjectName,
                             average = GradeCalculator.calculateAverage(list),
                             gradesCount = list.count { it.isNumeric },
-                            absencesCount = list.count { it.rawValue.equals("н", ignoreCase = true) },
-                            remarksCount = list.count { it.rawValue == "!" },
+                            absencesCount = list.count { it.isAbsence },
+                            remarksCount = list.count { it.isRemark },
                         )
                     }
                 }
@@ -133,8 +123,8 @@ class TeachersViewModel(
                     teacher = teacher,
                     average = GradeCalculator.calculateAverage(matchedGrades),
                     gradesCount = matchedGrades.count { it.isNumeric },
-                    absencesCount = matchedGrades.count { it.rawValue.equals("н", ignoreCase = true) },
-                    remarksCount = matchedGrades.count { it.rawValue == "!" },
+                    absencesCount = matchedGrades.count { it.isAbsence },
+                    remarksCount = matchedGrades.count { it.isRemark },
                     subjectStats = subjectStats,
                 )
             }
@@ -175,7 +165,7 @@ class TeachersViewModel(
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
             _isRefreshing.value = true
-            repository.syncTeachers(studentId)
+            repository.syncTeachers(studentId, force = true)
             _isRefreshing.value = false
         }
     }

@@ -1,9 +1,11 @@
 package ru.granit.diary.feature.settings
 
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -32,10 +38,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -43,9 +52,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.granit.diary.R
+import ru.granit.diary.core.model.calculator.WorkTypeWeights
+import ru.granit.diary.core.model.entity.BellPresets
 import ru.granit.diary.core.storage.prefs.GradeColorScheme
 import ru.granit.diary.core.storage.prefs.ThemeMode
 import ru.granit.diary.data.DateFormatting
+import ru.granit.diary.ui.components.GradeBadge
 import ru.granit.diary.ui.theme.tabular
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -61,12 +73,28 @@ fun SettingsScreen(
     val prefs = state.preferences
     val snackbarHostState = remember { SnackbarHostState() }
     val cacheClearedText = stringResource(R.string.settings_cache_cleared)
+    var weightsExpanded by remember { mutableStateOf(false) }
+    var bellsExpanded by remember { mutableStateOf(false) }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importBackupFromUri(uri)
+        }
+    }
 
     LaunchedEffect(state.cacheClearedSignal) {
         if (state.cacheClearedSignal) {
             snackbarHostState.showSnackbar(cacheClearedText)
             viewModel.consumeCacheCleared()
         }
+    }
+
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.consumeStatusMessage()
     }
 
     LaunchedEffect(state.loggedOutSignal) {
@@ -143,23 +171,110 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    // Живой пример цветов оценок для выбранной схемы
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(top = 4.dp),
                     ) {
-                        listOf("5" to 5, "4" to 4, "3" to 3, "2" to 2, "!" to null, "н" to null, "о" to null).forEach { (label, num) ->
-                            ru.granit.diary.ui.components.GradeBadge(
+                        listOf("5" to 5, "4" to 4, "3" to 3, "2" to 2, "!" to null, "н" to null, "б" to null, "о" to null).forEach { (label, num) ->
+                            GradeBadge(
                                 rawValue = label,
                                 numericValue = num,
-                                size = 34.dp,
+                                size = 32.dp,
                             )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    SwitchRow(
+                        title = stringResource(R.string.settings_advanced_mode),
+                        subtitle = stringResource(R.string.settings_advanced_mode_desc),
+                        checked = prefs.advancedModeEnabled,
+                        onCheckedChange = viewModel::setAdvancedMode,
+                    )
+                }
+            }
+
+            // 2. Коэффициенты по типам работ (ПРИОРИТЕТНАЯ ЗАДАЧА №1)
+            item(key = "work_type_weights") {
+                SettingsGroupCard(title = stringResource(R.string.settings_section_weights)) {
+                    Text(
+                        text = stringResource(R.string.settings_weights_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val previewList = if (weightsExpanded) state.workTypes else state.workTypes.take(5)
+                    previewList.forEach { typeName ->
+                        val normKey = WorkTypeWeights.normalize(typeName)
+                        val selectedWeight = prefs.workTypeWeights[normKey] ?: 1.0
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = typeName,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = WorkTypeWeights.formatWeight(selectedWeight),
+                                    style = MaterialTheme.typography.labelLarge.tabular().copy(fontWeight = FontWeight.Bold),
+                                    color = if (normKey in prefs.workTypeWeights) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                WorkTypeWeights.PRESET_WEIGHTS.forEach { preset ->
+                                    FilterChip(
+                                        selected = kotlin.math.abs(selectedWeight - preset) < 0.01,
+                                        onClick = { viewModel.setWorkTypeWeight(typeName, preset) },
+                                        label = {
+                                            Text(
+                                                text = WorkTypeWeights.formatWeight(preset),
+                                                style = MaterialTheme.typography.labelMedium.tabular(),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        if (typeName != previewList.last()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (state.workTypes.size > 5) {
+                            TextButton(onClick = { weightsExpanded = !weightsExpanded }) {
+                                Icon(
+                                    imageVector = if (weightsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                )
+                                Text(if (weightsExpanded) "Свернуть" else "Показать все (${state.workTypes.size})")
+                            }
+                        }
+                        if (prefs.workTypeWeights.isNotEmpty()) {
+                            TextButton(onClick = viewModel::resetWorkTypeWeights) {
+                                Text(stringResource(R.string.settings_weights_reset))
+                            }
                         }
                     }
                 }
             }
 
-            // 2. Учёба
+            // 3. Учёба
             item(key = "study") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_study)) {
                     Row(
@@ -183,10 +298,29 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    val sliderState = rememberSliderState(
+                        prefs.roundingThreshold.toFloat(),
+                        0,
+                        4.50f..4.85f,
+                    )
+                    LaunchedEffect(prefs.roundingThreshold, sliderState.isDragging) {
+                        if (!sliderState.isDragging) {
+                            val target = prefs.roundingThreshold.toFloat()
+                            if (kotlin.math.abs(sliderState.value - target) > 0.005f) {
+                                sliderState.value = target
+                            }
+                        }
+                    }
                     Slider(
-                        value = prefs.roundingThreshold.toFloat(),
-                        onValueChange = { viewModel.setRoundingThreshold((kotlin.math.round(it * 20) / 20.0)) },
-                        valueRange = 4.50f..4.85f,
+                        state = sliderState,
+                        onValueChange = { raw ->
+                            val snapped = (kotlin.math.round(raw * 20f) / 20f).coerceIn(4.50f, 4.85f)
+                            sliderState.value = snapped
+                        },
+                        onValueChangeFinished = {
+                            val snapped = (kotlin.math.round(sliderState.value * 20) / 20.0).coerceIn(4.50, 4.85)
+                            viewModel.setRoundingThreshold(snapped)
+                        },
                     )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -223,7 +357,10 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         listOf(15 * 60, 16 * 60, 17 * 60, 18 * 60).forEach { minutes ->
                             FilterChip(
                                 selected = prefs.autoSwitchTomorrowMinutes == minutes,
@@ -235,7 +372,76 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Уведомления
+            // 4. Расписание звонков (в расширенном режиме или если уже включено)
+            if (prefs.advancedModeEnabled || prefs.customBellsEnabled) {
+                item(key = "bells") {
+                    SettingsGroupCard(title = stringResource(R.string.settings_section_bells)) {
+                        SwitchRow(
+                            title = stringResource(R.string.settings_custom_bells),
+                            subtitle = stringResource(R.string.settings_custom_bells_desc),
+                            checked = prefs.customBellsEnabled,
+                            onCheckedChange = viewModel::setCustomBellsEnabled,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            FilterChip(
+                                selected = prefs.customBellsEnabled && prefs.customBells == BellPresets.STANDARD,
+                                onClick = { viewModel.applyBellPreset(BellPresets.STANDARD) },
+                                label = { Text("Обычные (45 мин)") },
+                            )
+                            FilterChip(
+                                selected = prefs.customBellsEnabled && prefs.customBells == BellPresets.SHORTENED,
+                                onClick = { viewModel.applyBellPreset(BellPresets.SHORTENED) },
+                                label = { Text("Сокращённые (35 мин)") },
+                            )
+                            FilterChip(
+                                selected = prefs.customBellsEnabled && prefs.customBells == BellPresets.SECOND_SHIFT,
+                                onClick = { viewModel.applyBellPreset(BellPresets.SECOND_SHIFT) },
+                                label = { Text("Вторая смена") },
+                            )
+                        }
+                        if (prefs.customBellsEnabled) {
+                            TextButton(onClick = { bellsExpanded = !bellsExpanded }) {
+                                Icon(
+                                    imageVector = if (bellsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                )
+                                Text(if (bellsExpanded) "Скрыть уроки" else "Настроить каждый урок")
+                            }
+                            if (bellsExpanded) {
+                                prefs.customBells.forEach { slot ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "${slot.number} урок",
+                                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(onClick = { viewModel.shiftBellSlot(slot.number, -5) }) {
+                                                Icon(Icons.Rounded.Remove, contentDescription = "Раньше на 5 мин")
+                                            }
+                                            Text(
+                                                text = "${DateFormatting.formatMinutesOfDay(slot.startMinutes)}–${DateFormatting.formatMinutesOfDay(slot.endMinutes)}",
+                                                style = MaterialTheme.typography.labelLarge.tabular().copy(fontWeight = FontWeight.SemiBold),
+                                            )
+                                            IconButton(onClick = { viewModel.shiftBellSlot(slot.number, 5) }) {
+                                                Icon(Icons.Rounded.Add, contentDescription = "Позже на 5 мин")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Уведомления
             item(key = "notifications") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_notifications)) {
                     SwitchRow(
@@ -244,6 +450,64 @@ fun SettingsScreen(
                         checked = prefs.notificationsEnabled,
                         onCheckedChange = viewModel::setNotificationsEnabled,
                     )
+
+                    if (prefs.notificationsEnabled) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            FilterChip(
+                                selected = prefs.notifyNewGrades,
+                                onClick = { viewModel.setNotifyNewGrades(!prefs.notifyNewGrades) },
+                                label = { Text(stringResource(R.string.settings_notify_grades)) },
+                            )
+                            FilterChip(
+                                selected = prefs.notifyRemarks,
+                                onClick = { viewModel.setNotifyRemarks(!prefs.notifyRemarks) },
+                                label = { Text(stringResource(R.string.settings_notify_remarks)) },
+                            )
+                            FilterChip(
+                                selected = prefs.notifyNewHomework,
+                                onClick = { viewModel.setNotifyNewHomework(!prefs.notifyNewHomework) },
+                                label = { Text(stringResource(R.string.settings_notify_homework)) },
+                            )
+                            FilterChip(
+                                selected = prefs.notifyScheduleChanges,
+                                onClick = { viewModel.setNotifyScheduleChanges(!prefs.notifyScheduleChanges) },
+                                label = { Text(stringResource(R.string.settings_notify_schedule)) },
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    SwitchRow(
+                        title = stringResource(R.string.settings_live_timer),
+                        subtitle = stringResource(R.string.settings_live_timer_desc),
+                        checked = prefs.liveLessonTimerEnabled,
+                        onCheckedChange = viewModel::setLiveLessonTimer,
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    SwitchRow(
+                        title = stringResource(R.string.settings_evening_digest),
+                        subtitle = stringResource(R.string.settings_evening_digest_desc),
+                        checked = prefs.eveningDigestEnabled,
+                        onCheckedChange = { viewModel.setEveningDigest(it) },
+                    )
+                    if (prefs.eveningDigestEnabled) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(18 * 60, 19 * 60, 20 * 60).forEach { mins ->
+                                FilterChip(
+                                    selected = prefs.eveningDigestMinutes == mins,
+                                    onClick = { viewModel.setEveningDigest(true, mins) },
+                                    label = { Text(DateFormatting.formatMinutesOfDay(mins)) },
+                                )
+                            }
+                        }
+                    }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
@@ -273,7 +537,28 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Аккаунт и данные
+            // 6. Экспорт и бэкап
+            item(key = "export") {
+                SettingsGroupCard(title = stringResource(R.string.settings_section_export)) {
+                    TextButton(onClick = viewModel::exportGradesPdf, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.settings_export_pdf), modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = viewModel::exportScheduleIcs, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.settings_export_ics), modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = viewModel::exportBackupJson, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.settings_export_backup), modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(
+                        onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.settings_import_backup), modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+
+            // 7. Аккаунт и данные
             item(key = "account") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_account)) {
                     state.activeStudent?.let { student ->

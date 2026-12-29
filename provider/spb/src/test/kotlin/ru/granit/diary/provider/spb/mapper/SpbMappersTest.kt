@@ -155,7 +155,7 @@ class SpbMappersTest {
     }
 
     @Test
-    fun `excludes vacation periods and picks informative homework text`() {
+    fun `classifies vacation periods separately and picks informative homework text`() {
         val periodsRaw = """
             {
               "data": {
@@ -168,8 +168,10 @@ class SpbMappersTest {
             }
         """.trimIndent()
         val periods = SpbMappers.parsePeriodsJson(periodsRaw)
-        assertEquals(2, periods.size)
-        assertTrue(periods.none { "каникул" in it.title.lowercase() })
+        assertEquals(3, periods.size)
+        assertEquals(2, periods.count { !it.isVacation })
+        assertEquals(1, periods.count { it.isVacation })
+        assertTrue(periods.none { it.isVacation && it.isCurrent })
 
         val hwRaw = """
             {
@@ -189,6 +191,31 @@ class SpbMappersTest {
         val hw = SpbMappers.parseHomeworkJson(hwRaw, studentId = "192908")
         assertEquals(1, hw.size)
         assertEquals("Workbook p. 45 ex. 2", hw.first().text)
+    }
+
+    @Test
+    fun `parses excused absence reasons and remark comments`() {
+        val raw = """
+            {
+              "data": {
+                "items": [
+                  { "subject_name": "Физика", "date": "18.12.2026", "estimate_value_name": "б", "comment": "Справка" },
+                  { "subject_name": "Алгебра", "date": "19.12.2026", "estimate_value_name": "уп", "comment": "Соревнования" },
+                  { "subject_name": "История", "date": "20.12.2026", "estimate_value_name": "н", "comment": "По болезни" },
+                  { "subject_name": "Химия", "date": "21.12.2026", "estimate_value_name": "Замечание", "teacher_comment": "Без тетради" }
+                ]
+              }
+            }
+        """.trimIndent()
+        val grades = SpbMappers.parseGradesJson(raw, fallbackPeriodId = "q2", studentId = "192908")
+        assertEquals(4, grades.size)
+        assertEquals("б", grades[0].rawValue)
+        assertTrue(grades[0].isExcusedAbsence)
+        assertEquals("уп", grades[1].rawValue)
+        assertTrue(grades[1].isExcusedAbsence)
+        assertEquals("б", grades[2].rawValue)
+        assertEquals("!", grades[3].rawValue)
+        assertEquals("Без тетради", grades[3].comment)
     }
 
     @Test

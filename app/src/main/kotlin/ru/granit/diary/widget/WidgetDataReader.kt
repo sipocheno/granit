@@ -11,6 +11,7 @@ import org.koin.core.component.inject
 import ru.granit.diary.core.model.calculator.GradeCalculator
 import ru.granit.diary.core.model.calculator.RussianPlural
 import ru.granit.diary.core.model.entity.Grade
+import ru.granit.diary.core.model.entity.Homework
 import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
@@ -32,6 +33,11 @@ data class AverageGradesSnapshot(
     val averageText: String,
     val periodTitle: String,
     val recentGrades: List<Grade>,
+)
+
+data class HomeworkWidgetSnapshot(
+    val headerTitle: String,
+    val items: List<Homework>,
 )
 
 /**
@@ -131,10 +137,41 @@ object WidgetDataReader : KoinComponent {
             )
         }
     }
+    suspend fun computeCurrentLessonProgressPercent(): Int? {
+        val studentId = repository.getSession()?.selectedStudentId ?: return null
+        val today = LocalDate.now()
+        val now = LocalTime.now()
+        val lessons = repository.getLessonsForDate(studentId, today).sortedBy { it.number }
+        val ongoing = lessons.firstOrNull { !now.isBefore(it.startTime) && now.isBefore(it.endTime) }
+            ?: return null
+        val totalSeconds = Duration.between(ongoing.startTime, ongoing.endTime).seconds.coerceAtLeast(1L)
+        val elapsedSeconds = Duration.between(ongoing.startTime, now).seconds.coerceIn(0L, totalSeconds)
+        return ((elapsedSeconds * 100L) / totalSeconds).toInt().coerceIn(0, 100)
+    }
+
+    suspend fun loadTomorrowHomework(): HomeworkWidgetSnapshot {
+        val studentId = repository.getSession()?.selectedStudentId
+            ?: return HomeworkWidgetSnapshot(headerTitle = "Домашка", items = emptyList())
+        val prefs = preferencesStore.getPreferences()
+        val today = LocalDate.now()
+        val now = LocalTime.now()
+        val todayLessons = repository.getLessonsForDate(studentId, today)
+        val lastEnd = todayLessons.maxOfOrNull { it.endTime }
+        val targetDate = if (todayLessons.isNotEmpty() && lastEnd != null && now.isBefore(lastEnd)) {
+            today
+        } else {
+            DateFormatting.nextSchoolDay(today, prefs.weekDays)
+        }
+        val items = repository.getHomeworksForDate(studentId, targetDate)
+            .sortedWith(compareBy<Homework> { it.isCompleted }.thenBy { it.subjectName })
+        val header = DateFormatting.homeworkSectionHeader(targetDate, today)
+        return HomeworkWidgetSnapshot(headerTitle = header, items = items)
+    }
+
     suspend fun loadAverageGrades(): AverageGradesSnapshot {
         val studentId = repository.getSession()?.selectedStudentId
             ?: return AverageGradesSnapshot(averageText = "—", periodTitle = "Гранит", recentGrades = emptyList())
-        val periods = repository.observePeriods(studentId).firstOrNull().orEmpty()
+        val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
         val current = periods.firstOrNull { it.isCurrent } ?: periods.firstOrNull()
         val grades = if (current != null) {
             repository.observeGradesInRange(studentId, current.startDate, current.endDate).firstOrNull().orEmpty()
@@ -162,6 +199,10 @@ object WidgetUpdater {
         }
         try {
             AverageGradesWidget().updateAll(context)
+        } catch (_: Exception) {
+        }
+        try {
+            HomeworkWidget().updateAll(context)
         } catch (_: Exception) {
         }
     }

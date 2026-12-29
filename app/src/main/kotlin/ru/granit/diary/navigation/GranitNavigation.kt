@@ -1,6 +1,12 @@
 package ru.granit.diary.navigation
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -10,16 +16,19 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -86,9 +95,40 @@ private enum class MainTab(
 fun GranitNavHost(
     isAuthorized: Boolean,
     initialTab: NavKey = DiaryRoute,
+    pendingDeepLink: NavKey? = null,
+    onConsumeDeepLink: () -> Unit = {},
 ) {
-    val startKey: NavKey = if (isAuthorized) initialTab else AuthRoute()
-    val backStack = rememberNavBackStack(startKey)
+    val startKeys: Array<NavKey> = when {
+        !isAuthorized -> arrayOf(AuthRoute())
+        initialTab is SubjectRoute -> arrayOf(DiaryRoute, initialTab)
+        initialTab == DiaryRoute -> arrayOf(DiaryRoute)
+        else -> arrayOf(DiaryRoute, initialTab)
+    }
+    val backStack = rememberNavBackStack(*startKeys)
+
+    LaunchedEffect(pendingDeepLink, isAuthorized) {
+        val target = pendingDeepLink ?: return@LaunchedEffect
+        if (!isAuthorized) {
+            onConsumeDeepLink()
+            return@LaunchedEffect
+        }
+        if (target is SubjectRoute) {
+            if (backStack.lastOrNull() != target) {
+                if (backStack.none { it == DiaryRoute }) {
+                    backStack.clear()
+                    backStack.add(DiaryRoute)
+                }
+                backStack.add(target)
+            }
+        } else {
+            backStack.clear()
+            backStack.add(DiaryRoute)
+            if (target != DiaryRoute) {
+                backStack.add(target)
+            }
+        }
+        onConsumeDeepLink()
+    }
     val currentKey = backStack.lastOrNull()
     val showBottomBar = currentKey == DiaryRoute ||
         currentKey == GradesRoute ||
@@ -96,137 +136,148 @@ fun GranitNavHost(
         currentKey == TeachersRoute ||
         currentKey == AnalyticsRoute
 
-    Scaffold(
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    MainTab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentKey == tab.route,
-                            onClick = {
-                                if (currentKey != tab.route) {
-                                    backStack.clear()
-                                    backStack.add(DiaryRoute)
-                                    if (tab.route != DiaryRoute) {
-                                        backStack.add(tab.route)
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isNarrow = maxWidth < 380.dp
+        Scaffold(
+            bottomBar = {
+                if (showBottomBar) {
+                    NavigationBar {
+                        MainTab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = currentKey == tab.route,
+                                onClick = {
+                                    if (currentKey != tab.route) {
+                                        backStack.clear()
+                                        backStack.add(DiaryRoute)
+                                        if (tab.route != DiaryRoute) {
+                                            backStack.add(tab.route)
+                                        }
                                     }
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
-                            label = {
-                                Text(
-                                    text = stringResource(tab.labelRes),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                        )
+                                },
+                                icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(tab.labelRes),
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = if (isNarrow) 10.sp else 12.sp,
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = if (showBottomBar) innerPadding.calculateBottomPadding() else 0.dp),
+            ) {
+                val quickFade: ContentTransform =
+                    fadeIn(animationSpec = tween(140)) togetherWith fadeOut(animationSpec = tween(110))
+                NavDisplay(
+                    backStack = backStack,
+                    onBack = {
+                        if (backStack.size > 1) {
+                            backStack.removeLastOrNull()
+                        }
+                    },
+                    transitionSpec = { quickFade },
+                    popTransitionSpec = { quickFade },
+                    predictivePopTransitionSpec = { quickFade },
+                    entryDecorators = listOf(
+                        rememberSaveableStateHolderNavEntryDecorator(),
+                        rememberViewModelStoreNavEntryDecorator(),
+                    ),
+                    entryProvider = entryProvider {
+                        entry<AuthRoute> { route ->
+                            AuthScreen(
+                                viewModel = koinViewModel(),
+                                pickStudentOnly = route.pickStudentOnly,
+                                onAuthenticated = {
+                                    backStack.clear()
+                                    backStack.add(DiaryRoute)
+                                },
+                                onCancel = if (route.pickStudentOnly || route.isReLogin) {
+                                    { backStack.removeLastOrNull() }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                        entry<DiaryRoute> {
+                            DiaryScreen(
+                                viewModel = koinViewModel(),
+                                onOpenSettings = { backStack.add(SettingsRoute) },
+                                onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
+                                onOpenSubject = { id, name, periodId ->
+                                    backStack.add(SubjectRoute(id, name, periodId))
+                                },
+                            )
+                        }
+                        entry<GradesRoute> {
+                            GradesScreen(
+                                viewModel = koinViewModel(),
+                                onOpenSettings = { backStack.add(SettingsRoute) },
+                                onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
+                                onOpenSubject = { id, name, periodId ->
+                                    backStack.add(SubjectRoute(id, name, periodId))
+                                },
+                            )
+                        }
+                        entry<HomeworkRoute> {
+                            HomeworkScreen(
+                                viewModel = koinViewModel(),
+                                onOpenSettings = { backStack.add(SettingsRoute) },
+                                onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
+                            )
+                        }
+                        entry<TeachersRoute> {
+                            TeachersScreen(
+                                viewModel = koinViewModel(),
+                                onOpenSettings = { backStack.add(SettingsRoute) },
+                                onOpenSubject = { id, name, periodId ->
+                                    backStack.add(SubjectRoute(id, name, periodId))
+                                },
+                            )
+                        }
+                        entry<AnalyticsRoute> {
+                            AnalyticsScreen(
+                                viewModel = koinViewModel(),
+                                onOpenSettings = { backStack.add(SettingsRoute) },
+                                onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
+                                onOpenSubject = { id, name, periodId ->
+                                    backStack.add(SubjectRoute(id, name, periodId))
+                                },
+                            )
+                        }
+                        entry<SubjectRoute> { route ->
+                            SubjectScreen(
+                                viewModel = koinViewModel(
+                                    parameters = { parametersOf(route.subjectId, route.subjectName, route.periodId) },
+                                ),
+                                onBack = { backStack.removeLastOrNull() },
+                            )
+                        }
+                        entry<SettingsRoute> {
+                            SettingsScreen(
+                                viewModel = koinViewModel(),
+                                onBack = { backStack.removeLastOrNull() },
+                                onOpenReLogin = { backStack.add(AuthRoute(isReLogin = true)) },
+                                onOpenSwitchStudent = { backStack.add(AuthRoute(pickStudentOnly = true)) },
+                                onLoggedOut = {
+                                    backStack.clear()
+                                    backStack.add(AuthRoute())
+                                },
+                            )
+                        }
+                    },
+                )
             }
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = if (showBottomBar) innerPadding.calculateBottomPadding() else 0.dp),
-        ) {
-            NavDisplay(
-                backStack = backStack,
-                onBack = {
-                    if (backStack.size > 1) {
-                        backStack.removeLastOrNull()
-                    }
-                },
-                entryDecorators = listOf(
-                    rememberSaveableStateHolderNavEntryDecorator(),
-                    rememberViewModelStoreNavEntryDecorator(),
-                ),
-                entryProvider = entryProvider {
-                    entry<AuthRoute> { route ->
-                        AuthScreen(
-                            viewModel = koinViewModel(),
-                            pickStudentOnly = route.pickStudentOnly,
-                            onAuthenticated = {
-                                backStack.clear()
-                                backStack.add(DiaryRoute)
-                            },
-                            onCancel = if (route.pickStudentOnly || route.isReLogin) {
-                                { backStack.removeLastOrNull() }
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                    entry<DiaryRoute> {
-                        DiaryScreen(
-                            viewModel = koinViewModel(),
-                            onOpenSettings = { backStack.add(SettingsRoute) },
-                            onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
-                            onOpenSubject = { id, name, periodId ->
-                                backStack.add(SubjectRoute(id, name, periodId))
-                            },
-                        )
-                    }
-                    entry<GradesRoute> {
-                        GradesScreen(
-                            viewModel = koinViewModel(),
-                            onOpenSettings = { backStack.add(SettingsRoute) },
-                            onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
-                            onOpenSubject = { id, name, periodId ->
-                                backStack.add(SubjectRoute(id, name, periodId))
-                            },
-                        )
-                    }
-                    entry<HomeworkRoute> {
-                        HomeworkScreen(
-                            viewModel = koinViewModel(),
-                            onOpenSettings = { backStack.add(SettingsRoute) },
-                            onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
-                        )
-                    }
-                    entry<TeachersRoute> {
-                        TeachersScreen(
-                            viewModel = koinViewModel(),
-                            onOpenSettings = { backStack.add(SettingsRoute) },
-                            onOpenSubject = { id, name, periodId ->
-                                backStack.add(SubjectRoute(id, name, periodId))
-                            },
-                        )
-                    }
-                    entry<AnalyticsRoute> {
-                        AnalyticsScreen(
-                            viewModel = koinViewModel(),
-                            onOpenSettings = { backStack.add(SettingsRoute) },
-                            onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
-                            onOpenSubject = { id, name, periodId ->
-                                backStack.add(SubjectRoute(id, name, periodId))
-                            },
-                        )
-                    }
-                    entry<SubjectRoute> { route ->
-                        SubjectScreen(
-                            viewModel = koinViewModel(
-                                parameters = { parametersOf(route.subjectId, route.subjectName, route.periodId) },
-                            ),
-                            onBack = { backStack.removeLastOrNull() },
-                        )
-                    }
-                    entry<SettingsRoute> {
-                        SettingsScreen(
-                            viewModel = koinViewModel(),
-                            onBack = { backStack.removeLastOrNull() },
-                            onOpenReLogin = { backStack.add(AuthRoute(isReLogin = true)) },
-                            onOpenSwitchStudent = { backStack.add(AuthRoute(pickStudentOnly = true)) },
-                            onLoggedOut = {
-                                backStack.clear()
-                                backStack.add(AuthRoute())
-                            },
-                        )
-                    }
-                },
-            )
         }
     }
 }

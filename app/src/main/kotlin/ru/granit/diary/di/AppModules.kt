@@ -22,9 +22,12 @@ import ru.granit.diary.feature.settings.SettingsViewModel
 import ru.granit.diary.feature.subject.SubjectViewModel
 import ru.granit.diary.feature.teachers.TeachersViewModel
 import ru.granit.diary.provider.spb.api.SpbApiClient
+import ru.granit.diary.provider.spb.api.SpbFileDownloader
 import ru.granit.diary.provider.spb.mock.FakeSpbRemoteSource
+import ru.granit.diary.sync.EveningDigestWorker
 import ru.granit.diary.sync.GradesSyncWorker
 import ru.granit.diary.sync.NotificationHelper
+import ru.granit.diary.sync.SilentEsiaRefresher
 
 private val RealSourceQualifier = named("spbReal")
 private val DemoSourceQualifier = named("spbDemo")
@@ -39,6 +42,7 @@ val storageModule = module {
 val spbModule = module {
     single<DiaryRemoteSource>(RealSourceQualifier) { SpbApiClient(get()) }
     single<DiaryRemoteSource>(DemoSourceQualifier) { FakeSpbRemoteSource() }
+    single { SpbFileDownloader(get()) }
 }
 
 val repositoryModule = module {
@@ -46,6 +50,7 @@ val repositoryModule = module {
         DiaryRepositoryImpl(
             database = get(),
             sessionStorage = get(),
+            preferencesStore = get(),
             realSource = get(RealSourceQualifier),
             demoSource = get(DemoSourceQualifier),
         )
@@ -54,11 +59,13 @@ val repositoryModule = module {
 
 val featureModule = module {
     single { NotificationHelper(androidContext()) }
+    single { SilentEsiaRefresher(androidContext(), get()) }
     worker { GradesSyncWorker(androidContext(), get(), get(), get(), get()) }
+    worker { EveningDigestWorker(androidContext(), get(), get(), get(), get()) }
     viewModel { AuthViewModel(get()) }
-    viewModel { DiaryViewModel(get(), get()) }
+    viewModel { DiaryViewModel(androidContext(), get(), get(), get(), get()) }
     viewModel { GradesViewModel(get(), get()) }
-    viewModel { HomeworkViewModel(get(), get()) }
+    viewModel { HomeworkViewModel(androidContext(), get(), get(), get()) }
     viewModel { TeachersViewModel(get(), get()) }
     viewModel { AnalyticsViewModel(get(), get()) }
     viewModel { SettingsViewModel(androidContext(), get(), get()) }

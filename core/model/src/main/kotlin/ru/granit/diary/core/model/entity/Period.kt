@@ -6,10 +6,11 @@ enum class PeriodType {
     QUARTER,
     SEMESTER,
     YEAR,
+    VACATION,
 }
 
 /**
- * Учебный период (четверть, полугодие или год).
+ * Учебный период (четверть, полугодие, год или каникулы).
  */
 data class Period(
     val id: String,
@@ -19,4 +20,6 @@ data class Period(
     val startDate: LocalDate,
     val endDate: LocalDate,
     val isCurrent: Boolean = false,
-)
+) {
+    val isVacation: Boolean get() = type == PeriodType.VACATION
+}

@@ -15,18 +15,31 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ru.granit.diary.core.model.calculator.AcademicCalendarCalculator
+import ru.granit.diary.core.model.calculator.AcademicCalendarSnapshot
 import ru.granit.diary.core.model.calculator.AnalyticsCalculator
 import ru.granit.diary.core.model.calculator.AnalyticsReport
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.data.DiarySnapshots
+
+enum class AnalyticsSection(val label: String) {
+    OVERVIEW("Обзор"),
+    SUBJECTS("Предметы"),
+    TIME("Время"),
+    STUDY("Учёба"),
+}
 
 data class AnalyticsUiState(
     val periods: List<Period> = emptyList(),
     val selectedPeriodId: String? = null,
+    val selectedSection: AnalyticsSection = AnalyticsSection.OVERVIEW,
+    val advancedModeEnabled: Boolean = false,
     val roundingThreshold: Double = 4.50,
     val report: AnalyticsReport? = null,
+    val calendar: AcademicCalendarSnapshot? = null,
     val isRefreshing: Boolean = false,
     val syncError: DiaryError? = null,
     val lastSyncEpochMillis: Long? = null,
@@ -39,52 +52,38 @@ class AnalyticsViewModel(
 ) : ViewModel() {
 
     private val _isRefreshing = MutableStateFlow(false)
+    private val _selectedSection = MutableStateFlow(AnalyticsSection.OVERVIEW)
 
-    private val studentIdFlow = repository.sessionFlow
-        .map { it?.selectedStudentId }
-        .distinctUntilChanged()
+    private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
+    private val periodSelectionFlow = DiarySnapshots.academicPeriodSelectionFlow(repository, studentIdFlow)
 
-    private val periodsFlow = studentIdFlow.flatMapLatest { id ->
-        if (id == null) flowOf(emptyList()) else repository.observePeriods(id)
-    }.map { periods ->
-        periods.sortedWith(compareBy<Period> { it.type.ordinal }.thenBy { it.startDate }.thenBy { it.id })
+    private val allPeriodsFlow = studentIdFlow.flatMapLatest { sid ->
+        if (sid == null) flowOf(emptyList()) else repository.observePeriods(sid)
     }
 
-    private val activePeriodPairFlow = combine(periodsFlow, repository.selectedPeriodIdFlow) { ordered, explicit ->
-        val active = ordered.firstOrNull { it.id == explicit }
-            ?: ordered.firstOrNull { it.isCurrent }
-            ?: ordered.firstOrNull()
-        val prev = active?.let { current ->
-            ordered
-                .filter { it.type == current.type && it.endDate.isBefore(current.startDate) }
-                .maxByOrNull { it.endDate }
-        }
-        active to prev
-    }.distinctUntilChanged()
-
-    private val periodGradesFlow = combine(studentIdFlow, activePeriodPairFlow) { sid, (active, _) ->
-        sid to active
+    private val periodGradesFlow = combine(studentIdFlow, periodSelectionFlow) { sid, sel ->
+        sid to sel.active
     }.flatMapLatest { (sid, period) ->
         if (sid == null || period == null) flowOf(emptyList())
         else repository.observeGradesInRange(sid, period.startDate, period.endDate)
     }
 
-    private val prevGradesFlow = combine(studentIdFlow, activePeriodPairFlow) { sid, (_, prev) ->
-        sid to prev
+    private val prevGradesFlow = combine(studentIdFlow, periodSelectionFlow) { sid, sel ->
+        sid to sel.previous
     }.flatMapLatest { (sid, prev) ->
         if (sid == null || prev == null) flowOf(emptyList())
         else repository.observeGradesInRange(sid, prev.startDate, prev.endDate)
     }
 
-    private val finalsFlow = combine(studentIdFlow, activePeriodPairFlow) { sid, (active, _) ->
-        sid to active?.id
+    private val finalsFlow = combine(studentIdFlow, periodSelectionFlow) { sid, sel ->
+        sid to sel.active?.id
     }.flatMapLatest { (sid, pid) ->
         if (sid == null || pid == null) flowOf(emptyList())
         else repository.observeFinalGrades(sid, pid)
     }
 
-    private val lessonsFlow = combine(studentIdFlow, activePeriodPairFlow) { sid, (active, _) ->
-        sid to active
+    private val lessonsFlow = combine(studentIdFlow, periodSelectionFlow) { sid, sel ->
+        sid to sel.active
     }.flatMapLatest { (sid, period) ->
         if (sid == null || period == null) flowOf(emptyList())
         else repository.observeLessonsInRange(sid, period.startDate, period.endDate)
@@ -95,16 +94,19 @@ class AnalyticsViewModel(
     }
 
     private val teachersCountFlow = studentIdFlow.flatMapLatest { sid ->
-        if (sid == null) flowOf(0) else repository.observeTeachers(sid).map { it.size }
+        if (sid == null) flowOf(0) else repository.observeTeachers(sid).map { it.size }.distinctUntilChanged()
     }
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
-        combine(periodsFlow, activePeriodPairFlow) { periods, pair -> periods to pair },
+        combine(periodSelectionFlow, allPeriodsFlow, _selectedSection) { sel, allP, section ->
+            Triple(sel, allP, section)
+        },
         combine(periodGradesFlow, prevGradesFlow, finalsFlow) { g, p, f -> Triple(g, p, f) },
         combine(lessonsFlow, homeworksFlow, teachersCountFlow) { l, h, t -> Triple(l, h, t) },
         combine(preferencesStore.preferencesFlow, _isRefreshing, repository.observeSyncStatus()) { pr, r, s -> Triple(pr, r, s) },
-    ) { (periods, pair), (grades, prevGrades, finals), (lessons, homeworks, teachersCount), (prefs, refreshing, syncStatus) ->
-        val (active, prev) = pair
+    ) { (sel, allPeriods, section), (grades, prevGrades, finals), (lessons, homeworks, teachersCount), (prefs, refreshing, syncStatus) ->
+        val active = sel.active
+        val prev = sel.previous
         val filteredHomeworks = if (active != null) {
             homeworks.filter { !it.date.isBefore(active.startDate) && !it.date.isAfter(active.endDate) }
         } else {
@@ -124,11 +126,19 @@ class AnalyticsViewModel(
         } else {
             null
         }
+        val effectiveSection = if (!prefs.advancedModeEnabled && section in listOf(AnalyticsSection.TIME, AnalyticsSection.STUDY)) {
+            AnalyticsSection.OVERVIEW
+        } else {
+            section
+        }
         AnalyticsUiState(
-            periods = periods,
+            periods = sel.periods,
             selectedPeriodId = active?.id,
+            selectedSection = effectiveSection,
+            advancedModeEnabled = prefs.advancedModeEnabled,
             roundingThreshold = prefs.roundingThreshold,
             report = report,
+            calendar = AcademicCalendarCalculator.compute(allPeriods),
             isRefreshing = refreshing,
             syncError = syncStatus.lastError,
             lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,
@@ -143,8 +153,12 @@ class AnalyticsViewModel(
         repository.setSelectedPeriodId(period.id)
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
-            repository.syncGrades(studentId, period, detectNewGrades = false)
+            repository.syncGrades(studentId, period, detectNewGrades = false, force = false)
         }
+    }
+
+    fun selectSection(section: AnalyticsSection) {
+        _selectedSection.value = section
     }
 
     fun refresh() {
@@ -153,8 +167,9 @@ class AnalyticsViewModel(
             val state = uiState.value
             val period = state.periods.firstOrNull { it.id == state.selectedPeriodId } ?: return@launch
             _isRefreshing.value = true
-            repository.syncGrades(studentId, period, detectNewGrades = false)
-            repository.syncTeachers(studentId)
+            repository.syncGrades(studentId, period, detectNewGrades = false, force = true)
+            repository.syncTeachers(studentId, force = true)
+            repository.syncPeriods(studentId, force = true)
             _isRefreshing.value = false
         }
     }

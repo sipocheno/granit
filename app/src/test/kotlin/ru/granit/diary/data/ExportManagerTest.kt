@@ -1,0 +1,33 @@
+package ru.granit.diary.data
+
+import java.time.LocalDate
+import java.time.LocalTime
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import ru.granit.diary.core.model.entity.Lesson
+
+class ExportManagerTest {
+
+    @Test
+    fun `buildIcsContent emits valid VCALENDAR and VEVENT fields`() {
+        val lesson = Lesson(
+            id = "lesson-42",
+            date = LocalDate.of(2026, 12, 29),
+            number = 2,
+            startTime = LocalTime.of(9, 55),
+            endTime = LocalTime.of(10, 40),
+            subjectId = "phy",
+            subjectName = "Физика",
+            teacherName = "Морозов А. С.",
+            room = "212",
+            topic = "Закон сохранения импульса",
+        )
+        val ics = ExportManager.buildIcsContent(listOf(lesson), "Алексей")
+        assertTrue("BEGIN:VCALENDAR" in ics)
+        assertTrue("BEGIN:VEVENT" in ics)
+        assertTrue("UID:lesson-42@granit.diary" in ics)
+        assertTrue("SUMMARY:2. Физика" in ics)
+        assertTrue("LOCATION:Каб. 212" in ics)
+        assertTrue("END:VCALENDAR" in ics)
+    }
+}

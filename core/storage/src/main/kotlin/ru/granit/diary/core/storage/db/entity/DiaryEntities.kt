@@ -147,4 +147,5 @@ data class LessonNoteEntity(
     @PrimaryKey val lessonId: String,
     val text: String,
     val updatedAtEpochMillis: Long,
+    val reminderAtEpochMillis: Long? = null,
 )

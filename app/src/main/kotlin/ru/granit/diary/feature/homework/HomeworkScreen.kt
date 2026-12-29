@@ -49,8 +49,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -117,69 +118,17 @@ fun HomeworkScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // Полоса прокрутки по дням (как в «Дневнике»)
+            // Общая полоса прокрутки по дням
             if (state.dayStripDates.isNotEmpty()) {
-                val stripState = rememberLazyListState()
                 val today = remember { LocalDate.now() }
-                LaunchedEffect(state.dayStripDates.size) {
-                    val todayIdx = state.dayStripDates.indexOf(today)
-                    if (todayIdx > 0) stripState.scrollToItem((todayIdx - 2).coerceAtLeast(0))
-                }
-                val gradePalette = LocalGradePalette.current
-                LazyRow(
-                    state = stripState,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(state.dayStripDates, key = { it.toEpochDay() }) { date ->
-                        val isSelected = date == state.selectedDate
-                        val isToday = date == today
-                        val hasUndone = date in state.datesWithUndoneHomework
-                        val bgColor = when {
-                            isSelected -> MaterialTheme.colorScheme.primary
-                            isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                            else -> MaterialTheme.colorScheme.surfaceContainerLow
-                        }
-                        val fgColor = when {
-                            isSelected -> MaterialTheme.colorScheme.onPrimary
-                            isToday -> MaterialTheme.colorScheme.onPrimaryContainer
-                            else -> MaterialTheme.colorScheme.onSurface
-                        }
-                        Column(
-                            modifier = Modifier
-                                .width(50.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(bgColor)
-                                .clickable { viewModel.selectDate(date) }
-                                .padding(vertical = 7.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = DateFormatting.shortWeekday(date),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = fgColor.copy(alpha = if (isSelected) 0.85f else 0.7f),
-                            )
-                            Text(
-                                text = date.dayOfMonth.toString(),
-                                style = MaterialTheme.typography.titleSmall.tabular().copy(
-                                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
-                                ),
-                                color = fgColor,
-                            )
-                            Box(modifier = Modifier.height(5.dp), contentAlignment = Alignment.Center) {
-                                if (hasUndone) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(4.5.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isSelected) fgColor else gradePalette.three.content),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                ru.granit.diary.ui.components.HorizontalDayStrip(
+                    dates = state.dayStripDates,
+                    selectedDate = state.selectedDate,
+                    today = today,
+                    onSelectDate = viewModel::selectDate,
+                    secondaryDotDates = state.datesWithUndoneHomework,
+                    autoScrollToTarget = today,
+                )
             }
 
             LazyRow(
@@ -254,13 +203,11 @@ fun HomeworkScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(32.dp),
+                            .padding(24.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = stringResource(R.string.homework_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ru.granit.diary.ui.components.EmptyStateCard(
+                            title = stringResource(R.string.homework_empty),
                         )
                     }
                 } else {
@@ -288,6 +235,8 @@ fun HomeworkScreen(
                             items(items, key = { it.id }) { hw ->
                                 HomeworkItemCard(
                                     homework = hw,
+                                    downloadingAttachmentId = state.downloadingAttachmentId,
+                                    onDownloadAttachment = viewModel::downloadAndOpenAttachment,
                                     onToggle = { checked -> viewModel.toggleCompleted(hw.id, checked) },
                                     onDelete = if (hw.isPersonal) {
                                         { viewModel.deletePersonalHomework(hw.id) }
@@ -317,6 +266,8 @@ fun HomeworkScreen(
 @Composable
 private fun HomeworkItemCard(
     homework: Homework,
+    downloadingAttachmentId: String?,
+    onDownloadAttachment: (ru.granit.diary.core.model.entity.Attachment) -> Unit,
     onToggle: (Boolean) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
@@ -387,6 +338,38 @@ private fun HomeworkItemCard(
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (homework.attachments.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    homework.attachments.forEach { file ->
+                        val loading = downloadingAttachmentId == file.id
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            onClick = { onDownloadAttachment(file) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AttachFile,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = if (loading) "Загрузка: ${file.title}" else file.title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
             }
             if (onDelete != null) {
                 IconButton(onClick = onDelete) {
@@ -408,7 +391,10 @@ private fun AddPersonalHomeworkSheet(
     onDismiss: () -> Unit,
     onSave: (SubjectOption, LocalDate, String) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        SheetValue.Hidden,
+        setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     var selectedSubject by remember { mutableStateOf(subjects.first()) }
     var subjectMenuOpen by remember { mutableStateOf(false) }
     var selectedDate by remember { mutableStateOf(LocalDate.now().plusDays(1)) }

@@ -32,7 +32,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,25 +53,37 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
 import ru.granit.diary.R
+import ru.granit.diary.core.model.entity.Attachment
 import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.ui.components.GradeBadge
 import ru.granit.diary.ui.theme.tabular
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LessonDetailsSheet(
     lesson: Lesson,
     noteText: String,
-    onSaveNote: (String) -> Unit,
+    reminderAtEpochMillis: Long?,
+    downloadingAttachmentId: String?,
+    onSaveNote: (text: String, reminderAtEpochMillis: Long?) -> Unit,
+    onDownloadAttachment: (Attachment) -> Unit,
     onDismiss: () -> Unit,
     onToggleHomework: (homeworkId: String, completed: Boolean) -> Unit,
     onOpenSubject: (subjectId: String, subjectName: String) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        SheetValue.Hidden,
+        setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     val uriHandler = LocalUriHandler.current
     var draftNote by remember(lesson.id, noteText) { mutableStateOf(noteText) }
+    var draftReminder by remember(lesson.id, reminderAtEpochMillis) { mutableStateOf(reminderAtEpochMillis) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -226,15 +243,11 @@ fun LessonDetailsSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 hw.attachments.forEach { file ->
+                                    val isDownloading = downloadingAttachmentId == file.id
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        onClick = {
-                                            try {
-                                                uriHandler.openUri(file.url)
-                                            } catch (_: Exception) {
-                                            }
-                                        },
+                                        onClick = { onDownloadAttachment(file) },
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Row(
@@ -242,12 +255,19 @@ fun LessonDetailsSheet(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AttachFile,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
-                                                tint = MaterialTheme.colorScheme.primary,
-                                            )
+                                            if (isDownloading) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AttachFile,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = file.title,
@@ -312,12 +332,65 @@ fun LessonDetailsSheet(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (draftNote.trim() != noteText.trim()) {
+                val zone = remember { ZoneId.systemDefault() }
+                val today18 = remember(lesson.id) {
+                    LocalDateTime.of(java.time.LocalDate.now(), LocalTime.of(18, 0))
+                        .atZone(zone).toInstant().toEpochMilli()
+                }
+                val tomorrow8 = remember(lesson.id) {
+                    LocalDateTime.of(java.time.LocalDate.now().plusDays(1), LocalTime.of(8, 0))
+                        .atZone(zone).toInstant().toEpochMilli()
+                }
+                val beforeLesson = remember(lesson.id) {
+                    LocalDateTime.of(lesson.date, lesson.startTime).minusMinutes(30)
+                        .atZone(zone).toInstant().toEpochMilli()
+                }
+                val nowMillis = System.currentTimeMillis()
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = draftReminder == null,
+                        onClick = { draftReminder = null },
+                        label = { Text("Без напоминания") },
+                    )
+                    if (today18 > nowMillis) {
+                        FilterChip(
+                            selected = draftReminder == today18,
+                            onClick = { draftReminder = today18 },
+                            label = { Text("Сегодня 18:00") },
+                        )
+                    }
+                    if (tomorrow8 > nowMillis) {
+                        FilterChip(
+                            selected = draftReminder == tomorrow8,
+                            onClick = { draftReminder = tomorrow8 },
+                            label = { Text("Завтра 08:00") },
+                        )
+                    }
+                    if (beforeLesson > nowMillis) {
+                        FilterChip(
+                            selected = draftReminder == beforeLesson,
+                            onClick = { draftReminder = beforeLesson },
+                            label = { Text("За 30 мин до урока") },
+                        )
+                    }
+                }
+                draftReminder?.let { millis ->
+                    val dt = Instant.ofEpochMilli(millis).atZone(zone).toLocalDateTime()
+                    Text(
+                        text = "Напомнит: ${DateFormatting.weekdayAndDate(dt.toLocalDate())} в ${DateFormatting.formatTime(dt.toLocalTime())}",
+                        style = MaterialTheme.typography.labelSmall.tabular(),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (draftNote.trim() != noteText.trim() || draftReminder != reminderAtEpochMillis) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        TextButton(onClick = { onSaveNote(draftNote) }) {
+                        TextButton(onClick = { onSaveNote(draftNote, draftReminder) }) {
                             Text(stringResource(R.string.action_save))
                         }
                     }

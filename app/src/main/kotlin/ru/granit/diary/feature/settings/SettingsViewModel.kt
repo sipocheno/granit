@@ -1,32 +1,58 @@
 package ru.granit.diary.feature.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ru.granit.diary.core.model.calculator.GradeCalculator
+import ru.granit.diary.core.model.calculator.WorkTypeWeights
 import ru.granit.diary.core.model.contract.DiaryError
+import ru.granit.diary.core.model.entity.BellSlot
 import ru.granit.diary.core.model.entity.Student
 import ru.granit.diary.core.storage.prefs.GradeColorScheme
 import ru.granit.diary.core.storage.prefs.ThemeMode
 import ru.granit.diary.core.storage.prefs.UserPreferences
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.data.DiarySnapshots
+import ru.granit.diary.data.ExportManager
+import ru.granit.diary.data.PdfSubjectRow
+import ru.granit.diary.sync.EveningDigestScheduler
+import ru.granit.diary.sync.LessonAlarmScheduler
+import ru.granit.diary.sync.NotificationHelper
 import ru.granit.diary.sync.SyncScheduler
+import ru.granit.diary.widget.WidgetDataReader
+import ru.granit.diary.widget.WidgetUpdater
 
 data class SettingsUiState(
     val preferences: UserPreferences = UserPreferences(),
     val activeStudent: Student? = null,
+    val workTypes: List<String> = WorkTypeWeights.DEFAULT_WORK_TYPES,
     val isDemoMode: Boolean = false,
     val sessionExpired: Boolean = false,
     val cacheClearedSignal: Boolean = false,
     val loggedOutSignal: Boolean = false,
+    val statusMessage: String? = null,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModel(
     private val appContext: Context,
     private val repository: DiaryRepository,
@@ -35,23 +61,33 @@ class SettingsViewModel(
 
     private val _cacheCleared = MutableStateFlow(false)
     private val _loggedOut = MutableStateFlow(false)
+    private val _statusMessage = MutableStateFlow<String?>(null)
+
+    private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
+    private val workTypesFlow = studentIdFlow.flatMapLatest { sid ->
+        if (sid == null) flowOf(emptyList()) else repository.observeDistinctWorkTypes(sid)
+    }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesStore.preferencesFlow,
         repository.sessionFlow,
         repository.observeStudents(),
-        repository.observeSyncStatus(),
-        combine(_cacheCleared, _loggedOut) { a, b -> a to b },
-    ) { prefs, session, students, syncStatus, (cleared, loggedOut) ->
+        workTypesFlow,
+        combine(repository.observeSyncStatus(), _cacheCleared, _loggedOut, _statusMessage) { sync, c, l, m ->
+            SettingsSignals(sync.lastError is DiaryError.SessionExpired, c, l, m)
+        },
+    ) { prefs, session, students, discoveredTypes, signals ->
         val activeStudent = students.firstOrNull { it.id == session?.selectedStudentId }
             ?: students.firstOrNull()
         SettingsUiState(
             preferences = prefs,
             activeStudent = activeStudent,
+            workTypes = WorkTypeWeights.mergeWorkTypeNames(discoveredTypes),
             isDemoMode = session?.isDemoMode == true,
-            sessionExpired = syncStatus.lastError is DiaryError.SessionExpired,
-            cacheClearedSignal = cleared,
-            loggedOutSignal = loggedOut,
+            sessionExpired = signals.sessionExpired,
+            cacheClearedSignal = signals.cacheCleared,
+            loggedOutSignal = signals.loggedOut,
+            statusMessage = signals.statusMessage,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -86,11 +122,107 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesStore.setAutoSwitchTomorrowMinutes(minutes) }
     }
 
+    fun setAdvancedMode(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setAdvancedModeEnabled(enabled) }
+    }
+
+    fun setWorkTypeWeight(workType: String, weight: Double?) {
+        viewModelScope.launch {
+            preferencesStore.setWorkTypeWeight(workType, weight)
+            WidgetUpdater.refreshAll(appContext)
+        }
+    }
+
+    fun resetWorkTypeWeights() {
+        viewModelScope.launch {
+            preferencesStore.resetWorkTypeWeights()
+            WidgetUpdater.refreshAll(appContext)
+            _statusMessage.value = "Коэффициенты по типам работ сброшены"
+        }
+    }
+
+    fun setCustomBellsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.setCustomBellsEnabled(enabled)
+            WidgetUpdater.refreshAll(appContext)
+            LessonAlarmScheduler.scheduleNext(appContext)
+        }
+    }
+
+    fun applyBellPreset(slots: List<BellSlot>) {
+        viewModelScope.launch {
+            preferencesStore.setCustomBells(slots)
+            preferencesStore.setCustomBellsEnabled(true)
+            WidgetUpdater.refreshAll(appContext)
+            LessonAlarmScheduler.scheduleNext(appContext)
+        }
+    }
+
+    fun shiftBellSlot(number: Int, deltaMinutes: Int) {
+        viewModelScope.launch {
+            val current = preferencesStore.getPreferences().customBells.toMutableList()
+            val idx = current.indexOfFirst { it.number == number }
+            if (idx < 0) return@launch
+            val slot = current[idx]
+            val duration = (slot.endMinutes - slot.startMinutes).coerceIn(25, 60)
+            val newStart = (slot.startMinutes + deltaMinutes).coerceIn(7 * 60, 22 * 60)
+            current[idx] = slot.copy(startMinutes = newStart, endMinutes = (newStart + duration).coerceAtMost(23 * 60))
+            preferencesStore.setCustomBells(current)
+            preferencesStore.setCustomBellsEnabled(true)
+            WidgetUpdater.refreshAll(appContext)
+            LessonAlarmScheduler.scheduleNext(appContext)
+        }
+    }
+
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesStore.setNotificationsEnabled(enabled)
             val interval = preferencesStore.getPreferences().syncIntervalMinutes
             SyncScheduler.schedule(appContext, enabled = enabled, intervalMinutes = interval)
+        }
+    }
+
+    fun setNotifyNewGrades(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setNotifyNewGrades(enabled) }
+    }
+
+    fun setNotifyRemarks(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setNotifyRemarks(enabled) }
+    }
+
+    fun setNotifyNewHomework(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setNotifyNewHomework(enabled) }
+    }
+
+    fun setNotifyScheduleChanges(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setNotifyScheduleChanges(enabled) }
+    }
+
+    fun setEveningDigest(enabled: Boolean, minutes: Int? = null) {
+        viewModelScope.launch {
+            preferencesStore.setEveningDigest(enabled, minutes)
+            val prefs = preferencesStore.getPreferences()
+            EveningDigestScheduler.schedule(appContext, prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
+        }
+    }
+
+    fun setLiveLessonTimer(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.setLiveLessonTimerEnabled(enabled)
+            val helper = NotificationHelper(appContext)
+            if (enabled) {
+                val snap = WidgetDataReader.loadNextLesson()
+                val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
+                if (snap.isInProgress || progress != null) {
+                    helper.updateLessonTimerNotification(snap, progress)
+                } else {
+                    helper.cancelLessonTimerNotification()
+                    _statusMessage.value = "Таймер включён — появится во время урока"
+                }
+                LessonAlarmScheduler.scheduleNext(appContext)
+            } else {
+                helper.cancelLessonTimerNotification()
+            }
         }
     }
 
@@ -106,18 +238,120 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesStore.setQuietHoursEnabled(enabled) }
     }
 
+    fun exportGradesPdf() {
+        viewModelScope.launch {
+            val student = uiState.value.activeStudent
+            val studentId = student?.id ?: return@launch
+            val uri = withContext(Dispatchers.IO) {
+                val prefs = preferencesStore.getPreferences()
+                val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
+                val explicit = repository.selectedPeriodIdFlow.value
+                val active = periods.firstOrNull { it.id == explicit }
+                    ?: periods.firstOrNull { it.isCurrent }
+                    ?: periods.firstOrNull()
+                    ?: return@withContext null
+                val grades = repository.observeGradesInRange(studentId, active.startDate, active.endDate)
+                    .firstOrNull().orEmpty()
+                if (grades.isEmpty()) return@withContext null
+                val summary = GradeCalculator.summarize(grades, prefs.roundingThreshold)
+                val rows = grades
+                    .groupBy { it.subjectId }
+                    .values
+                    .map { list ->
+                        val subjName = list.first().subjectName
+                        val s = GradeCalculator.summarize(list, prefs.roundingThreshold)
+                        val gText = list.filter { it.isNumeric }
+                            .sortedBy { it.date }
+                            .joinToString(" ") { it.rawValue }
+                        PdfSubjectRow(subjName, s.average, s.projectedFinal, gText)
+                    }
+                    .sortedBy { it.subjectName }
+                ExportManager.exportGradesPdf(
+                    context = appContext,
+                    studentName = student.shortName,
+                    periodTitle = active.fullTitle,
+                    overallAverage = summary.average,
+                    roundingThreshold = prefs.roundingThreshold,
+                    distribution = summary.distribution,
+                    rows = rows,
+                )
+            }
+            if (uri == null) {
+                _statusMessage.value = "Нет оценок за выбранный период для экспорта"
+                return@launch
+            }
+            ExportManager.shareUri(appContext, uri, "application/pdf", "Поделиться сводкой оценок")
+        }
+    }
+
+    fun exportScheduleIcs() {
+        viewModelScope.launch {
+            val student = uiState.value.activeStudent
+            val studentId = student?.id ?: return@launch
+            val uri = withContext(Dispatchers.IO) {
+                val monday = DateFormatting.mondayOf(LocalDate.now())
+                val lessons = repository.getLessonsInRange(studentId, monday.minusWeeks(1), monday.plusWeeks(2).plusDays(6))
+                if (lessons.isEmpty()) return@withContext null
+                ExportManager.exportScheduleToIcs(appContext, lessons, student.shortName)
+            }
+            if (uri == null) {
+                _statusMessage.value = "Нет уроков для экспорта"
+                return@launch
+            }
+            ExportManager.shareUri(appContext, uri, "text/calendar", "Экспортировать расписание (.ics)")
+        }
+    }
+
+    fun exportBackupJson() {
+        viewModelScope.launch {
+            val studentId = uiState.value.activeStudent?.id ?: return@launch
+            val uri = withContext(Dispatchers.IO) {
+                val json = repository.exportBackupJson(studentId)
+                ExportManager.exportBackupJson(appContext, json)
+            }
+            ExportManager.shareUri(appContext, uri, "application/json", "Сохранить бэкап «Гранита»")
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val studentId = uiState.value.activeStudent?.id ?: return@launch
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()
+            }
+            if (text.isNullOrBlank()) {
+                _statusMessage.value = "Не удалось прочитать файл бэкапа"
+                return@launch
+            }
+            val res = withContext(Dispatchers.IO) {
+                repository.importBackupJson(studentId, text)
+            }
+            _statusMessage.value = res.fold(
+                onSuccess = { count -> "Восстановлено записей: $count" },
+                onFailure = { "Файл бэкапа повреждён или имеет неверный формат" },
+            )
+            WidgetUpdater.refreshAll(appContext)
+        }
+    }
+
     fun copyDiagnosticReport() {
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId
             val report = repository.buildDiagnosticReport(studentId)
-            val clipboard = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Гранит — диагностика", report))
-            android.widget.Toast.makeText(
+            val clipboard = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Гранит — диагностика", report))
+            Toast.makeText(
                 appContext,
                 "Диагностический отчёт скопирован",
-                android.widget.Toast.LENGTH_SHORT,
+                Toast.LENGTH_SHORT,
             ).show()
         }
+    }
+
+    fun consumeStatusMessage() {
+        _statusMessage.value = null
     }
 
     fun clearCache() {
@@ -142,3 +376,10 @@ class SettingsViewModel(
         _loggedOut.value = false
     }
 }
+
+private data class SettingsSignals(
+    val sessionExpired: Boolean,
+    val cacheCleared: Boolean,
+    val loggedOut: Boolean,
+    val statusMessage: String?,
+)

@@ -80,6 +80,15 @@ interface LessonDao {
     ): Flow<List<LessonEntity>>
 
     @Query(
+        "SELECT * FROM lessons WHERE studentId = :studentId AND dateEpochDay BETWEEN :fromEpochDay AND :toEpochDay ORDER BY dateEpochDay ASC, number ASC, startTimeMinutes ASC, subjectName ASC",
+    )
+    suspend fun getLessonsInRange(
+        studentId: String,
+        fromEpochDay: Long,
+        toEpochDay: Long,
+    ): List<LessonEntity>
+
+    @Query(
         "SELECT DISTINCT subjectId, subjectName FROM lessons WHERE studentId = :studentId ORDER BY subjectName ASC",
     )
     fun observeSubjects(studentId: String): Flow<List<SubjectTuple>>
@@ -145,6 +154,20 @@ interface GradeDao {
     @Query("SELECT id FROM grades WHERE studentId = :studentId AND periodId = :periodId")
     suspend fun getGradeIdsForPeriod(studentId: String, periodId: String): List<String>
 
+    @Query(
+        "SELECT * FROM grades WHERE studentId = :studentId AND dateEpochDay BETWEEN :fromEpochDay AND :toEpochDay ORDER BY dateEpochDay ASC, id ASC",
+    )
+    suspend fun getGradesInRange(
+        studentId: String,
+        fromEpochDay: Long,
+        toEpochDay: Long,
+    ): List<GradeEntity>
+
+    @Query(
+        "SELECT DISTINCT workType FROM grades WHERE studentId = :studentId AND workType IS NOT NULL AND TRIM(workType) != '' ORDER BY workType ASC",
+    )
+    fun observeDistinctWorkTypes(studentId: String): Flow<List<String>>
+
     @Query("SELECT * FROM final_grades WHERE studentId = :studentId AND periodId = :periodId")
     fun observeFinalGrades(studentId: String, periodId: String): Flow<List<FinalGradeEntity>>
 
@@ -205,8 +228,21 @@ interface HomeworkDao {
     @Query("SELECT * FROM homework_checks")
     fun observeChecks(): Flow<List<HomeworkCheckEntity>>
 
+    @Query("SELECT * FROM homework_checks")
+    suspend fun getAllChecks(): List<HomeworkCheckEntity>
+
+    @Query("SELECT * FROM homeworks WHERE studentId = :studentId AND dateEpochDay BETWEEN :fromEpochDay AND :toEpochDay ORDER BY dateEpochDay ASC, subjectName ASC")
+    suspend fun getHomeworksSnapshot(
+        studentId: String,
+        fromEpochDay: Long,
+        toEpochDay: Long,
+    ): List<HomeworkEntity>
+
     @Query("SELECT * FROM personal_homeworks WHERE studentId = :studentId ORDER BY dateEpochDay ASC, createdAtEpochMillis DESC")
     fun observePersonalHomeworks(studentId: String): Flow<List<PersonalHomeworkEntity>>
+
+    @Query("SELECT * FROM personal_homeworks WHERE studentId = :studentId ORDER BY dateEpochDay ASC, createdAtEpochMillis DESC")
+    suspend fun getAllPersonalHomeworks(studentId: String): List<PersonalHomeworkEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCheck(check: HomeworkCheckEntity)
@@ -281,8 +317,14 @@ interface GradeWeightDao {
     @Query("SELECT * FROM grade_weight_overrides")
     fun observeAll(): Flow<List<GradeWeightOverrideEntity>>
 
+    @Query("SELECT * FROM grade_weight_overrides")
+    suspend fun getAll(): List<GradeWeightOverrideEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: GradeWeightOverrideEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<GradeWeightOverrideEntity>)
 
     @Query("DELETE FROM grade_weight_overrides WHERE gradeId = :gradeId")
     suspend fun delete(gradeId: String)
@@ -296,11 +338,20 @@ interface LessonNoteDao {
     @Query("SELECT * FROM lesson_notes")
     fun observeAll(): Flow<List<LessonNoteEntity>>
 
+    @Query("SELECT * FROM lesson_notes")
+    suspend fun getAll(): List<LessonNoteEntity>
+
+    @Query("SELECT * FROM lesson_notes WHERE reminderAtEpochMillis IS NOT NULL")
+    suspend fun getNotesWithReminders(): List<LessonNoteEntity>
+
     @Query("SELECT * FROM lesson_notes WHERE lessonId = :lessonId LIMIT 1")
     fun observeForLesson(lessonId: String): Flow<LessonNoteEntity?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: LessonNoteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<LessonNoteEntity>)
 
     @Query("DELETE FROM lesson_notes WHERE lessonId = :lessonId")
     suspend fun delete(lessonId: String)

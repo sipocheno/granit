@@ -139,14 +139,54 @@
     <!-- Уведомления -->
     <string name="notification_channel_grades">Новые оценки</string>
     <string name="notification_channel_grades_desc">Оповещения о новых оценках в дневнике</string>
+    <string name="notification_channel_remarks">Замечания</string>
+    <string name="notification_channel_homework">Новые домашние задания</string>
+    <string name="notification_channel_schedule">Изменения в расписании</string>
+    <string name="notification_channel_digest">Вечерняя сводка</string>
+    <string name="notification_channel_reminders">Напоминания к урокам</string>
+    <string name="notification_channel_timer">Таймер урока</string>
     <string name="notification_new_grade_title">Новая оценка: %1$s</string>
     <string name="notification_new_grades_summary">Новых оценок: %1$d</string>
+    <string name="notification_open_subject">Открыть предмет</string>
 
-    <!-- Виджеты -->
+    <!-- Виджеты и плитка -->
     <string name="widget_next_lesson_label">Гранит · Ближайший урок</string>
     <string name="widget_next_lesson_desc">Показывает текущий или ближайший урок, кабинет и время до звонка</string>
     <string name="widget_day_schedule_label">Гранит · День</string>
     <string name="widget_day_schedule_desc">Список уроков на сегодня или завтра с кабинетами и оценками</string>
     <string name="widget_average_grades_label">Гранит · Оценки</string>
     <string name="widget_average_grades_desc">Средний балл за текущий период и последние оценки</string>
+    <string name="widget_homework_label">Гранит · Домашка</string>
+    <string name="widget_homework_desc">Задания на сегодня или завтра с отметкой выполнения</string>
+    <string name="tile_next_lesson_label">Следующий урок</string>
+
+    <!-- Аналитика: вкладки -->
+    <string name="analytics_tab_overview">Обзор</string>
+    <string name="analytics_tab_subjects">Предметы</string>
+    <string name="analytics_tab_time">Время</string>
+    <string name="analytics_tab_study">Учёба</string>
+    <string name="analytics_calendar_title">Учебный год и каникулы</string>
+
+    <!-- Настройки: расширенные функции -->
+    <string name="settings_section_weights">Коэффициенты по типам работ</string>
+    <string name="settings_weights_desc">Выбранный коэффициент сразу применяется ко всем оценкам этого типа во всём приложении</string>
+    <string name="settings_weights_reset">Сбросить коэффициенты</string>
+    <string name="settings_advanced_mode">Расширенный режим</string>
+    <string name="settings_advanced_mode_desc">Показывает все разделы аналитики, календарь, звонки, дайджест и экспорт</string>
+    <string name="settings_live_timer">Таймер урока в шторке</string>
+    <string name="settings_live_timer_desc">Показывать прогресс текущего урока в постоянном уведомлении</string>
+    <string name="settings_section_bells">Расписание звонков</string>
+    <string name="settings_custom_bells">Свои звонки</string>
+    <string name="settings_custom_bells_desc">Для сокращённых уроков или второй смены</string>
+    <string name="settings_notify_grades">Новые оценки</string>
+    <string name="settings_notify_remarks">Замечания (!)</string>
+    <string name="settings_notify_homework">Новые ДЗ</string>
+    <string name="settings_notify_schedule">Изменения расписания</string>
+    <string name="settings_evening_digest">Вечерняя сводка</string>
+    <string name="settings_evening_digest_desc">Напоминать о числе уроков и несделанных ДЗ на завтра</string>
+    <string name="settings_section_export">Экспорт и бэкап</string>
+    <string name="settings_export_pdf">Сводка оценок (PDF)</string>
+    <string name="settings_export_ics">Расписание в календарь (.ics)</string>
+    <string name="settings_export_backup">Сохранить бэкап (JSON)</string>
+    <string name="settings_import_backup">Восстановить из бэкапа (JSON)</string>
 </resources>

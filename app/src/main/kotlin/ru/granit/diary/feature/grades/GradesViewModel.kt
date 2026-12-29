@@ -22,6 +22,7 @@ import ru.granit.diary.core.model.entity.Grade
 import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.data.DiarySnapshots
 
 enum class GradesViewMode {
     BY_SUBJECT,
@@ -74,43 +75,31 @@ class GradesViewModel(
     private val _attendanceFilter = MutableStateFlow(AttendanceFilter.ALL)
     private val _isRefreshing = MutableStateFlow(false)
 
-    private val studentIdFlow = repository.sessionFlow
-        .map { it?.selectedStudentId }
-        .distinctUntilChanged()
+    private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
+    private val periodSelectionFlow = DiarySnapshots.academicPeriodSelectionFlow(repository, studentIdFlow)
 
-    private val periodsFlow = studentIdFlow.flatMapLatest { id ->
-        if (id == null) flowOf(emptyList()) else repository.observePeriods(id)
-    }
-
-    private val activePeriodFlow = combine(periodsFlow, repository.selectedPeriodIdFlow) { periods, explicit ->
-        val ordered = periods.sortedWith(
-            compareBy<Period> { it.type.ordinal }.thenBy { it.startDate }.thenBy { it.id },
-        )
-        ordered.firstOrNull { it.id == explicit }
-            ?: ordered.firstOrNull { it.isCurrent }
-            ?: ordered.firstOrNull()
-    }.distinctUntilChanged()
-
-    private val gradesFlow = combine(studentIdFlow, activePeriodFlow) { studentId, period ->
-        studentId to period
+    private val gradesFlow = combine(studentIdFlow, periodSelectionFlow) { studentId, sel ->
+        studentId to sel.active
     }.flatMapLatest { (studentId, period) ->
         if (studentId == null || period == null) flowOf(emptyList())
         else repository.observeGradesInRange(studentId, period.startDate, period.endDate)
     }
 
-    private val finalGradesFlow = combine(studentIdFlow, activePeriodFlow) { studentId, period ->
-        studentId to period?.id
+    private val finalGradesFlow = combine(studentIdFlow, periodSelectionFlow) { studentId, sel ->
+        studentId to sel.active?.id
     }.flatMapLatest { (studentId, periodId) ->
         if (studentId == null || periodId == null) flowOf(emptyList())
         else repository.observeFinalGrades(studentId, periodId)
     }
 
     val uiState: StateFlow<GradesUiState> = combine(
-        combine(periodsFlow, activePeriodFlow) { a, b -> a to b?.id },
+        periodSelectionFlow,
         combine(_viewMode, _attendanceFilter, _isRefreshing) { a, b, c -> Triple(a, b, c) },
         combine(gradesFlow, finalGradesFlow) { g, f -> g to f },
         combine(preferencesStore.preferencesFlow, repository.observeSyncStatus()) { p, s -> p to s },
-    ) { (periods, periodId), (mode, attFilter, refreshing), (grades, finals), (prefs, syncStatus) ->
+    ) { sel, (mode, attFilter, refreshing), (grades, finals), (prefs, syncStatus) ->
+        val periods = sel.periods
+        val periodId = sel.active?.id
         val threshold = prefs.roundingThreshold
         val finalBySubject = finals.associateBy { it.subjectId }
         val finalByName = finals.associateBy { it.subjectName.lowercase() }
@@ -133,14 +122,14 @@ class GradesViewModel(
             }
             .sortedBy { it.subjectName }
 
-        val nonNumeric = grades.filter { it.isAttendanceMark || it.rawValue == "!" }.sortedByDescending { it.date }
-        val absences = nonNumeric.count { it.rawValue == "н" }
-        val lates = nonNumeric.count { it.rawValue == "о" }
-        val remarks = nonNumeric.count { it.rawValue == "!" }
+        val nonNumeric = grades.filter { it.isAttendanceMark || it.isRemark }.sortedByDescending { it.date }
+        val absences = nonNumeric.count { it.isAbsence }
+        val lates = nonNumeric.count { it.isLate }
+        val remarks = nonNumeric.count { it.isRemark }
         val filteredAttendance = when (attFilter) {
             AttendanceFilter.ALL -> nonNumeric
-            AttendanceFilter.ABSENCES -> nonNumeric.filter { it.rawValue == "н" || it.rawValue == "о" }
-            AttendanceFilter.REMARKS -> nonNumeric.filter { it.rawValue == "!" }
+            AttendanceFilter.ABSENCES -> nonNumeric.filter { it.isAbsence || it.isLate }
+            AttendanceFilter.REMARKS -> nonNumeric.filter { it.isRemark }
         }
 
         val orderedPeriods = periods.sortedWith(
@@ -185,7 +174,7 @@ class GradesViewModel(
         repository.setSelectedPeriodId(period.id)
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
-            repository.syncGrades(studentId, period, detectNewGrades = false)
+            repository.syncGrades(studentId, period, detectNewGrades = false, force = false)
         }
     }
 
@@ -203,7 +192,7 @@ class GradesViewModel(
             val state = uiState.value
             val period = state.periods.firstOrNull { it.id == state.selectedPeriodId } ?: return@launch
             _isRefreshing.value = true
-            repository.syncGrades(studentId, period, detectNewGrades = false)
+            repository.syncGrades(studentId, period, detectNewGrades = false, force = true)
             _isRefreshing.value = false
         }
     }
