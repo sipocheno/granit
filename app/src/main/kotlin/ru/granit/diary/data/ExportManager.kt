@@ -1,5 +1,6 @@
 package ru.granit.diary.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
@@ -8,6 +9,9 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import java.io.File
@@ -22,6 +26,15 @@ import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.provider.spb.api.DownloadedFile
 import ru.granit.diary.ui.theme.SubjectColors
 import androidx.compose.ui.graphics.toArgb
+
+data class ExportedFile(
+    val file: File,
+    val uri: Uri,
+    val mimeType: String,
+    val fileName: String,
+    val title: String,
+    val isImage: Boolean,
+)
 
 enum class ScheduleImageOrientation(val label: String) {
     VERTICAL("вертикально"),
@@ -83,6 +96,66 @@ object ExportManager {
             appendLine("END:VCALENDAR")
         }
     }
+
+    fun saveToDevice(context: Context, exported: ExportedFile): String? {
+        return try {
+            val resolver = context.contentResolver
+            val folder = "Гранит"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val (collection, relativePath) = if (exported.isImage) {
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
+                        "${Environment.DIRECTORY_PICTURES}/$folder"
+                } else {
+                    MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
+                        "${Environment.DIRECTORY_DOWNLOADS}/$folder"
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, exported.fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, exported.mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val targetUri = resolver.insert(collection, values) ?: return null
+                try {
+                    resolver.openOutputStream(targetUri)?.use { out ->
+                        exported.file.inputStream().use { inp -> inp.copyTo(out) }
+                    } ?: run {
+                        resolver.delete(targetUri, null, null)
+                        return null
+                    }
+                    values.clear()
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    resolver.update(targetUri, values, null, null)
+                } catch (_: Exception) {
+                    resolver.delete(targetUri, null, null)
+                    return null
+                }
+                "$relativePath/${exported.fileName}"
+            } else {
+                val baseDir = if (exported.isImage) {
+                    context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+                } else {
+                    context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                } ?: return null
+                val destDir = File(baseDir, folder).apply { mkdirs() }
+                val dest = File(destDir, exported.fileName)
+                exported.file.copyTo(dest, overwrite = true)
+                dest.absolutePath
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun exportedFromUri(file: File, uri: Uri, mimeType: String, title: String): ExportedFile =
+        ExportedFile(
+            file = file,
+            uri = uri,
+            mimeType = mimeType,
+            fileName = file.name,
+            title = title,
+            isImage = mimeType.startsWith("image/", ignoreCase = true),
+        )
 
     fun exportScheduleToIcs(context: Context, lessons: List<Lesson>, studentName: String?): Uri {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }

@@ -120,8 +120,10 @@ fun DiaryScreen(
         pageCount = { pageDates.size },
     )
     val coroutineScope = rememberCoroutineScope()
+    // Мгновенная подсветка выбранного дня в полосе сверху без ожидания settledPage.
+    val visibleDate = pageDates.getOrNull(pagerState.currentPage) ?: state.selectedDate
 
-    // Синхронизация свайпа ленты уроков → выбранной даты (без обратного animateScrollToPage)
+    // Синхронизация свайпа ленты уроков → выбранной даты во ViewModel (только после остановки, чтобы не спамить запросами)
     LaunchedEffect(pagerState, pageDates) {
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
@@ -150,13 +152,13 @@ fun DiaryScreen(
                 title = {
                     Column {
                         Text(
-                            text = DateFormatting.monthTitle(state.selectedDate),
+                            text = DateFormatting.monthTitle(visibleDate),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         )
                         Text(
                             text = stringResource(
                                 R.string.diary_week_number,
-                                DateFormatting.academicWeekNumber(state.selectedDate),
+                                DateFormatting.academicWeekNumber(visibleDate),
                             ),
                             style = MaterialTheme.typography.labelSmall.tabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -194,7 +196,7 @@ fun DiaryScreen(
                             }
                         }
                     }
-                    if (state.selectedDate != state.today) {
+                    if (visibleDate != state.today) {
                         TextButton(onClick = { viewModel.jumpToToday() }) {
                             Icon(Icons.Rounded.Today, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.size(4.dp))
@@ -218,7 +220,7 @@ fun DiaryScreen(
         },
         containerColor = MaterialTheme.colorScheme.surface,
     ) { innerPadding ->
-        val monday = DateFormatting.mondayOf(state.selectedDate)
+        val monday = DateFormatting.mondayOf(visibleDate)
         val weekDates = remember(monday, state.weekDays) {
             (0 until state.weekDays).map { monday.plusDays(it.toLong()) }
         }
@@ -235,7 +237,7 @@ fun DiaryScreen(
         ) {
             ru.granit.diary.ui.components.EqualWidthWeekStrip(
                 dates = weekDates,
-                selectedDate = state.selectedDate,
+                selectedDate = visibleDate,
                 today = state.today,
                 onSelectDate = { date ->
                     viewModel.selectDate(date)

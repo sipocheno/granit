@@ -698,6 +698,15 @@ fun SettingsScreen(
         }
     }
 
+    state.pendingExport?.let { pending ->
+        ru.granit.diary.ui.components.ExportActionDialog(
+            exported = pending,
+            onSave = viewModel::savePendingExportLocally,
+            onShare = viewModel::sharePendingExport,
+            onDismiss = viewModel::dismissPendingExport,
+        )
+    }
+
     if (editingQuietStart || editingQuietEnd) {
         val isStart = editingQuietStart
         val initial = if (isStart) prefs.quietHoursStartMinutes else prefs.quietHoursEndMinutes

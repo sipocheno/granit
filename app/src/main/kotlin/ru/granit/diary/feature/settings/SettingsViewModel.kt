@@ -34,8 +34,10 @@ import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
+import ru.granit.diary.data.ExportedFile
 import ru.granit.diary.data.PdfSubjectRow
 import ru.granit.diary.data.ScheduleImageOrientation
+import java.io.File
 import ru.granit.diary.sync.EveningDigestScheduler
 import ru.granit.diary.sync.LessonAlarmScheduler
 import ru.granit.diary.sync.NotificationHelper
@@ -52,6 +54,7 @@ data class SettingsUiState(
     val cacheClearedSignal: Boolean = false,
     val loggedOutSignal: Boolean = false,
     val statusMessage: String? = null,
+    val pendingExport: ExportedFile? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -64,6 +67,7 @@ class SettingsViewModel(
     private val _cacheCleared = MutableStateFlow(false)
     private val _loggedOut = MutableStateFlow(false)
     private val _statusMessage = MutableStateFlow<String?>(null)
+    private val _pendingExport = MutableStateFlow<ExportedFile?>(null)
 
     private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
     private val workTypesFlow = studentIdFlow.flatMapLatest { sid ->
@@ -75,8 +79,8 @@ class SettingsViewModel(
         repository.sessionFlow,
         repository.observeStudents(),
         workTypesFlow,
-        combine(repository.observeSyncStatus(), _cacheCleared, _loggedOut, _statusMessage) { sync, c, l, m ->
-            SettingsSignals(sync.lastError is DiaryError.SessionExpired, c, l, m)
+        combine(repository.observeSyncStatus(), _cacheCleared, _loggedOut, _statusMessage, _pendingExport) { sync, c, l, m, exp ->
+            SettingsSignals(sync.lastError is DiaryError.SessionExpired, c, l, m, exp)
         },
     ) { prefs, session, students, discoveredTypes, signals ->
         val activeStudent = students.firstOrNull { it.id == session?.selectedStudentId }
@@ -90,6 +94,7 @@ class SettingsViewModel(
             cacheClearedSignal = signals.cacheCleared,
             loggedOutSignal = signals.loggedOut,
             statusMessage = signals.statusMessage,
+            pendingExport = signals.pendingExport,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -279,7 +284,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             val student = uiState.value.activeStudent
             val studentId = student?.id ?: return@launch
-            val uri = withContext(Dispatchers.IO) {
+            val exported = withContext(Dispatchers.IO) {
                 val prefs = preferencesStore.getPreferences()
                 val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
                 val explicit = repository.selectedPeriodIdFlow.value
@@ -303,7 +308,7 @@ class SettingsViewModel(
                         PdfSubjectRow(subjName, s.average, s.projectedFinal, gText)
                     }
                     .sortedBy { it.subjectName }
-                ExportManager.exportGradesPdf(
+                val uri = ExportManager.exportGradesPdf(
                     context = appContext,
                     studentName = student.shortName,
                     periodTitle = active.fullTitle,
@@ -312,12 +317,14 @@ class SettingsViewModel(
                     distribution = summary.distribution,
                     rows = rows,
                 )
+                val file = File(File(appContext.cacheDir, "exports"), "granit_grades_${LocalDate.now()}.pdf")
+                ExportManager.exportedFromUri(file, uri, "application/pdf", "Сводка оценок (PDF)")
             }
-            if (uri == null) {
+            if (exported == null) {
                 _statusMessage.value = "Нет оценок за выбранный период для экспорта"
                 return@launch
             }
-            ExportManager.shareUri(appContext, uri, "application/pdf", "Поделиться сводкой оценок")
+            _pendingExport.value = exported
         }
     }
 
@@ -326,9 +333,8 @@ class SettingsViewModel(
             val student = uiState.value.activeStudent
             val studentId = student?.id ?: return@launch
             val prefs = preferencesStore.getPreferences()
-            val uri = withContext(Dispatchers.IO) {
+            val exported = withContext(Dispatchers.IO) {
                 val today = LocalDate.now()
-                // Если сегодня воскресенье или вечер пятницы/субботы без уроков — берём следующую неделю
                 val monday = DateFormatting.mondayOf(today).let { m ->
                     if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) m.plusWeeks(1) else m
                 }
@@ -342,19 +348,22 @@ class SettingsViewModel(
                     byDate[d] = lessons.filter { it.date == d }.sortedBy { it.number }
                 }
                 val weekLabel = "${DateFormatting.dayMonthShort(monday)} — ${DateFormatting.dayMonthShort(endDay)}"
-                ExportManager.exportScheduleImagePng(
+                val uri = ExportManager.exportScheduleImagePng(
                     context = appContext,
                     lessonsByDate = byDate,
                     studentName = student.shortName,
                     weekLabel = weekLabel,
                     orientation = orientation,
                 )
+                val suffix = if (orientation == ScheduleImageOrientation.VERTICAL) "vertical" else "horizontal"
+                val file = File(File(appContext.cacheDir, "exports"), "granit_schedule_${suffix}_${LocalDate.now()}.png")
+                ExportManager.exportedFromUri(file, uri, "image/png", "Обои расписания (${orientation.label})")
             }
-            if (uri == null) {
+            if (exported == null) {
                 _statusMessage.value = "Нет уроков за текущую неделю для экспорта"
                 return@launch
             }
-            ExportManager.shareUri(appContext, uri, "image/png", "Поделиться расписанием (${orientation.label})")
+            _pendingExport.value = exported
         }
     }
 
@@ -362,29 +371,58 @@ class SettingsViewModel(
         viewModelScope.launch {
             val student = uiState.value.activeStudent
             val studentId = student?.id ?: return@launch
-            val uri = withContext(Dispatchers.IO) {
+            val exported = withContext(Dispatchers.IO) {
                 val monday = DateFormatting.mondayOf(LocalDate.now())
                 val lessons = repository.getLessonsInRange(studentId, monday.minusWeeks(1), monday.plusWeeks(2).plusDays(6))
                 if (lessons.isEmpty()) return@withContext null
-                ExportManager.exportScheduleToIcs(appContext, lessons, student.shortName)
+                val uri = ExportManager.exportScheduleToIcs(appContext, lessons, student.shortName)
+                val file = File(File(appContext.cacheDir, "exports"), "granit_schedule_${LocalDate.now()}.ics")
+                ExportManager.exportedFromUri(file, uri, "text/calendar", "Расписание (.ics)")
             }
-            if (uri == null) {
+            if (exported == null) {
                 _statusMessage.value = "Нет уроков для экспорта"
                 return@launch
             }
-            ExportManager.shareUri(appContext, uri, "text/calendar", "Экспортировать расписание (.ics)")
+            _pendingExport.value = exported
         }
     }
 
     fun exportBackupJson() {
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
-            val uri = withContext(Dispatchers.IO) {
+            val exported = withContext(Dispatchers.IO) {
                 val json = repository.exportBackupJson(studentId)
-                ExportManager.exportBackupJson(appContext, json)
+                val uri = ExportManager.exportBackupJson(appContext, json)
+                val file = File(File(appContext.cacheDir, "exports"), "granit_backup_${LocalDate.now()}.json")
+                ExportManager.exportedFromUri(file, uri, "application/json", "Бэкап «Гранита» (JSON)")
             }
-            ExportManager.shareUri(appContext, uri, "application/json", "Сохранить бэкап «Гранита»")
+            _pendingExport.value = exported
         }
+    }
+
+    fun savePendingExportLocally() {
+        val exported = _pendingExport.value ?: return
+        _pendingExport.value = null
+        viewModelScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                ExportManager.saveToDevice(appContext, exported)
+            }
+            _statusMessage.value = if (savedPath != null) {
+                if (exported.isImage) "Сохранено в галерею: $savedPath" else "Сохранено: $savedPath"
+            } else {
+                "Не удалось сохранить файл на устройство"
+            }
+        }
+    }
+
+    fun sharePendingExport() {
+        val exported = _pendingExport.value ?: return
+        _pendingExport.value = null
+        ExportManager.shareUri(appContext, exported.uri, exported.mimeType, exported.title)
+    }
+
+    fun dismissPendingExport() {
+        _pendingExport.value = null
     }
 
     fun importBackupFromUri(uri: Uri) {
@@ -458,4 +496,5 @@ private data class SettingsSignals(
     val cacheCleared: Boolean,
     val loggedOut: Boolean,
     val statusMessage: String?,
+    val pendingExport: ExportedFile?,
 )

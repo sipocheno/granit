@@ -35,7 +35,7 @@ class AuthViewModel(
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
     fun openEsiaLogin() {
-        _uiState.update { it.copy(step = AuthStep.WEB_LOGIN, errorMessage = null) }
+        _uiState.update { it.copy(step = AuthStep.WEB_LOGIN, isLoading = false, errorMessage = null) }
     }
 
     fun backToWelcome() {
@@ -93,7 +93,8 @@ class AuthViewModel(
         if (_uiState.value.isLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repository.clearCacheOnly()
+            val previousSession = repository.getSession()
+            // Сначала проверяем новые куки, не очищая кэш и не затирая прежнюю рабочую сессию при ошибке
             repository.saveSession(
                 SessionCredentials(
                     cookies = cookies,
@@ -105,17 +106,8 @@ class AuthViewModel(
             when (val result = repository.syncStudents()) {
                 is DiaryResult.Success -> {
                     val students = result.data
-                    if (students.size == 1) {
-                        selectStudent(students.first())
-                    } else if (students.isNotEmpty()) {
-                        _uiState.update {
-                            it.copy(
-                                step = AuthStep.STUDENT_PICKER,
-                                students = students,
-                                isLoading = false,
-                            )
-                        }
-                    } else {
+                    if (students.isEmpty()) {
+                        restoreOrClearSession(previousSession)
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -123,16 +115,42 @@ class AuthViewModel(
                                 errorMessage = "Не удалось найти привязанных учеников в профиле.",
                             )
                         }
+                    } else {
+                        if (previousSession != null && previousSession.isDemoMode) {
+                            repository.clearCacheOnly()
+                        }
+                        if (students.size == 1) {
+                            selectStudent(students.first())
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    step = AuthStep.STUDENT_PICKER,
+                                    students = students,
+                                    isLoading = false,
+                                )
+                            }
+                        }
                     }
                 }
-                is DiaryResult.Failure -> _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        step = AuthStep.WELCOME,
-                        errorMessage = errorText(result.error),
-                    )
+                is DiaryResult.Failure -> {
+                    restoreOrClearSession(previousSession)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            step = AuthStep.WELCOME,
+                            errorMessage = errorText(result.error),
+                        )
+                    }
                 }
             }
+        }
+    }
+
+    private suspend fun restoreOrClearSession(previous: SessionCredentials?) {
+        if (previous != null) {
+            repository.saveSession(previous)
+        } else {
+            repository.clearSessionAndCache()
         }
     }
 

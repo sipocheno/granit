@@ -306,25 +306,49 @@ private fun EsiaWebViewContent(
                                 isPageLoading = true
                             }
 
+                            private fun tryCaptureCookies(url: String?) {
+                                if (url == null || captured) return
+                                val lowerUrl = url.lowercase()
+                                val isPortalHost = url.startsWith(SpbSessionConfig.BASE_URL)
+                                val isAuthFlow = "/login" in lowerUrl ||
+                                    "/auth" in lowerUrl ||
+                                    "/esia" in lowerUrl ||
+                                    "/callback" in lowerUrl ||
+                                    "esia.gosuslugi.ru" in lowerUrl
+                                if (!isPortalHost || isAuthFlow) return
+
+                                cookieManager.flush()
+                                val rawCookie = cookieManager.getCookie(SpbSessionConfig.BASE_URL).orEmpty()
+                                val parsed = rawCookie.split(";")
+                                    .mapNotNull { part ->
+                                        val idx = part.indexOf('=')
+                                        if (idx <= 0) return@mapNotNull null
+                                        part.substring(0, idx).trim() to part.substring(idx + 1).trim()
+                                    }
+                                    .toMap()
+                                // Ждём реальные авторизационные куки портала, чтобы не захватить промежуточные куки до завершения входа ЕСИА
+                                val hasAuthCookie = parsed.keys.any { key ->
+                                    val k = key.lowercase()
+                                    k == "x-jwt-token" || k == "sso-key" || "jwt" in k
+                                }
+                                val isAppSection = "/estimate" in lowerUrl ||
+                                    "/journal" in lowerUrl ||
+                                    "/diary" in lowerUrl ||
+                                    "/profile" in lowerUrl
+                                if (hasAuthCookie || (isAppSection && parsed.isNotEmpty())) {
+                                    captured = true
+                                    onCookiesCaptured(parsed, ua)
+                                }
+                            }
+
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isPageLoading = false
-                                if (url == null || captured) return
-                                val isPortalHost = url.startsWith(SpbSessionConfig.BASE_URL)
-                                val isLoginPage = "/login" in url || "/auth" in url || "esia.gosuslugi.ru" in url
-                                if (isPortalHost && !isLoginPage) {
-                                    val rawCookie = cookieManager.getCookie(SpbSessionConfig.BASE_URL).orEmpty()
-                                    val parsed = rawCookie.split(";")
-                                        .mapNotNull { part ->
-                                            val idx = part.indexOf('=')
-                                            if (idx <= 0) return@mapNotNull null
-                                            part.substring(0, idx).trim() to part.substring(idx + 1).trim()
-                                        }
-                                        .toMap()
-                                    if (parsed.isNotEmpty()) {
-                                        captured = true
-                                        onCookiesCaptured(parsed, ua)
-                                    }
-                                }
+                                tryCaptureCookies(url)
+                            }
+
+                            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                super.doUpdateVisitedHistory(view, url, isReload)
+                                tryCaptureCookies(url)
                             }
 
                             override fun shouldOverrideUrlLoading(

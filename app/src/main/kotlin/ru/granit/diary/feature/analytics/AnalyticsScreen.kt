@@ -43,6 +43,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -109,8 +111,11 @@ fun AnalyticsScreen(
     val palette = LocalGradePalette.current
     val context = LocalContext.current
     val shareScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var pendingSummaryExport by remember { mutableStateOf<ru.granit.diary.data.ExportedFile?>(null) }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -127,8 +132,8 @@ fun AnalyticsScreen(
                                 val report = state.report ?: return@IconButton
                                 val periodTitle = state.periods.firstOrNull { it.id == state.selectedPeriodId }?.fullTitle ?: "Период"
                                 shareScope.launch {
-                                    val uri = withContext(Dispatchers.IO) {
-                                        ru.granit.diary.data.ExportManager.exportSummaryCardPng(
+                                    val exported = withContext(Dispatchers.IO) {
+                                        val uri = ru.granit.diary.data.ExportManager.exportSummaryCardPng(
                                             context = context,
                                             title = "Итоги учёбы",
                                             subtitle = periodTitle,
@@ -137,8 +142,18 @@ fun AnalyticsScreen(
                                             streakText = RussianPlural.grades(report.bestGoodStreak),
                                             distribution = report.distribution,
                                         )
+                                        val file = java.io.File(
+                                            java.io.File(context.cacheDir, "exports"),
+                                            "granit_summary_${java.time.LocalDate.now()}.png",
+                                        )
+                                        ru.granit.diary.data.ExportManager.exportedFromUri(
+                                            file = file,
+                                            uri = uri,
+                                            mimeType = "image/png",
+                                            title = "Карточка итогов (PNG)",
+                                        )
                                     }
-                                    ru.granit.diary.data.ExportManager.shareUri(context, uri, "image/png", "Поделиться итогами")
+                                    pendingSummaryExport = exported
                                 }
                             },
                         ) {
@@ -426,6 +441,34 @@ fun AnalyticsScreen(
                 }
             }
         }
+    }
+
+    pendingSummaryExport?.let { pending ->
+        ru.granit.diary.ui.components.ExportActionDialog(
+            exported = pending,
+            onSave = {
+                pendingSummaryExport = null
+                shareScope.launch {
+                    val savedPath = withContext(Dispatchers.IO) {
+                        ru.granit.diary.data.ExportManager.saveToDevice(context, pending)
+                    }
+                    snackbarHostState.showSnackbar(
+                        if (savedPath != null) "Сохранено в галерею: $savedPath"
+                        else "Не удалось сохранить изображение",
+                    )
+                }
+            },
+            onShare = {
+                pendingSummaryExport = null
+                ru.granit.diary.data.ExportManager.shareUri(
+                    context = context,
+                    uri = pending.uri,
+                    mimeType = pending.mimeType,
+                    chooserTitle = pending.title,
+                )
+            },
+            onDismiss = { pendingSummaryExport = null },
+        )
     }
 }
 
