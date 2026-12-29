@@ -1,6 +1,7 @@
 package ru.granit.diary.core.model.calculator
 
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
@@ -63,6 +64,13 @@ data class FinalGradesSummary(
     val lowerThanProjected: Int,
 )
 
+data class DailyActivityPoint(
+    val date: LocalDate,
+    val gradesCount: Int,
+    val absencesCount: Int,
+    val remarksCount: Int,
+)
+
 data class AnalyticsReport(
     val overallAverage: Double?,
     val weightedQualityPercent: Double?,
@@ -79,6 +87,7 @@ data class AnalyticsReport(
     val currentGoodStreak: Int,
     val bestGoodStreak: Int,
     val runningAverages: List<AveragePoint>,
+    val dailyActivity: List<DailyActivityPoint>,
     val bestSubjects: List<SubjectAnalytics>,
     val focusSubjects: List<SubjectAnalytics>,
     val borderlineSubjects: List<SubjectAnalytics>,
@@ -358,6 +367,19 @@ object AnalyticsCalculator {
             null
         }
 
+        // Тепловая карта активности по дням
+        val dailyActivity = grades
+            .groupBy { it.date }
+            .toSortedMap()
+            .map { (date, list) ->
+                DailyActivityPoint(
+                    date = date,
+                    gradesCount = list.count { it.isNumeric },
+                    absencesCount = list.count { it.rawValue.equals("н", ignoreCase = true) },
+                    remarksCount = list.count { it.rawValue == "!" },
+                )
+            }
+
         return AnalyticsReport(
             overallAverage = overallSummary.average,
             weightedQualityPercent = qualityPercent,
@@ -374,6 +396,7 @@ object AnalyticsCalculator {
             currentGoodStreak = currentStreak,
             bestGoodStreak = bestStreak,
             runningAverages = GradeCalculator.runningAverages(numericSorted),
+            dailyActivity = dailyActivity,
             bestSubjects = bestSubjects,
             focusSubjects = focusSubjects,
             borderlineSubjects = borderlineSubjects,

@@ -3,6 +3,8 @@ package ru.granit.diary.feature.analytics
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +41,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +55,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +68,7 @@ import ru.granit.diary.R
 import ru.granit.diary.core.model.calculator.AnalyticsReport
 import ru.granit.diary.core.model.calculator.AveragePoint
 import ru.granit.diary.core.model.calculator.BorderStatus
+import ru.granit.diary.core.model.calculator.DailyActivityPoint
 import ru.granit.diary.core.model.calculator.GradeCalculator
 import ru.granit.diary.core.model.calculator.GradeDistribution
 import ru.granit.diary.core.model.calculator.HomeworkSubjectLoad
@@ -172,28 +179,20 @@ fun AnalyticsScreen(
                             }
                         }
 
-                        // 4. Динамика среднего балла
+                        // 4. Динамика среднего балла (с интерактивной подсказкой при касании)
                         if (report.runningAverages.size >= 2) {
                             item(key = "trend") {
-                                AnalyticsCard(title = "Динамика среднего балла") {
-                                    TrendLineChart(
-                                        points = report.runningAverages,
-                                        lineColor = MaterialTheme.colorScheme.primary,
-                                        threshold = 4.0 + GradeCalculator.normalizeOffset(state.roundingThreshold),
-                                        thresholdColor = palette.five.content.copy(alpha = 0.5f),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(150.dp),
-                                    )
-                                    val first = report.runningAverages.first().average
-                                    val last = report.runningAverages.last().average
-                                    val diff = last - first
-                                    Text(
-                                        text = "Старт: ${DateFormatting.formatAverage(first)}  →  Сейчас: ${DateFormatting.formatAverage(last)}  (${signed(diff)})",
-                                        style = MaterialTheme.typography.bodySmall.tabular(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                InteractiveTrendCard(
+                                    points = report.runningAverages,
+                                    threshold = 4.0 + GradeCalculator.normalizeOffset(state.roundingThreshold),
+                                )
+                            }
+                        }
+
+                        // 4b. Тепловая карта активности по дням
+                        if (report.dailyActivity.isNotEmpty()) {
+                            item(key = "heatmap") {
+                                ActivityHeatmapCard(activity = report.dailyActivity)
                             }
                         }
 
@@ -1028,16 +1027,186 @@ private fun MetaRow(label: String, value: String) {
     }
 }
 
+private enum class HeatmapMode(val label: String) {
+    GRADES("Оценки"),
+    ABSENCES("Пропуски"),
+    REMARKS("Замечания"),
+}
+
+@Composable
+private fun ActivityHeatmapCard(activity: List<DailyActivityPoint>) {
+    val palette = LocalGradePalette.current
+    var mode by remember { mutableStateOf(HeatmapMode.GRADES) }
+    val activityByDate = remember(activity) { activity.associateBy { it.date } }
+    val startMonday = remember(activity) {
+        val minDate = activity.minOf { it.date }
+        DateFormatting.mondayOf(minDate)
+    }
+    val endDate = remember(activity) { activity.maxOf { it.date } }
+    val weeks = remember(startMonday, endDate) {
+        val list = mutableListOf<java.time.LocalDate>()
+        var w = startMonday
+        while (!w.isAfter(endDate)) {
+            list.add(w)
+            w = w.plusWeeks(1)
+        }
+        list
+    }
+    val accent = when (mode) {
+        HeatmapMode.GRADES -> palette.five.content
+        HeatmapMode.ABSENCES -> palette.absence.content
+        HeatmapMode.REMARKS -> palette.remark.content
+    }
+    val emptyColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    var selectedDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
+
+    AnalyticsCard(title = "Тепловая карта активности") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeatmapMode.entries.forEach { m ->
+                FilterChip(
+                    selected = mode == m,
+                    onClick = {
+                        mode = m
+                        selectedDate = null
+                    },
+                    label = { Text(m.label, maxLines = 1) },
+                )
+            }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(weeks, key = { it.toEpochDay() }) { monday ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (dayOffset in 0..5) {
+                        val date = monday.plusDays(dayOffset.toLong())
+                        val pt = activityByDate[date]
+                        val value = when (mode) {
+                            HeatmapMode.GRADES -> pt?.gradesCount ?: 0
+                            HeatmapMode.ABSENCES -> pt?.absencesCount ?: 0
+                            HeatmapMode.REMARKS -> pt?.remarksCount ?: 0
+                        }
+                        val cellColor = when {
+                            date.isAfter(endDate) -> Color.Transparent
+                            value <= 0 -> emptyColor
+                            value == 1 -> accent.copy(alpha = 0.35f)
+                            value == 2 -> accent.copy(alpha = 0.58f)
+                            value == 3 -> accent.copy(alpha = 0.80f)
+                            else -> accent
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(cellColor)
+                                .then(
+                                    if (!date.isAfter(endDate)) {
+                                        Modifier.clickable { selectedDate = date }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+        val selPt = selectedDate?.let { activityByDate[it] }
+        val infoText = if (selectedDate != null) {
+            val count = when (mode) {
+                HeatmapMode.GRADES -> RussianPlural.grades(selPt?.gradesCount ?: 0)
+                HeatmapMode.ABSENCES -> RussianPlural.absences(selPt?.absencesCount ?: 0)
+                HeatmapMode.REMARKS -> RussianPlural.remarks(selPt?.remarksCount ?: 0)
+            }
+            "${DateFormatting.dayMonthShort(selectedDate!!)}: $count"
+        } else {
+            "Нажмите на клетку, чтобы увидеть день"
+        }
+        Text(
+            text = infoText,
+            style = MaterialTheme.typography.bodySmall.tabular(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun InteractiveTrendCard(
+    points: List<AveragePoint>,
+    threshold: Double,
+) {
+    val palette = LocalGradePalette.current
+    var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }
+    val activePoint = selectedIndex?.let { points.getOrNull(it) }
+
+    AnalyticsCard(title = "Динамика среднего балла") {
+        val headerText = if (activePoint != null) {
+            "${DateFormatting.dayMonthShort(activePoint.date)} · оценка ${activePoint.gradeValue} · средний ${DateFormatting.formatAverage(activePoint.average)}"
+        } else {
+            "Нажмите или проведите по графику для деталей"
+        }
+        Text(
+            text = headerText,
+            style = MaterialTheme.typography.labelMedium.tabular().copy(
+                fontWeight = if (activePoint != null) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = if (activePoint != null) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+        TrendLineChart(
+            points = points,
+            selectedIndex = selectedIndex,
+            onSelectIndex = { selectedIndex = it },
+            lineColor = MaterialTheme.colorScheme.primary,
+            threshold = threshold,
+            thresholdColor = palette.five.content.copy(alpha = 0.5f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(150.dp),
+        )
+        val first = points.first().average
+        val last = points.last().average
+        val diff = last - first
+        Text(
+            text = "Старт: ${DateFormatting.formatAverage(first)}  →  Сейчас: ${DateFormatting.formatAverage(last)}  (${signed(diff)})",
+            style = MaterialTheme.typography.bodySmall.tabular(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun TrendLineChart(
     points: List<AveragePoint>,
+    selectedIndex: Int?,
+    onSelectIndex: (Int?) -> Unit,
     lineColor: Color,
     threshold: Double,
     thresholdColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    Canvas(modifier = modifier) {
+    Canvas(
+        modifier = modifier
+            .pointerInput(points) {
+                fun pick(x: Float) {
+                    if (points.size < 2) return
+                    val stepX = size.width.toFloat() / (points.size - 1)
+                    val idx = (x / stepX).roundToInt().coerceIn(0, points.lastIndex)
+                    onSelectIndex(idx)
+                }
+                detectTapGestures { offset -> pick(offset.x) }
+            }
+            .pointerInput(points) {
+                detectHorizontalDragGestures { change, _ ->
+                    if (points.size < 2) return@detectHorizontalDragGestures
+                    val stepX = size.width.toFloat() / (points.size - 1)
+                    val idx = (change.position.x / stepX).roundToInt().coerceIn(0, points.lastIndex)
+                    onSelectIndex(idx)
+                }
+            },
+    ) {
         val w = size.width
         val h = size.height
         val minY = 2.0f
@@ -1079,6 +1248,21 @@ private fun TrendLineChart(
             points.forEachIndexed { idx, pt ->
                 drawCircle(color = lineColor, radius = 3.dp.toPx(), center = Offset(idx * stepX, yFor(pt.average)))
             }
+        }
+
+        selectedIndex?.let { idx ->
+            val pt = points.getOrNull(idx) ?: return@let
+            val sx = idx * stepX
+            val sy = yFor(pt.average)
+            drawLine(
+                color = lineColor.copy(alpha = 0.45f),
+                start = Offset(sx, 0f),
+                end = Offset(sx, h),
+                strokeWidth = 1.5.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
+            )
+            drawCircle(color = lineColor, radius = 6.dp.toPx(), center = Offset(sx, sy))
+            drawCircle(color = Color.White, radius = 2.5.dp.toPx(), center = Offset(sx, sy))
         }
     }
 }
