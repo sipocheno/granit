@@ -618,7 +618,11 @@ internal object SpbMappers {
         val workType = row.pickStr("estimate_type_name", "type_name", "work_type", "type").takeIf { it.isNotBlank() }
         val comment = row.pickStr("estimate_comment", "comment").takeIf { it.isNotBlank() }
         val rawLessonId = row.pickStr("lesson_id").takeIf { it.isNotBlank() && it != "0" } ?: fallbackLessonId
-        val weight = row.pickStr("weight").toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1.0
+        val weight = row.pickStr("weight", "estimate_weight", "rate", "coefficient")
+            .replace(',', '.')
+            .toDoubleOrNull()
+            ?.takeIf { it > 0.0 }
+            ?: 1.0
         val periodId = row.pickStr("period_id").takeIf { it.isNotBlank() && it != "0" } ?: fallbackPeriodId
 
         // Итоговые оценки (коды 3002..3013, 5544 или по названию типа) сохраняем только в final_grades

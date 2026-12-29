@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.calculator.AveragePoint
 import ru.granit.diary.core.model.calculator.GradeCalculator
 import ru.granit.diary.core.model.calculator.GradeSummary
@@ -35,7 +36,7 @@ data class SubjectUiState(
     val chartPoints: List<AveragePoint> = emptyList(),
 ) {
     val hasSimulation: Boolean
-        get() = excludedGradeIds.isNotEmpty() || weightOverrides.isNotEmpty() || virtualGrades.isNotEmpty()
+        get() = excludedGradeIds.isNotEmpty() || virtualGrades.isNotEmpty()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -48,7 +49,6 @@ class SubjectViewModel(
 ) : ViewModel() {
 
     private val _excludedIds = MutableStateFlow<Set<String>>(emptySet())
-    private val _weightOverrides = MutableStateFlow<Map<String, Double>>(emptyMap())
     private val _virtualGrades = MutableStateFlow<List<VirtualGrade>>(emptyList())
     private val _selectedWeight = MutableStateFlow(1.0)
 
@@ -79,34 +79,29 @@ class SubjectViewModel(
     val uiState: StateFlow<SubjectUiState> = combine(
         gradesFlow,
         officialFinalFlow,
-        combine(_excludedIds, _weightOverrides, _virtualGrades, _selectedWeight) { a, b, c, d ->
-            SimulationState(a, b, c, d)
-        },
+        repository.observeGradeWeightOverrides(),
+        combine(_excludedIds, _virtualGrades, _selectedWeight) { a, b, c -> Triple(a, b, c) },
         preferencesStore.preferencesFlow,
-    ) { grades, officialFinal, sim, prefs ->
+    ) { grades, officialFinal, overrides, (excluded, virtual, selectedWeight), prefs ->
         val threshold = prefs.roundingThreshold
-        val effectiveGrades = grades.map { grade ->
-            val override = sim.weightOverrides[grade.id]
-            if (override != null) grade.copy(weight = override) else grade
-        }
         val summary = GradeCalculator.summarizeWeighted(
-            grades = effectiveGrades,
+            grades = grades,
             roundingThreshold = threshold,
-            excludedGradeIds = sim.excludedIds,
-            virtualGrades = sim.virtualGrades,
+            excludedGradeIds = excluded,
+            virtualGrades = virtual,
         )
         SubjectUiState(
             subjectName = subjectName,
-            grades = effectiveGrades.sortedByDescending { it.date },
-            excludedGradeIds = sim.excludedIds,
-            weightOverrides = sim.weightOverrides,
-            virtualGrades = sim.virtualGrades,
-            selectedWeight = sim.selectedWeight,
+            grades = grades.sortedByDescending { it.date },
+            excludedGradeIds = excluded,
+            weightOverrides = overrides,
+            virtualGrades = virtual,
+            selectedWeight = selectedWeight,
             summary = summary,
             officialFinal = officialFinal,
             roundingThreshold = threshold,
             chartPoints = GradeCalculator.runningAverages(
-                effectiveGrades.filter { it.id !in sim.excludedIds },
+                grades.filter { it.id !in excluded },
             ),
         )
     }.stateIn(
@@ -133,7 +128,9 @@ class SubjectViewModel(
             currentGrade.weight < 2.5 -> 3.0
             else -> 1.0
         }
-        _weightOverrides.update { it + (gradeId to next) }
+        viewModelScope.launch {
+            repository.setGradeWeightOverride(gradeId, next)
+        }
     }
 
     fun addVirtualGrade(value: Int) {
@@ -150,14 +147,6 @@ class SubjectViewModel(
 
     fun resetSimulation() {
         _excludedIds.value = emptySet()
-        _weightOverrides.value = emptyMap()
         _virtualGrades.value = emptyList()
     }
 }
-
-private data class SimulationState(
-    val excludedIds: Set<String>,
-    val weightOverrides: Map<String, Double>,
-    val virtualGrades: List<VirtualGrade>,
-    val selectedWeight: Double,
-)

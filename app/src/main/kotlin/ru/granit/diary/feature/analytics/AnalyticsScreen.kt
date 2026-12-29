@@ -66,6 +66,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import ru.granit.diary.R
 import ru.granit.diary.core.model.calculator.AnalyticsReport
+import ru.granit.diary.core.model.calculator.AttendanceCorrelation
 import ru.granit.diary.core.model.calculator.AveragePoint
 import ru.granit.diary.core.model.calculator.BorderStatus
 import ru.granit.diary.core.model.calculator.DailyActivityPoint
@@ -75,6 +76,8 @@ import ru.granit.diary.core.model.calculator.HomeworkSubjectLoad
 import ru.granit.diary.core.model.calculator.MonthAnalytics
 import ru.granit.diary.core.model.calculator.RussianPlural
 import ru.granit.diary.core.model.calculator.SubjectAnalytics
+import ru.granit.diary.core.model.calculator.SubjectTrendSeries
+import ru.granit.diary.core.model.calculator.UpgradeLever
 import ru.granit.diary.core.model.calculator.WeekdayAnalytics
 import ru.granit.diary.core.model.calculator.WorkTypeAnalytics
 import ru.granit.diary.data.DateFormatting
@@ -193,6 +196,47 @@ fun AnalyticsScreen(
                         if (report.dailyActivity.isNotEmpty()) {
                             item(key = "heatmap") {
                                 ActivityHeatmapCard(activity = report.dailyActivity)
+                            }
+                        }
+
+                        // 4c. Сравнение предметов на одном графике (до 3)
+                        if (report.subjectTrends.size >= 2) {
+                            item(key = "compare_subjects") {
+                                SubjectComparisonCard(
+                                    series = report.subjectTrends,
+                                    threshold = 4.0 + GradeCalculator.normalizeOffset(state.roundingThreshold),
+                                )
+                            }
+                        }
+
+                        // 4d. Где быстрее всего поднять итог
+                        if (report.upgradeLevers.isNotEmpty()) {
+                            item(key = "levers") {
+                                UpgradeLeversCard(
+                                    levers = report.upgradeLevers,
+                                    threshold = state.roundingThreshold,
+                                    onClick = { l -> onOpenSubject(l.subjectId, l.subjectName, state.selectedPeriodId) },
+                                )
+                            }
+                        }
+
+                        // 4e. Корреляция оценок и пропусков
+                        report.attendanceCorrelation?.let { corr ->
+                            item(key = "correlation") {
+                                AttendanceCorrelationCard(corr = corr, threshold = state.roundingThreshold)
+                            }
+                        }
+
+                        // 4f. Сравнение взвешенного и простого среднего (если заданы коэффициенты)
+                        if (report.overallAverage != null && report.unweightedAverage != null &&
+                            abs(report.overallAverage!! - report.unweightedAverage!!) >= 0.005
+                        ) {
+                            item(key = "weighted_vs_simple") {
+                                WeightedVsSimpleCard(
+                                    weighted = report.overallAverage!!,
+                                    simple = report.unweightedAverage!!,
+                                    threshold = state.roundingThreshold,
+                                )
                             }
                         }
 
@@ -1024,6 +1068,204 @@ private fun MetaRow(label: String, value: String) {
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodySmall.tabular().copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+
+@Composable
+private fun UpgradeLeversCard(
+    levers: List<UpgradeLever>,
+    threshold: Double,
+    onClick: (UpgradeLever) -> Unit,
+) {
+    val palette = LocalGradePalette.current
+    AnalyticsCard(title = "Быстрее всего поднять итог") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            levers.forEach { lever ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onClick(lever) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = lever.subjectName,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "До ${lever.targetGrade}: +${RussianPlural.fives(lever.neededFives)}",
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                            color = palette.five.content,
+                        )
+                    }
+                    AverageBadge(average = lever.currentAverage, threshold = threshold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubjectComparisonCard(
+    series: List<SubjectTrendSeries>,
+    threshold: Double,
+) {
+    val palette = LocalGradePalette.current
+    val paletteColors = listOf(palette.five.content, palette.four.content, palette.remark.content)
+    var selectedIds by remember(series) {
+        mutableStateOf(series.take(2).map { it.subjectId })
+    }
+    val activeSeries = series.filter { it.subjectId in selectedIds }
+
+    AnalyticsCard(title = "Сравнение предметов") {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(series.take(10), key = { it.subjectId }) { s ->
+                val idx = selectedIds.indexOf(s.subjectId)
+                val isSelected = idx >= 0
+                FilterChip(
+                    selected = isSelected,
+                    onClick = {
+                        selectedIds = if (isSelected) {
+                            selectedIds - s.subjectId
+                        } else if (selectedIds.size < 3) {
+                            selectedIds + s.subjectId
+                        } else {
+                            selectedIds.drop(1) + s.subjectId
+                        }
+                    },
+                    label = { Text(s.subjectName.take(18), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
+        }
+        val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        val thresholdColor = palette.five.content.copy(alpha = 0.35f)
+        if (activeSeries.isNotEmpty()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp),
+            ) {
+                val w = size.width
+                val h = size.height
+                val minY = 2.0f
+                val maxY = 5.0f
+                val padH = 10.dp.toPx()
+                val usableH = h - padH * 2
+                fun yFor(v: Double): Float {
+                    val norm = ((v.toFloat() - minY) / (maxY - minY)).coerceIn(0f, 1f)
+                    return padH + (1f - norm) * usableH
+                }
+                listOf(2.0, 3.0, 4.0, 5.0).forEach { level ->
+                    drawLine(gridColor, Offset(0f, yFor(level)), Offset(w, yFor(level)), strokeWidth = 1.dp.toPx())
+                }
+                drawLine(
+                    thresholdColor,
+                    Offset(0f, yFor(threshold)),
+                    Offset(w, yFor(threshold)),
+                    strokeWidth = 1.2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                )
+                activeSeries.forEachIndexed { sIdx, item ->
+                    val color = paletteColors[sIdx % paletteColors.size]
+                    val pts = item.points
+                    val stepX = if (pts.size > 1) w / (pts.size - 1) else 0f
+                    val path = Path()
+                    pts.forEachIndexed { i, p ->
+                        val x = i * stepX
+                        val y = yFor(p.average)
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, color, style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round))
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                activeSeries.forEachIndexed { sIdx, item ->
+                    val color = paletteColors[sIdx % paletteColors.size]
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(color))
+                        Text(
+                            text = "${item.subjectName}: ${DateFormatting.formatAverage(item.points.last().average)}",
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttendanceCorrelationCard(
+    corr: AttendanceCorrelation,
+    threshold: Double,
+) {
+    val palette = LocalGradePalette.current
+    AnalyticsCard(title = "Влияние пропусков на оценки") {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = corr.avgAfterAbsence?.let(DateFormatting::formatAverage) ?: "—",
+                    style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                    color = palette.forAverage(corr.avgAfterAbsence, threshold).content,
+                )
+                Text("После пропуска", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(RussianPlural.grades(corr.countAfterAbsence), style = MaterialTheme.typography.labelSmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = corr.avgWithoutAbsence?.let(DateFormatting::formatAverage) ?: "—",
+                    style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                    color = palette.forAverage(corr.avgWithoutAbsence, threshold).content,
+                )
+                Text("Без пропуска", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(RussianPlural.grades(corr.countWithoutAbsence), style = MaterialTheme.typography.labelSmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeightedVsSimpleCard(
+    weighted: Double,
+    simple: Double,
+    threshold: Double,
+) {
+    val palette = LocalGradePalette.current
+    val diff = weighted - simple
+    AnalyticsCard(title = "Влияние коэффициентов") {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = DateFormatting.formatAverage(weighted),
+                    style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                    color = palette.forAverage(weighted, threshold).content,
+                )
+                Text("С весами", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = DateFormatting.formatAverage(simple),
+                    style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                    color = palette.forAverage(simple, threshold).content,
+                )
+                Text("Без весов", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = signed(diff),
+                    style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                    color = if (diff >= 0.0) palette.five.content else palette.two.content,
+                )
+                Text("Разница", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 

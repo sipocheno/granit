@@ -8,9 +8,11 @@ import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 import ru.granit.diary.core.storage.db.entity.FinalGradeEntity
 import ru.granit.diary.core.storage.db.entity.GradeEntity
+import ru.granit.diary.core.storage.db.entity.GradeWeightOverrideEntity
 import ru.granit.diary.core.storage.db.entity.HomeworkCheckEntity
 import ru.granit.diary.core.storage.db.entity.HomeworkEntity
 import ru.granit.diary.core.storage.db.entity.LessonEntity
+import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 import ru.granit.diary.core.storage.db.entity.PeriodEntity
 import ru.granit.diary.core.storage.db.entity.PersonalHomeworkEntity
 import ru.granit.diary.core.storage.db.entity.StudentEntity
@@ -272,4 +274,34 @@ interface TeacherDao {
 
     @Query("DELETE FROM teachers")
     suspend fun deleteAll()
+}
+
+@Dao
+interface GradeWeightDao {
+    @Query("SELECT * FROM grade_weight_overrides")
+    fun observeAll(): Flow<List<GradeWeightOverrideEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: GradeWeightOverrideEntity)
+
+    @Query("DELETE FROM grade_weight_overrides WHERE gradeId = :gradeId")
+    suspend fun delete(gradeId: String)
+
+    @Query("DELETE FROM grade_weight_overrides")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface LessonNoteDao {
+    @Query("SELECT * FROM lesson_notes")
+    fun observeAll(): Flow<List<LessonNoteEntity>>
+
+    @Query("SELECT * FROM lesson_notes WHERE lessonId = :lessonId LIMIT 1")
+    fun observeForLesson(lessonId: String): Flow<LessonNoteEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: LessonNoteEntity)
+
+    @Query("DELETE FROM lesson_notes WHERE lessonId = :lessonId")
+    suspend fun delete(lessonId: String)
 }

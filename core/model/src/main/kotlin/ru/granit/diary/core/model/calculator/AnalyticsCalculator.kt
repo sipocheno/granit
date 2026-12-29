@@ -71,6 +71,28 @@ data class DailyActivityPoint(
     val remarksCount: Int,
 )
 
+data class UpgradeLever(
+    val subjectId: String,
+    val subjectName: String,
+    val currentAverage: Double,
+    val currentProjected: Int,
+    val targetGrade: Int,
+    val neededFives: Int,
+)
+
+data class SubjectTrendSeries(
+    val subjectId: String,
+    val subjectName: String,
+    val points: List<AveragePoint>,
+)
+
+data class AttendanceCorrelation(
+    val avgAfterAbsence: Double?,
+    val countAfterAbsence: Int,
+    val avgWithoutAbsence: Double?,
+    val countWithoutAbsence: Int,
+)
+
 data class AnalyticsReport(
     val overallAverage: Double?,
     val weightedQualityPercent: Double?,
@@ -88,6 +110,10 @@ data class AnalyticsReport(
     val bestGoodStreak: Int,
     val runningAverages: List<AveragePoint>,
     val dailyActivity: List<DailyActivityPoint>,
+    val unweightedAverage: Double?,
+    val upgradeLevers: List<UpgradeLever>,
+    val subjectTrends: List<SubjectTrendSeries>,
+    val attendanceCorrelation: AttendanceCorrelation?,
     val bestSubjects: List<SubjectAnalytics>,
     val focusSubjects: List<SubjectAnalytics>,
     val borderlineSubjects: List<SubjectAnalytics>,
@@ -380,6 +406,83 @@ object AnalyticsCalculator {
                 )
             }
 
+        // Простое (невзвешенное) среднее для сравнения с учётом коэффициентов
+        val unweightedAverage = if (numericSorted.isNotEmpty()) {
+            numericSorted.mapNotNull { it.value }.average()
+        } else {
+            null
+        }
+
+        // Рычаги роста: где быстрее всего поднять прогнозную оценку на +1 пятёрками
+        val upgradeLevers = grades
+            .groupBy { it.subjectId }
+            .mapNotNull { (subjectId, list) ->
+                val summary = GradeCalculator.summarize(list, roundingThreshold = roundingThreshold)
+                val avg = summary.average ?: return@mapNotNull null
+                val proj = summary.projectedFinal ?: return@mapNotNull null
+                val target = summary.targetGrade ?: return@mapNotNull null
+                val needed = summary.neededFives ?: return@mapNotNull null
+                if (needed in 1..6) {
+                    UpgradeLever(
+                        subjectId = subjectId,
+                        subjectName = list.first().subjectName,
+                        currentAverage = avg,
+                        currentProjected = proj,
+                        targetGrade = target,
+                        neededFives = needed,
+                    )
+                } else {
+                    null
+                }
+            }
+            .sortedWith(compareBy<UpgradeLever> { it.neededFives }.thenByDescending { it.currentAverage })
+            .take(6)
+
+        // Серии динамики по отдельным предметам (для сравнения на одном графике)
+        val subjectTrends = grades
+            .groupBy { it.subjectId }
+            .mapNotNull { (subjectId, list) ->
+                val pts = GradeCalculator.runningAverages(list)
+                if (pts.size < 2) return@mapNotNull null
+                SubjectTrendSeries(
+                    subjectId = subjectId,
+                    subjectName = list.first().subjectName,
+                    points = pts,
+                )
+            }
+            .sortedByDescending { it.points.size }
+
+        // Корреляция: следующая оценка после пропуска по тому же предмету vs без пропуска
+        val afterAbsValues = mutableListOf<Int>()
+        val noAbsValues = mutableListOf<Int>()
+        grades.groupBy { it.subjectId }.values.forEach { subjGrades ->
+            val chronological = subjGrades.sortedWith(compareBy<Grade> { it.date }.thenBy { it.id })
+            var sawAbsence = false
+            for (g in chronological) {
+                if (g.rawValue.equals("н", ignoreCase = true)) {
+                    sawAbsence = true
+                } else if (g.isNumeric) {
+                    val v = g.value ?: continue
+                    if (sawAbsence) {
+                        afterAbsValues += v
+                        sawAbsence = false
+                    } else {
+                        noAbsValues += v
+                    }
+                }
+            }
+        }
+        val attendanceCorrelation = if (afterAbsValues.size >= 2 && noAbsValues.size >= 2) {
+            AttendanceCorrelation(
+                avgAfterAbsence = afterAbsValues.average(),
+                countAfterAbsence = afterAbsValues.size,
+                avgWithoutAbsence = noAbsValues.average(),
+                countWithoutAbsence = noAbsValues.size,
+            )
+        } else {
+            null
+        }
+
         return AnalyticsReport(
             overallAverage = overallSummary.average,
             weightedQualityPercent = qualityPercent,
@@ -397,6 +500,10 @@ object AnalyticsCalculator {
             bestGoodStreak = bestStreak,
             runningAverages = GradeCalculator.runningAverages(numericSorted),
             dailyActivity = dailyActivity,
+            unweightedAverage = unweightedAverage,
+            upgradeLevers = upgradeLevers,
+            subjectTrends = subjectTrends,
+            attendanceCorrelation = attendanceCorrelation,
             bestSubjects = bestSubjects,
             focusSubjects = focusSubjects,
             borderlineSubjects = borderlineSubjects,

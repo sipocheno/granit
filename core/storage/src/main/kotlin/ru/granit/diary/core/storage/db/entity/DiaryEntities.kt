@@ -127,3 +127,24 @@ data class TeacherEntity(
     val positionName: String?,
     val subjectsJson: String,
 )
+
+/**
+ * Отдельная таблица для пользовательских коэффициентов (весов) оценок.
+ * Синхронизация с порталом никогда не перезаписывает выбранные пользователем веса.
+ */
+@Entity(tableName = "grade_weight_overrides")
+data class GradeWeightOverrideEntity(
+    @PrimaryKey val gradeId: String,
+    val weight: Double,
+    val updatedAtEpochMillis: Long,
+)
+
+/**
+ * Отдельная таблица для личных заметок к урокам (например: «принести форму», «лабораторная»).
+ */
+@Entity(tableName = "lesson_notes")
+data class LessonNoteEntity(
+    @PrimaryKey val lessonId: String,
+    val text: String,
+    val updatedAtEpochMillis: Long,
+)

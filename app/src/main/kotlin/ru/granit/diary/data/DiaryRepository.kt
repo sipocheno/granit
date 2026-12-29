@@ -23,7 +23,9 @@ import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.model.entity.Student
 import ru.granit.diary.core.model.entity.Teacher
 import ru.granit.diary.core.storage.db.DiaryDatabase
+import ru.granit.diary.core.storage.db.entity.GradeWeightOverrideEntity
 import ru.granit.diary.core.storage.db.entity.HomeworkCheckEntity
+import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 import ru.granit.diary.core.storage.db.entity.PersonalHomeworkEntity
 import ru.granit.diary.core.storage.db.entity.SyncMetaEntity
 import ru.granit.diary.core.storage.db.mapper.toDomain
@@ -59,6 +61,8 @@ interface DiaryRepository {
     fun observeGradesInRange(studentId: String, from: LocalDate, to: LocalDate): Flow<List<Grade>>
     fun observeGradesForSubject(studentId: String, subjectId: String, periodId: String?): Flow<List<Grade>>
     fun observeGradesForSubjectInRange(studentId: String, subjectId: String, from: LocalDate, to: LocalDate): Flow<List<Grade>>
+    fun observeGradeWeightOverrides(): Flow<Map<String, Double>>
+    fun observeLessonNotes(): Flow<Map<String, String>>
     fun observeFinalGrades(studentId: String, periodId: String): Flow<List<FinalGrade>>
     fun observeAllHomework(studentId: String): Flow<List<Homework>>
     fun observeSubjects(studentId: String): Flow<List<SubjectOption>>
@@ -80,6 +84,9 @@ interface DiaryRepository {
     suspend fun bootstrapStudent(studentId: String): DiaryError?
 
     suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean)
+    suspend fun setGradeWeightOverride(gradeId: String, weight: Double)
+    suspend fun saveLessonNote(lessonId: String, text: String)
+    suspend fun buildDiagnosticReport(studentId: String?): String
     suspend fun addPersonalHomework(studentId: String, subjectId: String, subjectName: String, date: LocalDate, text: String)
     suspend fun deletePersonalHomework(homeworkId: String)
 }
@@ -123,14 +130,15 @@ class DiaryRepositoryImpl(
             database.gradeDao().observeGradesInRange(studentId, epochDay, epochDay),
             database.homeworkDao().observeHomeworksInRange(studentId, epochDay, epochDay),
             database.homeworkDao().observeChecks(),
-        ) { lessons, grades, homeworks, checks ->
+            observeGradeWeightOverrides(),
+        ) { lessons, grades, homeworks, checks, weights ->
             val checkMap = checks.associate { it.homeworkId to it.isCompleted }
             val hwByLesson = homeworks.filter { it.lessonId != null }.associateBy { it.lessonId }
             val hwBySubject = homeworks.associateBy { it.subjectId }
             lessons.map { lesson ->
                 val lessonGrades = grades
                     .filter { it.lessonId == lesson.id || (it.lessonId == null && it.subjectId == lesson.subjectId) }
-                    .map { it.toDomain() }
+                    .map { g -> g.toDomain().applyWeight(weights) }
                 val matchedHw = hwByLesson[lesson.id] ?: hwBySubject[lesson.subjectId]
                 lesson.toDomain(
                     grades = lessonGrades,
@@ -152,7 +160,8 @@ class DiaryRepositoryImpl(
             database.gradeDao().observeGradesInRange(studentId, fromDay, toDay),
             database.homeworkDao().observeHomeworksInRange(studentId, fromDay, toDay),
             database.homeworkDao().observeChecks(),
-        ) { lessons, grades, homeworks, checks ->
+            observeGradeWeightOverrides(),
+        ) { lessons, grades, homeworks, checks, weights ->
             val checkMap = checks.associate { it.homeworkId to it.isCompleted }
             val gradesByDaySubject = grades.groupBy { it.dateEpochDay to it.subjectId }
             val gradesByLesson = grades.filter { it.lessonId != null }.groupBy { it.lessonId }
@@ -162,7 +171,7 @@ class DiaryRepositoryImpl(
             lessons.map { lesson ->
                 val lessonGrades = (gradesByLesson[lesson.id]
                     ?: gradesByDaySubject[lesson.dateEpochDay to lesson.subjectId].orEmpty())
-                    .map { it.toDomain() }
+                    .map { g -> g.toDomain().applyWeight(weights) }
                 val matchedHw = hwByLesson[lesson.id]
                     ?: hwByDaySubject[lesson.dateEpochDay to lesson.subjectId]
                 lesson.toDomain(
@@ -173,21 +182,43 @@ class DiaryRepositoryImpl(
         }
     }
 
+    override fun observeGradeWeightOverrides(): Flow<Map<String, Double>> =
+        database.gradeWeightDao().observeAll().map { list ->
+            list.associate { it.gradeId to it.weight }
+        }
+
+    override fun observeLessonNotes(): Flow<Map<String, String>> =
+        database.lessonNoteDao().observeAll().map { list ->
+            list.associate { it.lessonId to it.text }
+        }
+
     override fun observeGradesForPeriod(studentId: String, periodId: String): Flow<List<Grade>> =
-        database.gradeDao().observeGradesForPeriod(studentId, periodId)
-            .map { list -> list.map { it.toDomain() } }
+        combine(
+            database.gradeDao().observeGradesForPeriod(studentId, periodId),
+            observeGradeWeightOverrides(),
+        ) { list, weights ->
+            list.map { it.toDomain().applyWeight(weights) }
+        }
 
     override fun observeGradesInRange(studentId: String, from: LocalDate, to: LocalDate): Flow<List<Grade>> =
-        database.gradeDao().observeGradesInRange(studentId, from.toEpochDay(), to.toEpochDay())
-            .map { list -> list.map { it.toDomain() } }
+        combine(
+            database.gradeDao().observeGradesInRange(studentId, from.toEpochDay(), to.toEpochDay()),
+            observeGradeWeightOverrides(),
+        ) { list, weights ->
+            list.map { it.toDomain().applyWeight(weights) }
+        }
 
     override fun observeGradesForSubject(
         studentId: String,
         subjectId: String,
         periodId: String?,
     ): Flow<List<Grade>> =
-        database.gradeDao().observeGradesForSubject(studentId, subjectId, periodId)
-            .map { list -> list.map { it.toDomain() } }
+        combine(
+            database.gradeDao().observeGradesForSubject(studentId, subjectId, periodId),
+            observeGradeWeightOverrides(),
+        ) { list, weights ->
+            list.map { it.toDomain().applyWeight(weights) }
+        }
 
     override fun observeGradesForSubjectInRange(
         studentId: String,
@@ -195,8 +226,12 @@ class DiaryRepositoryImpl(
         from: LocalDate,
         to: LocalDate,
     ): Flow<List<Grade>> =
-        database.gradeDao().observeGradesInRange(studentId, from.toEpochDay(), to.toEpochDay())
-            .map { list -> list.filter { it.subjectId == subjectId }.map { it.toDomain() } }
+        combine(
+            database.gradeDao().observeGradesInRange(studentId, from.toEpochDay(), to.toEpochDay()),
+            observeGradeWeightOverrides(),
+        ) { list, weights ->
+            list.filter { it.subjectId == subjectId }.map { it.toDomain().applyWeight(weights) }
+        }
 
     override fun observeFinalGrades(studentId: String, periodId: String): Flow<List<FinalGrade>> =
         database.gradeDao().observeFinalGrades(studentId, periodId)
@@ -444,6 +479,64 @@ class DiaryRepositoryImpl(
                 updatedAtEpochMillis = System.currentTimeMillis(),
             ),
         )
+    }
+
+    override suspend fun setGradeWeightOverride(gradeId: String, weight: Double) {
+        val safeWeight = weight.coerceIn(0.5, 5.0)
+        if (kotlin.math.abs(safeWeight - 1.0) < 0.001) {
+            database.gradeWeightDao().delete(gradeId)
+        } else {
+            database.gradeWeightDao().upsert(
+                GradeWeightOverrideEntity(
+                    gradeId = gradeId,
+                    weight = safeWeight,
+                    updatedAtEpochMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    override suspend fun saveLessonNote(lessonId: String, text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            database.lessonNoteDao().delete(lessonId)
+        } else {
+            database.lessonNoteDao().upsert(
+                LessonNoteEntity(
+                    lessonId = lessonId,
+                    text = trimmed,
+                    updatedAtEpochMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    override suspend fun buildDiagnosticReport(studentId: String?): String {
+        val meta = database.syncMetaDao().getMeta(GLOBAL_META_KEY)
+        val overrides = database.gradeWeightDao().observeAll().firstOrNull()?.size ?: 0
+        val notes = database.lessonNoteDao().observeAll().firstOrNull()?.size ?: 0
+        val periodsCount = studentId?.let { database.periodDao().getPeriods(it).size } ?: 0
+        val teachersCount = studentId?.let { database.teacherDao().observeTeachers(it).firstOrNull()?.size } ?: 0
+        val gradesCount = studentId?.let { database.gradeDao().observeAllGrades(it).firstOrNull()?.size } ?: 0
+        val hwCount = studentId?.let { database.homeworkDao().observeHomeworks(it).firstOrNull()?.size } ?: 0
+        val lastOk = meta?.lastSuccessEpochMillis?.let { DateFormatting.formatEpochMillisTime(it) } ?: "—"
+        return buildString {
+            appendLine("Гранит — диагностический отчёт")
+            appendLine("Версия БД: 4")
+            appendLine("Периоды: $periodsCount")
+            appendLine("Оценки: $gradesCount")
+            appendLine("ДЗ: $hwCount")
+            appendLine("Учителя: $teachersCount")
+            appendLine("Пользовательские коэффициенты: $overrides")
+            appendLine("Заметки к урокам: $notes")
+            appendLine("Последняя синхронизация: $lastOk")
+            appendLine("Последняя ошибка: ${meta?.lastErrorType ?: "нет"}")
+        }
+    }
+
+    private fun Grade.applyWeight(overrides: Map<String, Double>): Grade {
+        val custom = overrides[id] ?: return this
+        return copy(weight = custom)
     }
 
     override suspend fun addPersonalHomework(

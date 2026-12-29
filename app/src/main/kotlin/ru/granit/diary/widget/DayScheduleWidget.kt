@@ -27,6 +27,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import ru.granit.diary.MainActivity
 import ru.granit.diary.data.DateFormatting
 
@@ -121,15 +122,20 @@ class DayScheduleWidget : GlanceAppWidget() {
                         }
                         if (lesson.grades.isNotEmpty()) {
                             Spacer(GlanceModifier.width(4.dp))
-                            Text(
-                                text = lesson.grades.joinToString(" ") { it.rawValue },
-                                style = TextStyle(
-                                    color = GlanceTheme.colors.primary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                maxLines = 1,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                lesson.grades.take(3).forEachIndexed { idx, grade ->
+                                    if (idx > 0) Spacer(GlanceModifier.width(3.dp))
+                                    Text(
+                                        text = grade.rawValue,
+                                        style = TextStyle(
+                                            color = ColorProvider(widgetGradeColor(grade.rawValue, grade.value)),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

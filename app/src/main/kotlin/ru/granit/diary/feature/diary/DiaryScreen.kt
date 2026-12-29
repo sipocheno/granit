@@ -20,9 +20,12 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Weekend
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -38,8 +41,10 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -151,6 +156,36 @@ fun DiaryScreen(
                     }
                 },
                 actions = {
+                    if (state.students.size > 1) {
+                        var studentMenuOpen by remember { mutableStateOf(false) }
+                        val activeStudent = state.students.firstOrNull { it.id == state.activeStudentId }
+                            ?: state.students.first()
+                        Box {
+                            TextButton(onClick = { studentMenuOpen = true }) {
+                                Text(activeStudent.shortName.ifBlank { activeStudent.fullName.substringBefore(" ") }, maxLines = 1)
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            DropdownMenu(
+                                expanded = studentMenuOpen,
+                                onDismissRequest = { studentMenuOpen = false },
+                            ) {
+                                state.students.forEach { student ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(student.fullName, fontWeight = if (student.id == state.activeStudentId) FontWeight.Bold else FontWeight.Normal)
+                                                Text(student.className, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        },
+                                        onClick = {
+                                            studentMenuOpen = false
+                                            viewModel.selectStudent(student.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (state.selectedDate != state.today) {
                         TextButton(onClick = { viewModel.jumpToToday() }) {
                             Icon(Icons.Rounded.Today, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -209,6 +244,7 @@ fun DiaryScreen(
 
                     if (lessons.isEmpty()) {
                         WeekendCard(
+                            nextSchoolDay = state.nextSchoolDayDate,
                             onNextSchoolDay = { viewModel.jumpToNextSchoolDay() },
                         )
                     } else {
@@ -229,6 +265,7 @@ fun DiaryScreen(
                                     lesson = lesson,
                                     isCurrentLesson = isCurrent,
                                     nowTime = nowTime,
+                                    hasNote = !state.lessonNotes[lesson.id].isNullOrBlank(),
                                     onClick = { viewModel.openLessonDetails(lesson) },
                                     onToggleHomework = viewModel::toggleHomework,
                                 )
@@ -243,6 +280,8 @@ fun DiaryScreen(
     state.selectedLesson?.let { lesson ->
         LessonDetailsSheet(
             lesson = lesson,
+            noteText = state.lessonNotes[lesson.id].orEmpty(),
+            onSaveNote = { text -> viewModel.saveLessonNote(lesson.id, text) },
             onDismiss = viewModel::closeLessonDetails,
             onToggleHomework = viewModel::toggleHomework,
             onOpenSubject = { id, name -> onOpenSubject(id, name, state.currentPeriodId) },
@@ -335,6 +374,7 @@ private fun WeekStrip(
 
 @Composable
 private fun WeekendCard(
+    nextSchoolDay: LocalDate?,
     onNextSchoolDay: () -> Unit,
 ) {
     Box(
@@ -371,7 +411,13 @@ private fun WeekendCard(
                 )
                 Spacer(Modifier.height(6.dp))
                 FilledTonalButton(onClick = onNextSchoolDay) {
-                    Text(stringResource(R.string.diary_next_school_day))
+                    Text(
+                        text = if (nextSchoolDay != null) {
+                            "К учебному дню · ${DateFormatting.dayMonthShort(nextSchoolDay)}"
+                        } else {
+                            stringResource(R.string.diary_next_school_day)
+                        },
+                    )
                 }
             }
         }

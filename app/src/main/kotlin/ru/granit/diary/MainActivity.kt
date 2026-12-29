@@ -19,6 +19,7 @@ import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.navigation.DiaryRoute
 import ru.granit.diary.navigation.GradesRoute
 import ru.granit.diary.navigation.GranitNavHost
+import ru.granit.diary.navigation.HomeworkRoute
 import ru.granit.diary.sync.NotificationHelper
 import ru.granit.diary.ui.theme.GranitTheme
 
@@ -29,7 +30,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val openGrades = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_TAB) == NotificationHelper.TAB_GRADES
+        val tabExtra = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_TAB)
+        val initialTab = when (tabExtra) {
+            NotificationHelper.TAB_GRADES -> GradesRoute
+            "homework" -> HomeworkRoute
+            else -> DiaryRoute
+        }
         enableEdgeToEdge()
         setContent {
             val prefs by preferencesStore.preferencesFlow.collectAsStateWithLifecycle(
@@ -55,7 +61,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         GranitNavHost(
                             isAuthorized = sessionState?.isAuthorized == true,
-                            initialTab = if (openGrades) GradesRoute else DiaryRoute,
+                            initialTab = initialTab,
                         )
                     }
                 }

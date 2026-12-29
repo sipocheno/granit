@@ -7,17 +7,21 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import ru.granit.diary.core.storage.db.dao.GradeDao
+import ru.granit.diary.core.storage.db.dao.GradeWeightDao
 import ru.granit.diary.core.storage.db.dao.HomeworkDao
 import ru.granit.diary.core.storage.db.dao.LessonDao
+import ru.granit.diary.core.storage.db.dao.LessonNoteDao
 import ru.granit.diary.core.storage.db.dao.PeriodDao
 import ru.granit.diary.core.storage.db.dao.StudentDao
 import ru.granit.diary.core.storage.db.dao.SyncMetaDao
 import ru.granit.diary.core.storage.db.dao.TeacherDao
 import ru.granit.diary.core.storage.db.entity.FinalGradeEntity
 import ru.granit.diary.core.storage.db.entity.GradeEntity
+import ru.granit.diary.core.storage.db.entity.GradeWeightOverrideEntity
 import ru.granit.diary.core.storage.db.entity.HomeworkCheckEntity
 import ru.granit.diary.core.storage.db.entity.HomeworkEntity
 import ru.granit.diary.core.storage.db.entity.LessonEntity
+import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 import ru.granit.diary.core.storage.db.entity.PeriodEntity
 import ru.granit.diary.core.storage.db.entity.PersonalHomeworkEntity
 import ru.granit.diary.core.storage.db.entity.StudentEntity
@@ -36,8 +40,10 @@ import ru.granit.diary.core.storage.db.entity.TeacherEntity
         PersonalHomeworkEntity::class,
         SyncMetaEntity::class,
         TeacherEntity::class,
+        GradeWeightOverrideEntity::class,
+        LessonNoteEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class DiaryDatabase : RoomDatabase() {
@@ -48,6 +54,8 @@ abstract class DiaryDatabase : RoomDatabase() {
     abstract fun homeworkDao(): HomeworkDao
     abstract fun syncMetaDao(): SyncMetaDao
     abstract fun teacherDao(): TeacherDao
+    abstract fun gradeWeightDao(): GradeWeightDao
+    abstract fun lessonNoteDao(): LessonNoteDao
 
     suspend fun clearCachedPortalData() {
         studentDao().deleteAll()
@@ -86,13 +94,38 @@ abstract class DiaryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `grade_weight_overrides` (
+                        `gradeId` TEXT NOT NULL,
+                        `weight` REAL NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`gradeId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `lesson_notes` (
+                        `lessonId` TEXT NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`lessonId`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): DiaryDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 DiaryDatabase::class.java,
                 DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
     }

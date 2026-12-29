@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Room
 import androidx.compose.material.icons.rounded.Schedule
@@ -26,11 +27,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -51,12 +58,15 @@ import ru.granit.diary.ui.theme.tabular
 @Composable
 fun LessonDetailsSheet(
     lesson: Lesson,
+    noteText: String,
+    onSaveNote: (String) -> Unit,
     onDismiss: () -> Unit,
     onToggleHomework: (homeworkId: String, completed: Boolean) -> Unit,
     onOpenSubject: (subjectId: String, subjectName: String) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val uriHandler = LocalUriHandler.current
+    var draftNote by remember(lesson.id, noteText) { mutableStateOf(noteText) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -271,6 +281,44 @@ fun LessonDetailsSheet(
                                     onCheckedChange = { onToggleHomework(hw.id, it) },
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Личная заметка к уроку
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.EditNote,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Личная заметка",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                }
+                OutlinedTextField(
+                    value = draftNote,
+                    onValueChange = { draftNote = it },
+                    placeholder = { Text("Например: принести форму, циркуль или доклад") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (draftNote.trim() != noteText.trim()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = { onSaveNote(draftNote) }) {
+                            Text(stringResource(R.string.action_save))
                         }
                     }
                 }

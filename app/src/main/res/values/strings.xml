@@ -147,4 +147,6 @@
     <string name="widget_next_lesson_desc">Показывает текущий или ближайший урок, кабинет и время до звонка</string>
     <string name="widget_day_schedule_label">Гранит · День</string>
     <string name="widget_day_schedule_desc">Список уроков на сегодня или завтра с кабинетами и оценками</string>
+    <string name="widget_average_grades_label">Гранит · Оценки</string>
+    <string name="widget_average_grades_desc">Средний балл за текущий период и последние оценки</string>
 </resources>

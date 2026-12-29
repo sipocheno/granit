@@ -477,11 +477,21 @@ private fun GradeFeedCard(
                     )
                 }
             }
-            Text(
-                text = DateFormatting.dayMonthShort(grade.date),
-                style = MaterialTheme.typography.labelSmall.tabular(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = DateFormatting.dayMonthShort(grade.date),
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (grade.isNumeric && grade.weight > 1.0) {
+                    val wLabel = if (grade.weight % 1.0 == 0.0) grade.weight.toInt().toString() else grade.weight.toString()
+                    Text(
+                        text = "×$wLabel",
+                        style = MaterialTheme.typography.labelSmall.tabular().copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
         }
     }
 }

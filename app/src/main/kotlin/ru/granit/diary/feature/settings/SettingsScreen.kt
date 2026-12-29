@@ -308,6 +308,9 @@ fun SettingsScreen(
                     TextButton(onClick = onOpenSwitchStudent, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.settings_switch_student), modifier = Modifier.fillMaxWidth())
                     }
+                    TextButton(onClick = viewModel::copyDiagnosticReport, modifier = Modifier.fillMaxWidth()) {
+                        Text("Скопировать диагностический отчёт", modifier = Modifier.fillMaxWidth())
+                    }
                     TextButton(onClick = viewModel::clearCache, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.settings_clear_cache), modifier = Modifier.fillMaxWidth())
                     }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.entity.Lesson
+import ru.granit.diary.core.model.entity.Student
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
@@ -41,6 +42,10 @@ data class DiaryUiState(
     val lastSyncEpochMillis: Long? = null,
     val showTomorrowSuggestion: Boolean = false,
     val currentPeriodId: String? = null,
+    val lessonNotes: Map<String, String> = emptyMap(),
+    val students: List<Student> = emptyList(),
+    val activeStudentId: String? = null,
+    val nextSchoolDayDate: LocalDate? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -79,9 +84,17 @@ class DiaryViewModel(
         _selectedDate,
         preferencesStore.preferencesFlow,
         loadedRangeFlow,
-        repository.observeSyncStatus(),
-        combine(_isRefreshing, _selectedLessonId, currentPeriodIdFlow) { a, b, c -> Triple(a, b, c) },
-    ) { selectedDate, prefs, lessons, syncStatus, (refreshing, selectedLessonId, periodId) ->
+        combine(repository.observeSyncStatus(), repository.observeLessonNotes(), repository.observeStudents()) { a, b, c ->
+            Triple(a, b, c)
+        },
+        combine(_isRefreshing, _selectedLessonId, currentPeriodIdFlow, activeStudentIdFlow) { a, b, c, d ->
+            DiaryControls(a, b, c, d)
+        },
+    ) { selectedDate, prefs, lessons, (syncStatus, notes, students), ctrl ->
+        val refreshing = ctrl.isRefreshing
+        val selectedLessonId = ctrl.selectedLessonId
+        val periodId = ctrl.currentPeriodId
+        val activeStudentId = ctrl.activeStudentId
         val today = LocalDate.now()
         val nowTime = LocalTime.now()
         val grouped = lessons.groupBy { it.date }
@@ -107,6 +120,10 @@ class DiaryViewModel(
             prefs.weekDays == 6 || hasSaturdayLessons || selectedDate == saturday -> 6
             else -> 5
         }
+        val nextWithLessons = grouped.keys
+            .filter { it.isAfter(selectedDate) && grouped[it].orEmpty().isNotEmpty() }
+            .minOrNull()
+            ?: DateFormatting.nextSchoolDay(selectedDate, effectiveWeekDays)
 
         DiaryUiState(
             selectedDate = selectedDate,
@@ -122,6 +139,10 @@ class DiaryViewModel(
             lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,
             showTomorrowSuggestion = selectedDate == today && afterLessons,
             currentPeriodId = periodId,
+            lessonNotes = notes,
+            students = students,
+            activeStudentId = activeStudentId,
+            nextSchoolDayDate = nextWithLessons,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -156,8 +177,22 @@ class DiaryViewModel(
     }
 
     fun jumpToNextSchoolDay() {
-        val next = DateFormatting.nextSchoolDay(_selectedDate.value, uiState.value.weekDays)
+        val next = uiState.value.nextSchoolDayDate
+            ?: DateFormatting.nextSchoolDay(_selectedDate.value, uiState.value.weekDays)
         selectDate(next)
+    }
+
+    fun saveLessonNote(lessonId: String, text: String) {
+        viewModelScope.launch {
+            repository.saveLessonNote(lessonId, text)
+        }
+    }
+
+    fun selectStudent(studentId: String) {
+        viewModelScope.launch {
+            repository.selectStudent(studentId)
+            repository.bootstrapStudent(studentId)
+        }
     }
 
     fun refresh() {
@@ -188,3 +223,10 @@ class DiaryViewModel(
         if (showIndicator) _isRefreshing.value = false
     }
 }
+
+private data class DiaryControls(
+    val isRefreshing: Boolean,
+    val selectedLessonId: String?,
+    val currentPeriodId: String?,
+    val activeStudentId: String?,
+)

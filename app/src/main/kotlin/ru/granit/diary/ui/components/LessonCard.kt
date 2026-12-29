@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,6 +46,7 @@ fun LessonCard(
     nowTime: LocalTime,
     onClick: () -> Unit,
     onToggleHomework: (homeworkId: String, completed: Boolean) -> Unit,
+    hasNote: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val containerColor = if (isCurrentLesson) {
@@ -138,6 +141,14 @@ fun LessonCard(
                                     fontWeight = FontWeight.SemiBold,
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (hasNote) {
+                            androidx.compose.material3.Icon(
+                                imageVector = Icons.Rounded.EditNote,
+                                contentDescription = "Есть заметка",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }

@@ -121,9 +121,9 @@ fun HomeworkScreen(
             if (state.dayStripDates.isNotEmpty()) {
                 val stripState = rememberLazyListState()
                 val today = remember { LocalDate.now() }
-                LaunchedEffect(Unit) {
+                LaunchedEffect(state.dayStripDates.size) {
                     val todayIdx = state.dayStripDates.indexOf(today)
-                    if (todayIdx > 0) stripState.scrollToItem((todayIdx - 1).coerceAtLeast(0))
+                    if (todayIdx > 0) stripState.scrollToItem((todayIdx - 2).coerceAtLeast(0))
                 }
                 val gradePalette = LocalGradePalette.current
                 LazyRow(

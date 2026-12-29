@@ -8,7 +8,9 @@ import java.time.LocalTime
 import kotlinx.coroutines.flow.firstOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import ru.granit.diary.core.model.calculator.GradeCalculator
 import ru.granit.diary.core.model.calculator.RussianPlural
+import ru.granit.diary.core.model.entity.Grade
 import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
@@ -24,6 +26,12 @@ data class NextLessonSnapshot(
 data class DayScheduleSnapshot(
     val headerTitle: String,
     val lessons: List<Lesson>,
+)
+
+data class AverageGradesSnapshot(
+    val averageText: String,
+    val periodTitle: String,
+    val recentGrades: List<Grade>,
 )
 
 /**
@@ -123,6 +131,23 @@ object WidgetDataReader : KoinComponent {
             )
         }
     }
+    suspend fun loadAverageGrades(): AverageGradesSnapshot {
+        val studentId = repository.getSession()?.selectedStudentId
+            ?: return AverageGradesSnapshot(averageText = "—", periodTitle = "Гранит", recentGrades = emptyList())
+        val periods = repository.observePeriods(studentId).firstOrNull().orEmpty()
+        val current = periods.firstOrNull { it.isCurrent } ?: periods.firstOrNull()
+        val grades = if (current != null) {
+            repository.observeGradesInRange(studentId, current.startDate, current.endDate).firstOrNull().orEmpty()
+        } else {
+            emptyList()
+        }
+        val avg = GradeCalculator.calculateAverage(grades)
+        return AverageGradesSnapshot(
+            averageText = avg?.let(DateFormatting::formatAverage) ?: "—",
+            periodTitle = current?.title ?: "Оценки",
+            recentGrades = grades.filter { it.isNumeric }.sortedByDescending { it.date }.take(5),
+        )
+    }
 }
 
 object WidgetUpdater {
@@ -133,6 +158,10 @@ object WidgetUpdater {
         }
         try {
             DayScheduleWidget().updateAll(context)
+        } catch (_: Exception) {
+        }
+        try {
+            AverageGradesWidget().updateAll(context)
         } catch (_: Exception) {
         }
     }

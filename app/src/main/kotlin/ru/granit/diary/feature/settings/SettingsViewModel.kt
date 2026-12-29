@@ -106,6 +106,20 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesStore.setQuietHoursEnabled(enabled) }
     }
 
+    fun copyDiagnosticReport() {
+        viewModelScope.launch {
+            val studentId = repository.getSession()?.selectedStudentId
+            val report = repository.buildDiagnosticReport(studentId)
+            val clipboard = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Гранит — диагностика", report))
+            android.widget.Toast.makeText(
+                appContext,
+                "Диагностический отчёт скопирован",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     fun clearCache() {
         viewModelScope.launch {
             repository.clearCacheOnly()
