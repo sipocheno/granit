@@ -49,7 +49,7 @@ object DateFormatting {
             .replace(".", "")
             .replaceFirstChar { it.titlecase(RU_LOCALE) }
 
-    fun homeworkSectionHeader(date: LocalDate, today: LocalDate = LocalDate.now()): String {
+    fun homeworkSectionHeader(date: LocalDate, today: LocalDate = AppClock.today.value): String {
         val suffix = weekdayAndDate(date)
         return when (date) {
             today -> "На сегодня · $suffix"

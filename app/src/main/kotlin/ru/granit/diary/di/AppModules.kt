@@ -10,6 +10,7 @@ import ru.granit.diary.core.model.contract.PortalRegistry
 import ru.granit.diary.core.model.contract.SessionStorage
 import ru.granit.diary.core.storage.db.DiaryDatabase
 import ru.granit.diary.core.storage.db.UserDatabase
+import ru.granit.diary.core.storage.prefs.AppStateStore
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.core.storage.security.CryptoManager
 import ru.granit.diary.core.storage.security.EncryptedSessionStore
@@ -36,6 +37,7 @@ val storageModule = module {
     single { CryptoManager(androidContext()) }
     single<SessionStorage> { EncryptedSessionStore(androidContext(), get()) }
     single { UserPreferencesStore(androidContext()) }
+    single { AppStateStore(androidContext()) }
 }
 
 val portalsModule = module {
@@ -63,8 +65,8 @@ val repositoryModule = module {
 val featureModule = module {
     single { NotificationHelper(androidContext()) }
     single { SilentEsiaRefresher(androidContext(), get(), get()) }
-    single { UpdateManager(androidContext(), get()) }
-    worker { GradesSyncWorker(androidContext(), get(), get(), get(), get()) }
+    single { UpdateManager(androidContext(), get(), get()) }
+    worker { GradesSyncWorker(androidContext(), get(), get(), get(), get(), get()) }
     worker { EveningDigestWorker(androidContext(), get(), get(), get(), get()) }
     viewModel { AuthViewModel(androidContext(), get(), get(), get()) }
     viewModel { DiaryViewModel(androidContext(), get(), get(), get(), get()) }
@@ -74,7 +76,7 @@ val featureModule = module {
     viewModel { AnalyticsViewModel(get(), get()) }
     viewModel { SettingsViewModel(androidContext(), get(), get(), get()) }
     viewModel { (subjectId: String, subjectName: String, periodId: String?) ->
-        SubjectViewModel(androidContext(), subjectId, subjectName, periodId, get(), get())
+        SubjectViewModel(androidContext(), subjectId, subjectName, periodId, get(), get(), get())
     }
 }
 

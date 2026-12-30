@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,11 +47,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
+import ru.granit.diary.core.storage.prefs.AppStateStore
+import ru.granit.diary.core.storage.prefs.WallpaperPrefsState
 import ru.granit.diary.data.ScheduleImageOrientation
 import ru.granit.diary.data.WallpaperOptions
 import ru.granit.diary.data.WallpaperTheme
@@ -68,21 +71,26 @@ fun WallpaperConstructorDialog(
     onExport: (WallpaperOptions) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val wpPrefs = remember { context.getSharedPreferences("granit_wallpaper_prefs", android.content.Context.MODE_PRIVATE) }
-    var theme by remember {
-        val saved = wpPrefs.getString("theme", null)
-        mutableStateOf(WallpaperTheme.entries.firstOrNull { it.name == saved } ?: WallpaperTheme.DARK)
+    val appStateStore = koinInject<AppStateStore>()
+    val scope = rememberCoroutineScope()
+    var theme by remember { mutableStateOf(WallpaperTheme.DARK) }
+    var orientation by remember { mutableStateOf(ScheduleImageOrientation.VERTICAL) }
+    var useNextWeek by remember { mutableStateOf(false) }
+    var showRooms by remember { mutableStateOf(true) }
+    var showTeachers by remember { mutableStateOf(false) }
+    var showTimes by remember { mutableStateOf(true) }
+    var highlightToday by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        val saved = appStateStore.getWallpaperState()
+        WallpaperTheme.entries.firstOrNull { it.name == saved.themeName }?.let { theme = it }
+        ScheduleImageOrientation.entries.firstOrNull { it.name == saved.orientationName }?.let { orientation = it }
+        useNextWeek = saved.useNextWeek
+        showRooms = saved.showRooms
+        showTeachers = saved.showTeachers
+        showTimes = saved.showTimes
+        highlightToday = saved.highlightToday
     }
-    var orientation by remember {
-        val saved = wpPrefs.getString("orientation", null)
-        mutableStateOf(ScheduleImageOrientation.entries.firstOrNull { it.name == saved } ?: ScheduleImageOrientation.VERTICAL)
-    }
-    var useNextWeek by remember { mutableStateOf(wpPrefs.getBoolean("use_next_week", false)) }
-    var showRooms by remember { mutableStateOf(wpPrefs.getBoolean("show_rooms", true)) }
-    var showTeachers by remember { mutableStateOf(wpPrefs.getBoolean("show_teachers", false)) }
-    var showTimes by remember { mutableStateOf(wpPrefs.getBoolean("show_times", true)) }
-    var highlightToday by remember { mutableStateOf(wpPrefs.getBoolean("highlight_today", true)) }
 
     val options = WallpaperOptions(
         orientation = orientation,
@@ -166,15 +174,16 @@ fun WallpaperConstructorDialog(
                         }
                         Button(
                             onClick = {
-                                wpPrefs.edit {
-                                    putString("theme", theme.name)
-                                    putString("orientation", orientation.name)
-                                    putBoolean("use_next_week", useNextWeek)
-                                    putBoolean("show_rooms", showRooms)
-                                    putBoolean("show_teachers", showTeachers)
-                                    putBoolean("show_times", showTimes)
-                                    putBoolean("highlight_today", highlightToday)
-                                }
+                                val snapshot = WallpaperPrefsState(
+                                    themeName = theme.name,
+                                    orientationName = orientation.name,
+                                    useNextWeek = useNextWeek,
+                                    showRooms = showRooms,
+                                    showTeachers = showTeachers,
+                                    showTimes = showTimes,
+                                    highlightToday = highlightToday,
+                                )
+                                scope.launch { appStateStore.saveWallpaperState(snapshot) }
                                 onDismiss()
                                 onExport(options)
                             },

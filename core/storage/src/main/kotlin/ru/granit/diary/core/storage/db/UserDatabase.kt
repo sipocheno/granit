@@ -5,12 +5,16 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import ru.granit.diary.core.storage.db.dao.BellProfileDateDao
+import ru.granit.diary.core.storage.db.dao.DayNoteDao
+import ru.granit.diary.core.storage.db.dao.GradeNoteDao
 import ru.granit.diary.core.storage.db.dao.GradeWeightDao
 import ru.granit.diary.core.storage.db.dao.LessonNoteDao
 import ru.granit.diary.core.storage.db.dao.PersonalAttachmentDao
 import ru.granit.diary.core.storage.db.dao.ScheduleChangeDao
 import ru.granit.diary.core.storage.db.dao.UserHomeworkDao
 import ru.granit.diary.core.storage.db.entity.BellProfileDateEntity
+import ru.granit.diary.core.storage.db.entity.DayNoteEntity
+import ru.granit.diary.core.storage.db.entity.GradeNoteEntity
 import ru.granit.diary.core.storage.db.entity.GradeWeightOverrideEntity
 import ru.granit.diary.core.storage.db.entity.HomeworkCheckEntity
 import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
@@ -28,6 +32,8 @@ import ru.granit.diary.core.storage.db.entity.ScheduleChangeEntity
         PersonalHomeworkEntity::class,
         GradeWeightOverrideEntity::class,
         LessonNoteEntity::class,
+        DayNoteEntity::class,
+        GradeNoteEntity::class,
         PersonalAttachmentEntity::class,
         ScheduleChangeEntity::class,
         BellProfileDateEntity::class,
@@ -39,6 +45,8 @@ abstract class UserDatabase : RoomDatabase() {
     abstract fun userHomeworkDao(): UserHomeworkDao
     abstract fun gradeWeightDao(): GradeWeightDao
     abstract fun lessonNoteDao(): LessonNoteDao
+    abstract fun dayNoteDao(): DayNoteDao
+    abstract fun gradeNoteDao(): GradeNoteDao
     abstract fun personalAttachmentDao(): PersonalAttachmentDao
     abstract fun scheduleChangeDao(): ScheduleChangeDao
     abstract fun bellProfileDateDao(): BellProfileDateDao

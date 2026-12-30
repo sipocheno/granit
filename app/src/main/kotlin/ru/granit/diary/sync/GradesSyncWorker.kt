@@ -3,7 +3,6 @@ package ru.granit.diary.sync
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import androidx.core.content.edit
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -18,7 +17,9 @@ import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.firstOrNull
 import ru.granit.diary.core.model.contract.DiaryError
+import ru.granit.diary.core.storage.prefs.AppStateStore
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.AppClock
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.widget.WidgetDataReader
@@ -29,6 +30,7 @@ class GradesSyncWorker(
     workerParams: WorkerParameters,
     private val repository: DiaryRepository,
     private val preferencesStore: UserPreferencesStore,
+    private val appStateStore: AppStateStore,
     private val notificationHelper: NotificationHelper,
 ) : CoroutineWorker(appContext, workerParams) {
 
@@ -43,8 +45,8 @@ class GradesSyncWorker(
             return Result.success()
         }
 
-        val today = LocalDate.now()
-        val nowTime = LocalTime.now()
+        val today = AppClock.today.value
+        val nowTime = AppClock.nowTime.value
         val allStudents = repository.observeStudents().firstOrNull().orEmpty()
         val studentLabel = if (allStudents.size > 1) {
             allStudents.firstOrNull { it.id == studentId }
@@ -169,16 +171,14 @@ class GradesSyncWorker(
         minutesBefore: Int,
         studentLabel: String?,
     ) {
-        val prefsKey = applicationContext.getSharedPreferences(BRIEFING_PREFS, Context.MODE_PRIVATE)
-        val perStudentKey = "${KEY_LAST_DAY}_$studentId"
-        val lastSentDay = prefsKey.getLong(perStudentKey, -1L)
+        val lastSentDay = appStateStore.getLastBriefingEpochDay(studentId)
         if (lastSentDay == today.toEpochDay()) return
 
         val lessons = repository.getLessonsForDate(studentId, today)
             .filter { !it.isCancelled }
             .sortedBy { it.number }
         val first = lessons.firstOrNull() ?: return
-        val now = LocalTime.now()
+        val now = AppClock.nowTime.value
         val minsToFirst = Duration.between(now, first.startTime).toMinutes()
         if (minsToFirst in 10..minutesBefore.toLong()) {
             val notesMap = repository.observeLessonNotes().firstOrNull().orEmpty()
@@ -193,7 +193,7 @@ class GradesSyncWorker(
                 remindersText = noteHints.takeIf { it.isNotBlank() },
                 studentLabel = studentLabel,
             )
-            prefsKey.edit { putLong(perStudentKey, today.toEpochDay()) }
+            appStateStore.setLastBriefingEpochDay(studentId, today.toEpochDay())
         }
     }
 
@@ -208,8 +208,6 @@ class GradesSyncWorker(
     companion object {
         const val UNIQUE_WORK_NAME = "granit_grades_periodic_sync"
         private const val MAX_RETRY_ATTEMPTS = 3
-        private const val BRIEFING_PREFS = "granit_briefing_state"
-        private const val KEY_LAST_DAY = "last_sent_epoch_day"
     }
 }
 

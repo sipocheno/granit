@@ -64,7 +64,7 @@ data class HomeworkUiState(
 class HomeworkViewModel(
     private val appContext: Context,
     private val repository: DiaryRepository,
-    preferencesStore: UserPreferencesStore,
+    private val preferencesStore: UserPreferencesStore,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -279,17 +279,34 @@ class HomeworkViewModel(
     fun copyPersonalHomeworkToTomorrow(homework: Homework) {
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
-            val tomorrow = ru.granit.diary.data.AppClock.today.value.plusDays(1)
+            val prefs = preferencesStore.getPreferences()
+            val today = ru.granit.diary.data.AppClock.today.value
+            val targetDate = DateFormatting.nextSchoolDay(today, prefs.weekDays)
+            val existing = repository.getHomeworksForDate(studentId, targetDate)
+            val normalizedText = homework.text.trim()
+            val isDuplicate = existing.any {
+                it.isPersonal &&
+                    it.subjectId == homework.subjectId &&
+                    it.text.trim().equals(normalizedText, ignoreCase = true)
+            }
+            if (isDuplicate) {
+                Toast.makeText(
+                    appContext,
+                    "Уже добавлено на ${DateFormatting.dayMonthShort(targetDate)}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
             repository.addPersonalHomework(
                 studentId = studentId,
                 subjectId = homework.subjectId,
                 subjectName = homework.subjectName,
-                date = tomorrow,
-                text = homework.text,
+                date = targetDate,
+                text = normalizedText,
                 isInProgress = false,
                 isHighPriority = homework.isHighPriority,
             )
-            _deletedNotice.value = "Скопировано на завтра: ${homework.subjectName}"
+            _deletedNotice.value = "Скопировано на ${DateFormatting.dayMonthShort(targetDate)}: ${homework.subjectName}"
         }
     }
 
@@ -306,6 +323,14 @@ class HomeworkViewModel(
             lastDeletedSingleAttachment = null
             repository.deletePersonalHomework(homework.id)
             _deletedNotice.value = "Удалено: ${homework.subjectName}"
+        }
+    }
+
+    fun deletePersonalHomeworkSeries(seriesId: String, subjectName: String) {
+        viewModelScope.launch {
+            flushPendingDeletions()
+            val removed = repository.deletePersonalHomeworkSeries(seriesId)
+            Toast.makeText(appContext, "Удалена серия ($removed): $subjectName", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -335,6 +360,7 @@ class HomeworkViewModel(
                 existingId = hw.id,
                 isInProgress = hw.isInProgress,
                 isHighPriority = hw.isHighPriority,
+                seriesId = hw.seriesId,
             )
             attachments.forEach { repository.restorePersonalAttachment(it) }
         }
@@ -425,8 +451,16 @@ class HomeworkViewModel(
                 HomeworkRepeatMode.TUE_THU -> (0..27).map { date.plusDays(it.toLong()) }
                     .filter { it.dayOfWeek in setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY) }
             }
+            val seriesId = if (dates.size > 1) "series-${java.util.UUID.randomUUID()}" else null
             dates.forEach { d ->
-                repository.addPersonalHomework(studentId, subject.id, subject.name, d, text)
+                repository.addPersonalHomework(
+                    studentId = studentId,
+                    subjectId = subject.id,
+                    subjectName = subject.name,
+                    date = d,
+                    text = text,
+                    seriesId = seriesId,
+                )
             }
             _isAddOpen.value = false
         }

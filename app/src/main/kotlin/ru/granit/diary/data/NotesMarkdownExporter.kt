@@ -14,7 +14,7 @@ object NotesMarkdownExporter {
     fun buildMarkdown(notes: Map<String, LessonNoteEntity>): String = buildString {
         appendLine("# Заметки к урокам — Гранит")
         appendLine()
-        appendLine("Экспортировано: ${DateFormatting.weekdayAndDate(LocalDate.now())}")
+        appendLine("Экспортировано: ${DateFormatting.weekdayAndDate(AppClock.today.value)}")
         appendLine()
         val nonEmpty = notes.values.filter { it.text.isNotBlank() }.sortedByDescending { it.updatedAtEpochMillis }
         if (nonEmpty.isEmpty()) {
@@ -37,7 +37,7 @@ object NotesMarkdownExporter {
 
     fun exportToFile(context: Context, notes: Map<String, LessonNoteEntity>): ExportedFile {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_notes_${LocalDate.now()}.md")
+        val file = File(dir, "granit_notes_${AppClock.today.value}.md")
         file.writeText(buildMarkdown(notes), Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
         return ExportManager.exportedFromUri(file, uri, "text/markdown", "Заметки (Markdown)")

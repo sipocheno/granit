@@ -106,11 +106,11 @@ object SchedulePdfExporter {
             }
         }
 
-        canvas.drawText("Гранит · ${DateFormatting.weekdayAndDate(LocalDate.now())}", pageWidth - 150f, pageHeight - 12f, mutedPaint)
+        canvas.drawText("Гранит · ${DateFormatting.weekdayAndDate(AppClock.today.value)}", pageWidth - 150f, pageHeight - 12f, mutedPaint)
         doc.finishPage(page)
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_schedule_${LocalDate.now()}.pdf")
+        val file = File(dir, "granit_schedule_${AppClock.today.value}.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)

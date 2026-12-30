@@ -123,6 +123,7 @@ fun HomeworkScreen(
     var focusHomework by remember { mutableStateOf<Homework?>(null) }
     var showShareSheet by remember { mutableStateOf(false) }
     var showArchiveSheet by remember { mutableStateOf(false) }
+    var seriesDeleteCandidate by remember { mutableStateOf<Homework?>(null) }
     var photoTargetHomeworkId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.deletedHomeworkNotice) {
@@ -424,7 +425,13 @@ fun HomeworkScreen(
                                                     null
                                                 },
                                                 onDelete = if (hw.isPersonal) {
-                                                    { viewModel.deletePersonalHomework(hw) }
+                                                    {
+                                                        if (hw.seriesId != null) {
+                                                            seriesDeleteCandidate = hw
+                                                        } else {
+                                                            viewModel.deletePersonalHomework(hw)
+                                                        }
+                                                    }
                                                 } else {
                                                     null
                                                 },
@@ -535,6 +542,41 @@ fun HomeworkScreen(
             onRestore = { hw -> viewModel.toggleCompleted(hw.id, false) },
             onCopyToTomorrow = { hw -> viewModel.copyPersonalHomeworkToTomorrow(hw) },
             onDismiss = { showArchiveSheet = false },
+        )
+    }
+
+    seriesDeleteCandidate?.let { hw ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { seriesDeleteCandidate = null },
+            title = { Text("Удалить повторяющееся задание?") },
+            text = {
+                Text("«${hw.subjectName}»: удалить только это задание или всю серию?")
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val sid = hw.seriesId
+                        seriesDeleteCandidate = null
+                        if (sid != null) {
+                            viewModel.deletePersonalHomeworkSeries(sid, hw.subjectName)
+                        } else {
+                            viewModel.deletePersonalHomework(hw)
+                        }
+                    },
+                ) {
+                    Text("Всю серию")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        seriesDeleteCandidate = null
+                        viewModel.deletePersonalHomework(hw)
+                    },
+                ) {
+                    Text("Только это")
+                }
+            },
         )
     }
 

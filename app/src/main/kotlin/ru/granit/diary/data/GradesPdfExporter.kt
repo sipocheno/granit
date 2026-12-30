@@ -127,11 +127,11 @@ object GradesPdfExporter {
         }
 
         val footerPaint = Paint(subtitlePaint).apply { textSize = 9f }
-        canvas.drawText("Сформировано в приложении «Гранит» · ${DateFormatting.weekdayAndDate(LocalDate.now())}", margin, pageHeight - 24f, footerPaint)
+        canvas.drawText("Сформировано в приложении «Гранит» · ${DateFormatting.weekdayAndDate(AppClock.today.value)}", margin, pageHeight - 24f, footerPaint)
         doc.finishPage(page)
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_grades_${LocalDate.now()}.pdf")
+        val file = File(dir, "granit_grades_${AppClock.today.value}.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)

@@ -1,9 +1,9 @@
 package ru.granit.diary.feature.subject
 
 import android.content.Context
-import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -22,6 +23,7 @@ import ru.granit.diary.core.model.calculator.GradeSummary
 import ru.granit.diary.core.model.calculator.VirtualGrade
 import ru.granit.diary.core.model.entity.FinalGrade
 import ru.granit.diary.core.model.entity.Grade
+import ru.granit.diary.core.storage.prefs.AppStateStore
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DiaryRepository
 
@@ -56,26 +58,23 @@ data class SubjectUiState(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SubjectViewModel(
-    private val appContext: Context,
+    @Suppress("unused") private val appContext: Context,
     private val subjectId: String,
     private val subjectName: String,
     private val periodId: String?,
     private val repository: DiaryRepository,
     private val preferencesStore: UserPreferencesStore,
+    private val appStateStore: AppStateStore,
 ) : ViewModel() {
 
-    private val draftPrefs by lazy {
-        appContext.getSharedPreferences(DRAFT_PREFS_NAME, Context.MODE_PRIVATE)
-    }
-    private val draftKey get() = "draft_${subjectId}_${periodId ?: "all"}"
+    private var activeDraftKey: String = "${subjectId}_${periodId ?: "all"}"
 
     private val _excludedIds = MutableStateFlow<Set<String>>(emptySet())
-    private val _virtualGrades = MutableStateFlow(loadDraftVirtualGrades())
+    private val _virtualGrades = MutableStateFlow<List<VirtualGrade>>(emptyList())
     private val _selectedWeight = MutableStateFlow(1.0)
 
-    private fun loadDraftVirtualGrades(): List<VirtualGrade> {
-        val raw = draftPrefs.getString(draftKey, null).orEmpty()
-        if (raw.isBlank()) return emptyList()
+    private fun parseDraftVirtualGrades(raw: String?): List<VirtualGrade> {
+        if (raw.isNullOrBlank()) return emptyList()
         return raw.split(",").mapNotNull { token ->
             val parts = token.split(":")
             val v = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
@@ -85,17 +84,27 @@ class SubjectViewModel(
     }
 
     private fun saveDraftVirtualGrades(list: List<VirtualGrade>) {
-        if (list.isEmpty()) {
-            draftPrefs.edit { remove(draftKey) }
-        } else {
-            val encoded = list.joinToString(",") { "${it.value}:${it.weight}" }
-            draftPrefs.edit { putString(draftKey, encoded) }
+        val key = activeDraftKey
+        val encoded = if (list.isEmpty()) null else list.joinToString(",") { "${it.value}:${it.weight}" }
+        viewModelScope.launch {
+            appStateStore.setCalculatorDraft(key, encoded)
         }
     }
 
     private val studentIdFlow = repository.sessionFlow
         .map { it?.selectedStudentId }
         .distinctUntilChanged()
+
+    init {
+        viewModelScope.launch {
+            studentIdFlow.collect { studentId ->
+                val newKey = "${studentId ?: "default"}_${subjectId}_${periodId ?: "all"}"
+                activeDraftKey = newKey
+                val saved = appStateStore.getCalculatorDraft(newKey)
+                _virtualGrades.value = parseDraftVirtualGrades(saved)
+            }
+        }
+    }
 
     private val gradesFlow = studentIdFlow.flatMapLatest { studentId ->
         if (studentId == null) flowOf(emptyList())
@@ -166,10 +175,10 @@ class SubjectViewModel(
     val uiState: StateFlow<SubjectUiState> = combine(
         gradesFlow,
         combine(officialFinalFlow, finalHistoryFlow) { a, b -> a to b },
-        combine(repository.observeGradeWeightOverrides(), repository.observeLessonNotes()) { w, n -> w to n },
+        combine(repository.observeGradeWeightOverrides(), repository.observeGradeNotes()) { w, n -> w to n },
         combine(_excludedIds, _virtualGrades, _selectedWeight) { a, b, c -> Triple(a, b, c) },
         preferencesStore.preferencesFlow,
-    ) { grades, (officialFinal, finalHistory), (overrides, allNotes), (excluded, virtual, selectedWeight), prefs ->
+    ) { grades, (officialFinal, finalHistory), (overrides, gradeNotes), (excluded, virtual, selectedWeight), prefs ->
         val threshold = prefs.roundingThreshold
         val summary = GradeCalculator.summarizeWeighted(
             grades = grades,
@@ -183,9 +192,6 @@ class SubjectViewModel(
         val neededTarget4 = targetGrade?.let { GradeCalculator.calculateNeeded(wSum, tWeight, it, 4, threshold) }
         val recommendedType = prefs.workTypeWeights.maxByOrNull { it.value }?.key
             ?.replaceFirstChar { it.titlecase(ru.granit.diary.data.DateFormatting.RU_LOCALE) }
-        val gradeNotes = allNotes
-            .filterKeys { it.startsWith("grade:") }
-            .mapKeys { it.key.removePrefix("grade:") }
         SubjectUiState(
             subjectId = subjectId,
             subjectName = subjectName,
@@ -207,7 +213,7 @@ class SubjectViewModel(
             neededForTargetFours = neededTarget4,
             recommendedWorkType = recommendedType,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = SubjectUiState(subjectId = subjectId, subjectName = subjectName),
@@ -247,7 +253,7 @@ class SubjectViewModel(
 
     fun saveGradeNote(gradeId: String, text: String) {
         viewModelScope.launch {
-            repository.saveLessonNote("grade:$gradeId", text, null)
+            repository.saveGradeNote(gradeId, text)
         }
     }
 
@@ -277,9 +283,5 @@ class SubjectViewModel(
         viewModelScope.launch {
             preferencesStore.setSubjectTarget(subjectId, target)
         }
-    }
-
-    private companion object {
-        const val DRAFT_PREFS_NAME = "granit_calc_drafts"
     }
 }

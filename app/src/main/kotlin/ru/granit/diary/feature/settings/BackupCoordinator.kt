@@ -71,6 +71,7 @@ internal class BackupCoordinator(
         val res = withContext(Dispatchers.IO) {
             repository.importBackupJson(studentId, jsonText)
         }
+        repository.pruneMissingAttachments()
         val stats = withContext(Dispatchers.IO) { LocalPhotoStore.storageSummary(appContext) }
         WidgetUpdater.refreshAll(appContext)
         val message = res.fold(
@@ -98,6 +99,7 @@ internal class BackupCoordinator(
     }
 
     suspend fun cleanupOrphanedPhotos(): Pair<Int, Pair<Int, Long>> {
+        val prunedDb = repository.pruneMissingAttachments()
         val referenced = repository.observeAllPersonalAttachments()
             .firstOrNull().orEmpty()
             .map { it.localPath }
@@ -106,6 +108,6 @@ internal class BackupCoordinator(
             LocalPhotoStore.deleteOrphanedPhotos(appContext, referenced)
         }
         val stats = withContext(Dispatchers.IO) { LocalPhotoStore.storageSummary(appContext) }
-        return removed to stats
+        return (removed + prunedDb) to stats
     }
 }

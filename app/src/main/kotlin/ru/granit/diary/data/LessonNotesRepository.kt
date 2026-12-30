@@ -3,10 +3,13 @@ package ru.granit.diary.data
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import ru.granit.diary.core.storage.db.UserDatabase
+import ru.granit.diary.core.storage.db.entity.DayNoteEntity
+import ru.granit.diary.core.storage.db.entity.GradeNoteEntity
 import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 
 /**
- * Работа с личными заметками к урокам и напоминаниями в `granit_user.db`.
+ * Типизированная работа с заметками к урокам (`lesson_notes`),
+ * дням (`day_notes`) и оценкам/пропускам (`grade_notes`) в `granit_user.db`.
  */
 internal class LessonNotesRepository(
     private val userDatabase: UserDatabase,
@@ -43,6 +46,47 @@ internal class LessonNotesRepository(
     suspend fun importLessonNotes(notes: List<LessonNoteEntity>) {
         if (notes.isNotEmpty()) {
             userDatabase.lessonNoteDao().upsertAll(notes)
+        }
+    }
+
+    fun observeDayNotes(studentId: String): Flow<Map<Long, String>> =
+        userDatabase.dayNoteDao().observeForStudent(studentId).map { list ->
+            list.associate { it.dateEpochDay to it.text }
+        }
+
+    suspend fun saveDayNote(studentId: String, dateEpochDay: Long, text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            userDatabase.dayNoteDao().delete(studentId, dateEpochDay)
+        } else {
+            userDatabase.dayNoteDao().upsert(
+                DayNoteEntity(
+                    studentId = studentId,
+                    dateEpochDay = dateEpochDay,
+                    text = trimmed,
+                    updatedAtEpochMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    fun observeGradeNotes(): Flow<Map<String, String>> =
+        userDatabase.gradeNoteDao().observeAll().map { list ->
+            list.associate { it.gradeId to it.text }
+        }
+
+    suspend fun saveGradeNote(gradeId: String, text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            userDatabase.gradeNoteDao().delete(gradeId)
+        } else {
+            userDatabase.gradeNoteDao().upsert(
+                GradeNoteEntity(
+                    gradeId = gradeId,
+                    text = trimmed,
+                    updatedAtEpochMillis = System.currentTimeMillis(),
+                ),
+            )
         }
     }
 }

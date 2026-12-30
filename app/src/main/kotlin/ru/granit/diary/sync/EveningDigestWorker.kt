@@ -12,6 +12,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.AppClock
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
 
@@ -33,7 +34,7 @@ class EveningDigestWorker(
         val session = repository.getSession()
         val studentId = session?.selectedStudentId
         if (studentId != null) {
-            val today = LocalDate.now()
+            val today = AppClock.today.value
             val nextDay = DateFormatting.nextSchoolDay(today, prefs.weekDays)
             val lessons = repository.getLessonsForDate(studentId, nextDay)
                 .filter { !it.isCancelled }

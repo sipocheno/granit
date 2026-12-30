@@ -1,7 +1,9 @@
 package ru.granit.diary.data
 
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 import ru.granit.diary.core.storage.db.UserDatabase
 import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
 
@@ -19,6 +21,18 @@ internal class AttachmentsRepository(
 
     suspend fun getForOwner(ownerKind: String, ownerId: String): List<PersonalAttachmentEntity> =
         userDatabase.personalAttachmentDao().getForOwner(ownerKind, ownerId)
+
+    suspend fun pruneMissingFiles(): Int {
+        val all = userDatabase.personalAttachmentDao().observeAll().firstOrNull().orEmpty()
+        var removed = 0
+        all.forEach { entity ->
+            if (!File(entity.localPath).exists()) {
+                userDatabase.personalAttachmentDao().delete(entity.id)
+                removed++
+            }
+        }
+        return removed
+    }
 
     suspend fun add(
         ownerKind: String,

@@ -18,7 +18,7 @@ object DiarySearchEngine {
         val q = query.trim().lowercase()
         if (q.length < 2) return emptyList()
         val hits = mutableListOf<DiarySearchHit>()
-        val today = LocalDate.now()
+        val today = AppClock.today.value
         val lessons = database.lessonDao().getLessonsInRange(studentId, today.minusDays(180).toEpochDay(), today.plusDays(60).toEpochDay())
         lessons.forEach { l ->
             val topic = l.topic
@@ -58,6 +58,37 @@ object DiarySearchEngine {
                     date = l?.let { LocalDate.ofEpochDay(it.dateEpochDay) },
                     lessonId = n.lessonId,
                     snippet = n.text,
+                )
+            }
+        }
+        val dayNotes = userDatabase.dayNoteDao().getAllForStudent(studentId)
+        dayNotes.forEach { dn ->
+            if (q in dn.text.lowercase()) {
+                val date = LocalDate.ofEpochDay(dn.dateEpochDay)
+                hits += DiarySearchHit(
+                    id = "daynote-${dn.dateEpochDay}",
+                    kind = SearchHitKind.NOTE,
+                    subjectId = null,
+                    subjectName = "Заметка на день",
+                    date = date,
+                    lessonId = null,
+                    snippet = dn.text,
+                )
+            }
+        }
+        val gradeById = grades.associateBy { it.id }
+        val gradeNotes = userDatabase.gradeNoteDao().getAll()
+        gradeNotes.forEach { gn ->
+            if (q in gn.text.lowercase()) {
+                val g = gradeById[gn.gradeId]
+                hits += DiarySearchHit(
+                    id = "gradenote-${gn.gradeId}",
+                    kind = SearchHitKind.NOTE,
+                    subjectId = g?.subjectId,
+                    subjectName = g?.subjectName ?: "Оценка",
+                    date = g?.let { LocalDate.ofEpochDay(it.dateEpochDay) },
+                    lessonId = g?.lessonId,
+                    snippet = gn.text,
                 )
             }
         }

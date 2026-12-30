@@ -127,6 +127,8 @@ interface DiaryRepository {
     fun observeGradeWeightOverrides(): Flow<Map<String, Double>>
     fun observeLessonNotes(): Flow<Map<String, String>>
     fun observeLessonNoteEntities(): Flow<Map<String, LessonNoteEntity>>
+    fun observeDayNotes(studentId: String): Flow<Map<Long, String>>
+    fun observeGradeNotes(): Flow<Map<String, String>>
     fun observePersonalAttachments(ownerKind: String, ownerId: String): Flow<List<PersonalAttachmentEntity>>
     fun observeAllPersonalAttachments(): Flow<List<PersonalAttachmentEntity>>
     fun observeScheduleChanges(studentId: String): Flow<List<ScheduleChangeEntity>>
@@ -163,11 +165,14 @@ interface DiaryRepository {
     suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean)
     suspend fun setGradeWeightOverride(gradeId: String, weight: Double)
     suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long? = null)
+    suspend fun saveDayNote(studentId: String, date: LocalDate, text: String)
+    suspend fun saveGradeNote(gradeId: String, text: String)
     suspend fun importLessonNotes(notes: List<LessonNoteEntity>)
     suspend fun addPersonalAttachment(ownerKind: String, ownerId: String, localPath: String, displayName: String)
     suspend fun restorePersonalAttachment(entity: PersonalAttachmentEntity)
     suspend fun getAttachmentsForOwner(ownerKind: String, ownerId: String): List<PersonalAttachmentEntity>
     suspend fun deletePersonalAttachment(id: String)
+    suspend fun pruneMissingAttachments(): Int
     suspend fun setBellProfileForDate(date: LocalDate, profileId: String?, studentId: String? = null)
     suspend fun movePersonalHomeworkToDate(homeworkId: String, newDate: LocalDate)
     suspend fun buildDiagnosticReport(studentId: String?): String
@@ -183,6 +188,7 @@ interface DiaryRepository {
         existingId: String? = null,
         isInProgress: Boolean = false,
         isHighPriority: Boolean = false,
+        seriesId: String? = null,
     )
 
     suspend fun updatePersonalHomeworkStatus(
@@ -192,6 +198,7 @@ interface DiaryRepository {
         isHighPriority: Boolean,
     )
     suspend fun deletePersonalHomework(homeworkId: String)
+    suspend fun deletePersonalHomeworkSeries(seriesId: String): Int
 }
 
 /**
@@ -417,6 +424,12 @@ class DiaryRepositoryImpl(
 
     override fun observeLessonNoteEntities(): Flow<Map<String, LessonNoteEntity>> =
         notesRepository.observeLessonNoteEntities()
+
+    override fun observeDayNotes(studentId: String): Flow<Map<Long, String>> =
+        notesRepository.observeDayNotes(studentId)
+
+    override fun observeGradeNotes(): Flow<Map<String, String>> =
+        notesRepository.observeGradeNotes()
 
     override fun observePersonalAttachments(ownerKind: String, ownerId: String): Flow<List<PersonalAttachmentEntity>> =
         attachmentsRepository.observeForOwner(ownerKind, ownerId)
@@ -743,6 +756,12 @@ class DiaryRepositoryImpl(
     override suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long?) =
         notesRepository.saveLessonNote(lessonId, text, reminderAtEpochMillis)
 
+    override suspend fun saveDayNote(studentId: String, date: LocalDate, text: String) =
+        notesRepository.saveDayNote(studentId, date.toEpochDay(), text)
+
+    override suspend fun saveGradeNote(gradeId: String, text: String) =
+        notesRepository.saveGradeNote(gradeId, text)
+
     override suspend fun importLessonNotes(notes: List<LessonNoteEntity>) =
         notesRepository.importLessonNotes(notes)
 
@@ -762,6 +781,9 @@ class DiaryRepositoryImpl(
     override suspend fun deletePersonalAttachment(id: String) =
         attachmentsRepository.delete(id)
 
+    override suspend fun pruneMissingAttachments(): Int =
+        attachmentsRepository.pruneMissingFiles()
+
     override suspend fun setBellProfileForDate(date: LocalDate, profileId: String?, studentId: String?) {
         val sid = studentId ?: getSession()?.selectedStudentId.orEmpty()
         if (profileId.isNullOrBlank()) {
@@ -778,6 +800,8 @@ class DiaryRepositoryImpl(
         val meta = database.syncMetaDao().getMeta(GLOBAL_META_KEY)
         val overrides = userDatabase.gradeWeightDao().getAll().size
         val notes = userDatabase.lessonNoteDao().getAll().size
+        val dayNotes = userDatabase.dayNoteDao().getAll().size
+        val gradeNotes = userDatabase.gradeNoteDao().getAll().size
         val prefs = preferencesStore.getPreferences()
         val portal = activePortalDescriptor()
         val periodsCount = studentId?.let { database.periodDao().getPeriods(it).size } ?: 0
@@ -796,7 +820,7 @@ class DiaryRepositoryImpl(
             appendLine("Учителя: $teachersCount")
             appendLine("Коэффициенты по типам работ: ${prefs.workTypeWeights.size}")
             appendLine("Индивидуальные коэффициенты: $overrides")
-            appendLine("Заметки к урокам: $notes")
+            appendLine("Заметки к урокам / дням / оценкам: $notes / $dayNotes / $gradeNotes")
             appendLine("Последняя синхронизация: $lastOk")
             appendLine("Последняя ошибка: ${meta?.lastErrorType ?: "нет"}")
         }
@@ -878,8 +902,9 @@ class DiaryRepositoryImpl(
         existingId: String?,
         isInProgress: Boolean,
         isHighPriority: Boolean,
+        seriesId: String?,
     ) = homeworkRepository.addPersonal(
-        studentId, subjectId, subjectName, date, text, existingId, isInProgress, isHighPriority,
+        studentId, subjectId, subjectName, date, text, existingId, isInProgress, isHighPriority, seriesId,
     )
 
     override suspend fun updatePersonalHomeworkStatus(
@@ -891,6 +916,9 @@ class DiaryRepositoryImpl(
 
     override suspend fun deletePersonalHomework(homeworkId: String) =
         homeworkRepository.deletePersonal(homeworkId)
+
+    override suspend fun deletePersonalHomeworkSeries(seriesId: String): Int =
+        homeworkRepository.deletePersonalSeries(seriesId)
 
     private suspend fun isFresh(key: String, ttlMillis: Long): Boolean {
         val meta = database.syncMetaDao().getMeta(key) ?: return false

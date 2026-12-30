@@ -28,6 +28,7 @@ data class Homework(
     val isPersonal: Boolean = false,
     val isInProgress: Boolean = false,
     val isHighPriority: Boolean = false,
+    val seriesId: String? = null,
 ) {
     /**
      * Отсеивает пустые заглушки с портала вроде «не задано», «нет», «-», «н/з».

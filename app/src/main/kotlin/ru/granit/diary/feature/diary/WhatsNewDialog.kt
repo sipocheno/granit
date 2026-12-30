@@ -1,57 +1,56 @@
 package ru.granit.diary.feature.diary
 
-import android.content.Context
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.edit
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import ru.granit.diary.BuildConfig
 import ru.granit.diary.R
+import ru.granit.diary.core.storage.prefs.AppStateStore
+import ru.granit.diary.data.ReleaseNotes
 
 /**
  * Одноразовое окно «Что нового» после обновления версии приложения.
  */
 @Composable
 internal fun WhatsNewDialogIfUpgraded() {
-    val context = LocalContext.current
+    val appStateStore = koinInject<AppStateStore>()
+    val scope = rememberCoroutineScope()
     val currentVersion = BuildConfig.VERSION_NAME
-    var visible by remember {
-        val sp = context.getSharedPreferences("granit_whats_new", Context.MODE_PRIVATE)
-        val lastSeen = sp.getString("last_seen_version", null)
+    var visible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentVersion) {
+        val lastSeen = appStateStore.getLastSeenVersion()
         if (lastSeen == null) {
-            sp.edit { putString("last_seen_version", currentVersion) }
-            mutableStateOf(false)
-        } else {
-            mutableStateOf(lastSeen != currentVersion)
+            appStateStore.setLastSeenVersion(currentVersion)
+        } else if (lastSeen != currentVersion) {
+            visible = true
         }
     }
+
     if (!visible) return
+    val entry = remember(currentVersion) { ReleaseNotes.forVersion(currentVersion) }
     val markSeen = {
-        context.getSharedPreferences("granit_whats_new", Context.MODE_PRIVATE)
-            .edit { putString("last_seen_version", currentVersion) }
         visible = false
+        scope.launch { appStateStore.setLastSeenVersion(currentVersion) }
+        Unit
     }
     AlertDialog(
         onDismissRequest = markSeen,
-        title = { Text("Что нового в v$currentVersion") },
+        title = { Text("Что нового в v${entry.version}") },
         text = {
             Text(
-                text = buildString {
-                    appendLine("• Онбординг при первом запуске и WCAG AA палитры с формами для дальтоников")
-                    appendLine("• QR-обмен конфигом звонков и весов, архивные учебные годы и четверти")
-                    appendLine("• Контрольные на 30 дней вперёд и сетка недели Пн–Сб")
-                    appendLine("• Помодоро-таймер и Live Updates на Android 16+ с выбором цвета")
-                    appendLine("• Автопроверка обновлений с SHA-256 и предупреждением при её отсутствии")
-                    appendLine("• Полный JSON/ZIP-бэкап с фото и импорт заметок из Markdown")
-                }.trim(),
+                text = entry.highlights.joinToString("\n") { "• $it" },
                 style = MaterialTheme.typography.bodyMedium,
             )
         },

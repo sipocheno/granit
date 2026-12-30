@@ -65,6 +65,7 @@ data class DiaryUiState(
     val showTomorrowSuggestion: Boolean = false,
     val currentPeriodId: String? = null,
     val lessonNotes: Map<String, String> = emptyMap(),
+    val dayNotes: Map<Long, String> = emptyMap(),
     val lessonNoteReminders: Map<String, Long?> = emptyMap(),
     val downloadingAttachmentId: String? = null,
     val previewAttachment: PreviewableAttachment? = null,
@@ -189,13 +190,18 @@ class DiaryViewModel(
     private val personalAttachmentsFlow = repository.observeAllPersonalAttachments()
         .map { list -> list.filter { it.ownerKind == "lesson_note" }.groupBy { it.ownerId } }
 
+    private val dayNotesFlow = activeStudentIdFlow.flatMapLatest { studentId ->
+        if (studentId == null) flowOf(emptyMap())
+        else repository.observeDayNotes(studentId)
+    }
+
     val uiState: StateFlow<DiaryUiState> = combine(
         _selectedDate,
         preferencesStore.preferencesFlow,
         loadedRangeFlow,
         combine(
             repository.observeSyncStatus(),
-            repository.observeLessonNoteEntities(),
+            combine(repository.observeLessonNoteEntities(), dayNotesFlow) { n, dn -> n to dn },
             repository.observeStudents(),
             combine(vacationsFlow, scheduleChangesFlow, personalAttachmentsFlow) { v, sc, pa ->
                 Triple(v, sc, pa)
@@ -222,8 +228,8 @@ class DiaryViewModel(
                     upcomingImportantWorks = extra.importantWorks,
                 )
             },
-        ) { sync, notes, students, (vacations, changes, attachments), extra ->
-            DiaryMetaBundle(sync, notes, students, vacations, changes, attachments, extra)
+        ) { sync, (notes, dayNotes), students, (vacations, changes, attachments), extra ->
+            DiaryMetaBundle(sync, notes, dayNotes, students, vacations, changes, attachments, extra)
         },
         combine(
             _isRefreshing,
@@ -280,6 +286,7 @@ class DiaryViewModel(
             showTomorrowSuggestion = selectedDate == today && afterLessons,
             currentPeriodId = ctrl.currentPeriodId,
             lessonNotes = meta.notes.mapValues { it.value.text },
+            dayNotes = meta.dayNotes,
             lessonNoteReminders = meta.notes.mapValues { it.value.reminderAtEpochMillis },
             downloadingAttachmentId = ctrl.downloadingAttachmentId,
             previewAttachment = meta.extra.previewAttachment,
@@ -542,9 +549,9 @@ class DiaryViewModel(
     }
 
     fun saveDayNote(date: LocalDate, text: String) {
-        val studentId = uiState.value.activeStudentId.orEmpty()
+        val studentId = uiState.value.activeStudentId ?: return
         viewModelScope.launch {
-            repository.saveLessonNote("day:$studentId:${date.toEpochDay()}", text, null)
+            repository.saveDayNote(studentId, date, text)
         }
     }
 
@@ -596,6 +603,7 @@ private data class ExtraSignals(
 private data class DiaryMetaBundle(
     val syncStatus: ru.granit.diary.data.SyncStatus,
     val notes: Map<String, LessonNoteEntity>,
+    val dayNotes: Map<Long, String>,
     val students: List<Student>,
     val vacations: List<Period>,
     val changes: List<ScheduleChangeEntity>,

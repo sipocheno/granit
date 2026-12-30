@@ -49,20 +49,47 @@ class Phase2BackupAndMarkdownTest {
     }
 
     @Test
-    fun backupPayloadV2RoundTripPreservesAllUserSettings() {
+    fun backupPayloadV3RoundTripPreservesAllUserSettingsAndTypedNotes() {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         val payload = GranitBackupPayload(
+            personalHomeworks = listOf(
+                BackupPersonalHwItem(
+                    id = "p-1",
+                    subjectId = "math",
+                    subjectName = "Алгебра",
+                    dateEpochDay = 20_000L,
+                    text = "Повторить формулы",
+                    createdAt = 1234L,
+                    isInProgress = true,
+                    isHighPriority = true,
+                    seriesId = "series-42",
+                ),
+            ),
+            dayNotes = listOf(BackupDayNoteItem(20_000L, "Поход в музей", 5678L)),
+            gradeNotes = listOf(BackupGradeNoteItem("g-1", "Забыл тетрадь", 9012L)),
             bellProfileDates = listOf(BackupBellProfileDateItem(20_000L, "short")),
             prioritySubjects = setOf("math", "phys"),
             subjectNotificationSounds = mapOf("math" to "content://ringtone/1"),
             subjectTargets = mapOf("math" to 5, "phys" to 4),
         )
         val decoded = json.decodeFromString<GranitBackupPayload>(json.encodeToString(payload))
-        assertEquals(2, decoded.version)
+        assertEquals(GranitBackupPayload.CURRENT_SCHEMA_VERSION, decoded.version)
+        assertEquals("series-42", decoded.personalHomeworks.single().seriesId)
+        assertTrue(decoded.personalHomeworks.single().isInProgress)
+        assertTrue(decoded.personalHomeworks.single().isHighPriority)
+        assertEquals(listOf(BackupDayNoteItem(20_000L, "Поход в музей", 5678L)), decoded.dayNotes)
+        assertEquals(listOf(BackupGradeNoteItem("g-1", "Забыл тетрадь", 9012L)), decoded.gradeNotes)
         assertEquals(listOf(BackupBellProfileDateItem(20_000L, "short")), decoded.bellProfileDates)
         assertEquals(setOf("math", "phys"), decoded.prioritySubjects)
         assertEquals(mapOf("math" to "content://ringtone/1"), decoded.subjectNotificationSounds)
         assertEquals(mapOf("math" to 5, "phys" to 4), decoded.subjectTargets)
+    }
+
+    @Test
+    fun releaseNotesContainsCurrentVersion() {
+        val entry = ReleaseNotes.forVersion("0.1.10")
+        assertEquals("0.1.10", entry.version)
+        assertTrue(entry.highlights.isNotEmpty())
     }
 
     @Test

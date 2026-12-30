@@ -31,6 +31,7 @@ data class PersonalHomeworkEntity(
     val createdAtEpochMillis: Long,
     val isInProgress: Boolean = false,
     val isHighPriority: Boolean = false,
+    val seriesId: String? = null,
 )
 
 /**
@@ -52,6 +53,30 @@ data class LessonNoteEntity(
     val text: String,
     val updatedAtEpochMillis: Long,
     val reminderAtEpochMillis: Long? = null,
+)
+
+/**
+ * Личные заметки / теги на конкретный учебный день (разделены по `studentId`).
+ */
+@Entity(
+    tableName = "day_notes",
+    primaryKeys = ["studentId", "dateEpochDay"],
+)
+data class DayNoteEntity(
+    val studentId: String,
+    val dateEpochDay: Long,
+    val text: String,
+    val updatedAtEpochMillis: Long,
+)
+
+/**
+ * Личные заметки / причины к конкретным оценкам и пропускам.
+ */
+@Entity(tableName = "grade_notes")
+data class GradeNoteEntity(
+    @PrimaryKey val gradeId: String,
+    val text: String,
+    val updatedAtEpochMillis: Long,
 )
 
 /**

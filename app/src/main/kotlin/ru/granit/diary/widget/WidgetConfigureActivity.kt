@@ -249,10 +249,17 @@ class WidgetConfigureActivity : ComponentActivity() {
                                             label = { Text("Активный профиль") },
                                         )
                                         students.forEach { st ->
+                                            val suffix = buildString {
+                                                if (st.className.isNotBlank()) append(" (${st.className}")
+                                                if (st.extras["is_archived"] == "true") {
+                                                    append(if (isNotEmpty()) ", архив" else " (архив")
+                                                }
+                                                if (isNotEmpty()) append(")")
+                                            }
                                             FilterChip(
                                                 selected = selectedStudentId == st.id,
                                                 onClick = { selectedStudentId = st.id },
-                                                label = { Text(st.shortName) },
+                                                label = { Text(st.shortName + suffix) },
                                             )
                                         }
                                     }

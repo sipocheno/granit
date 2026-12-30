@@ -6,6 +6,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 import ru.granit.diary.core.storage.db.entity.BellProfileDateEntity
+import ru.granit.diary.core.storage.db.entity.DayNoteEntity
+import ru.granit.diary.core.storage.db.entity.GradeNoteEntity
 import ru.granit.diary.core.storage.db.entity.GradeWeightOverrideEntity
 import ru.granit.diary.core.storage.db.entity.HomeworkCheckEntity
 import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
@@ -35,6 +37,12 @@ interface UserHomeworkDao {
 
     @Query("DELETE FROM personal_homeworks WHERE id = :id")
     suspend fun deletePersonalHomework(id: String)
+
+    @Query("DELETE FROM personal_homeworks WHERE seriesId = :seriesId")
+    suspend fun deletePersonalHomeworkSeries(seriesId: String)
+
+    @Query("SELECT * FROM personal_homeworks WHERE seriesId = :seriesId")
+    suspend fun getPersonalHomeworksBySeries(seriesId: String): List<PersonalHomeworkEntity>
 
     @Query("UPDATE personal_homeworks SET dateEpochDay = :newDateEpochDay WHERE id = :id")
     suspend fun movePersonalHomeworkDate(id: String, newDateEpochDay: Long)
@@ -83,6 +91,45 @@ interface LessonNoteDao {
 
     @Query("DELETE FROM lesson_notes WHERE lessonId = :lessonId")
     suspend fun delete(lessonId: String)
+}
+
+@Dao
+interface DayNoteDao {
+    @Query("SELECT * FROM day_notes WHERE studentId = :studentId")
+    fun observeForStudent(studentId: String): Flow<List<DayNoteEntity>>
+
+    @Query("SELECT * FROM day_notes")
+    suspend fun getAll(): List<DayNoteEntity>
+
+    @Query("SELECT * FROM day_notes WHERE studentId = :studentId")
+    suspend fun getAllForStudent(studentId: String): List<DayNoteEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: DayNoteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<DayNoteEntity>)
+
+    @Query("DELETE FROM day_notes WHERE studentId = :studentId AND dateEpochDay = :dateEpochDay")
+    suspend fun delete(studentId: String, dateEpochDay: Long)
+}
+
+@Dao
+interface GradeNoteDao {
+    @Query("SELECT * FROM grade_notes")
+    fun observeAll(): Flow<List<GradeNoteEntity>>
+
+    @Query("SELECT * FROM grade_notes")
+    suspend fun getAll(): List<GradeNoteEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: GradeNoteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<GradeNoteEntity>)
+
+    @Query("DELETE FROM grade_notes WHERE gradeId = :gradeId")
+    suspend fun delete(gradeId: String)
 }
 
 @Dao

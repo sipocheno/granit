@@ -1,10 +1,13 @@
 package ru.granit.diary.data
 
 import android.util.Log
+import androidx.room.withTransaction
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import ru.granit.diary.core.storage.db.UserDatabase
 import ru.granit.diary.core.storage.db.entity.BellProfileDateEntity
+import ru.granit.diary.core.storage.db.entity.DayNoteEntity
+import ru.granit.diary.core.storage.db.entity.GradeNoteEntity
 import ru.granit.diary.core.storage.db.entity.GradeWeightOverrideEntity
 import ru.granit.diary.core.storage.db.entity.HomeworkCheckEntity
 import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
@@ -12,7 +15,8 @@ import ru.granit.diary.core.storage.db.entity.PersonalHomeworkEntity
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 
 /**
- * Экспорт и восстановление пользовательских данных (`granit_user.db` + настройки весов/приоритетов) в JSON.
+ * Экспорт и атомарное (транзакционное) восстановление пользовательских данных
+ * (`granit_user.db` + настройки весов/приоритетов) в JSON с проверкой `version`.
  */
 object DiaryBackupManager {
     private val backupJson = Json {
@@ -29,10 +33,13 @@ object DiaryBackupManager {
         val checks = userDatabase.userHomeworkDao().getAllChecks()
         val personal = userDatabase.userHomeworkDao().getAllPersonalHomeworks(studentId)
         val notes = userDatabase.lessonNoteDao().getAll()
+        val dayNotes = userDatabase.dayNoteDao().getAll().filter { it.studentId == studentId }
+        val gradeNotes = userDatabase.gradeNoteDao().getAll()
         val overrides = userDatabase.gradeWeightDao().getAll()
         val bellDates = userDatabase.bellProfileDateDao().getForStudent(studentId)
         val prefs = preferencesStore.getPreferences()
         val payload = GranitBackupPayload(
+            version = GranitBackupPayload.CURRENT_SCHEMA_VERSION,
             homeworkChecks = checks.map { BackupCheckItem(it.homeworkId, it.isCompleted, it.updatedAtEpochMillis) },
             personalHomeworks = personal.map {
                 BackupPersonalHwItem(
@@ -44,10 +51,17 @@ object DiaryBackupManager {
                     it.createdAtEpochMillis,
                     it.isInProgress,
                     it.isHighPriority,
+                    it.seriesId,
                 )
             },
             lessonNotes = notes.map {
                 BackupLessonNoteItem(it.lessonId, it.text, it.updatedAtEpochMillis, it.reminderAtEpochMillis)
+            },
+            dayNotes = dayNotes.map {
+                BackupDayNoteItem(it.dateEpochDay, it.text, it.updatedAtEpochMillis)
+            },
+            gradeNotes = gradeNotes.map {
+                BackupGradeNoteItem(it.gradeId, it.text, it.updatedAtEpochMillis)
             },
             gradeWeightOverrides = overrides.map {
                 BackupWeightItem(it.gradeId, it.weight, it.updatedAtEpochMillis)
@@ -68,41 +82,65 @@ object DiaryBackupManager {
         rawJson: String,
     ): Result<Int> = try {
         val payload = backupJson.decodeFromString<GranitBackupPayload>(rawJson)
+        require(payload.version in 1..GranitBackupPayload.CURRENT_SCHEMA_VERSION) {
+            "Неподдерживаемая версия бэкапа: ${payload.version}"
+        }
+        val validWeights = payload.workTypeWeights.filterValues { it.isFinite() && it in 0.5..5.0 }
+        val validOverrides = payload.gradeWeightOverrides.filter { it.gradeId.isNotBlank() && it.weight.isFinite() && it.weight in 0.5..5.0 }
+        val validChecks = payload.homeworkChecks.filter { it.homeworkId.isNotBlank() }
+        val validPersonal = payload.personalHomeworks.filter { it.id.isNotBlank() && it.text.isNotBlank() }
+        val validLessonNotes = payload.lessonNotes.filter { it.lessonId.isNotBlank() }
+        val validDayNotes = payload.dayNotes.filter { it.text.isNotBlank() }
+        val validGradeNotes = payload.gradeNotes.filter { it.gradeId.isNotBlank() && it.text.isNotBlank() }
+        val validBellDates = payload.bellProfileDates.filter { it.profileId.isNotBlank() }
+
         var restored = 0
-        payload.homeworkChecks.forEach {
-            userDatabase.userHomeworkDao().upsertCheck(HomeworkCheckEntity(it.homeworkId, it.isCompleted, it.updatedAt))
-            restored++
+        userDatabase.withTransaction {
+            validChecks.forEach {
+                userDatabase.userHomeworkDao().upsertCheck(HomeworkCheckEntity(it.homeworkId, it.isCompleted, it.updatedAt))
+                restored++
+            }
+            validPersonal.forEach {
+                userDatabase.userHomeworkDao().upsertPersonalHomework(
+                    PersonalHomeworkEntity(
+                        it.id,
+                        studentId,
+                        it.subjectId,
+                        it.subjectName,
+                        it.dateEpochDay,
+                        it.text,
+                        it.createdAt,
+                        it.isInProgress,
+                        it.isHighPriority,
+                        it.seriesId,
+                    ),
+                )
+                restored++
+            }
+            validLessonNotes.forEach {
+                userDatabase.lessonNoteDao().upsert(LessonNoteEntity(it.lessonId, it.text, it.updatedAt, it.reminderAt))
+                restored++
+            }
+            validDayNotes.forEach {
+                userDatabase.dayNoteDao().upsert(DayNoteEntity(studentId, it.dateEpochDay, it.text, it.updatedAt))
+                restored++
+            }
+            validGradeNotes.forEach {
+                userDatabase.gradeNoteDao().upsert(GradeNoteEntity(it.gradeId, it.text, it.updatedAt))
+                restored++
+            }
+            validOverrides.forEach {
+                userDatabase.gradeWeightDao().upsert(GradeWeightOverrideEntity(it.gradeId, it.weight, it.updatedAt))
+                restored++
+            }
+            validBellDates.forEach {
+                userDatabase.bellProfileDateDao().upsert(BellProfileDateEntity(it.dateEpochDay, it.profileId, studentId))
+                restored++
+            }
         }
-        payload.personalHomeworks.forEach {
-            userDatabase.userHomeworkDao().upsertPersonalHomework(
-                PersonalHomeworkEntity(
-                    it.id,
-                    studentId,
-                    it.subjectId,
-                    it.subjectName,
-                    it.dateEpochDay,
-                    it.text,
-                    it.createdAt,
-                    it.isInProgress,
-                    it.isHighPriority,
-                ),
-            )
-            restored++
-        }
-        payload.lessonNotes.forEach {
-            userDatabase.lessonNoteDao().upsert(LessonNoteEntity(it.lessonId, it.text, it.updatedAt, it.reminderAt))
-            restored++
-        }
-        payload.gradeWeightOverrides.forEach {
-            userDatabase.gradeWeightDao().upsert(GradeWeightOverrideEntity(it.gradeId, it.weight, it.updatedAt))
-            restored++
-        }
-        payload.workTypeWeights.forEach { (k, v) ->
+
+        validWeights.forEach { (k, v) ->
             preferencesStore.setWorkTypeWeight(k, v)
-            restored++
-        }
-        payload.bellProfileDates.forEach {
-            userDatabase.bellProfileDateDao().upsert(BellProfileDateEntity(it.dateEpochDay, it.profileId, studentId))
             restored++
         }
         if (payload.prioritySubjects.isNotEmpty()) {
@@ -114,8 +152,10 @@ object DiaryBackupManager {
             restored++
         }
         payload.subjectTargets.forEach { (sid, target) ->
-            preferencesStore.setSubjectTarget(sid, target)
-            restored++
+            if (target in 2..5) {
+                preferencesStore.setSubjectTarget(sid, target)
+                restored++
+            }
         }
         Result.success(restored)
     } catch (e: kotlinx.coroutines.CancellationException) {

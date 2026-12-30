@@ -65,7 +65,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.core.content.edit
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -239,11 +238,21 @@ fun DiaryScreen(
                                 onDismissRequest = { studentMenuOpen = false },
                             ) {
                                 state.students.forEach { student ->
+                                    val isArchived = student.extras["is_archived"] == "true"
+                                    val subtitle = buildString {
+                                        append(student.className)
+                                        if (isArchived) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append("архив")
+                                        }
+                                    }
                                     DropdownMenuItem(
                                         text = {
                                             Column {
                                                 Text(student.fullName, fontWeight = if (student.id == state.activeStudentId) FontWeight.Bold else FontWeight.Normal)
-                                                Text(student.className, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                if (subtitle.isNotBlank()) {
+                                                    Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
                                             }
                                         },
                                         onClick = {
@@ -540,10 +549,10 @@ fun DiaryScreen(
                                             }
                                         }
                                     }
-                                    val dayNoteKey = "day:${state.activeStudentId.orEmpty()}:${pageDate.toEpochDay()}"
-                                    val dayNoteText = state.lessonNotes[dayNoteKey].orEmpty()
-                                    item(key = "day_note_$dayNoteKey", contentType = "day_note") {
-                                        var showDayNoteDialog by remember(dayNoteKey) { mutableStateOf(false) }
+                                    val dayEpochKey = pageDate.toEpochDay()
+                                    val dayNoteText = state.dayNotes[dayEpochKey].orEmpty()
+                                    item(key = "day_note_$dayEpochKey", contentType = "day_note") {
+                                        var showDayNoteDialog by remember(dayEpochKey) { mutableStateOf(false) }
                                         DayNoteBanner(
                                             noteText = dayNoteText,
                                             onClick = { showDayNoteDialog = true },
@@ -571,7 +580,12 @@ fun DiaryScreen(
                                         val dayEpoch = pageDate.toEpochDay()
                                         val matchedChange = state.scheduleChanges.firstOrNull { ch ->
                                             ch.dateEpochDay == dayEpoch &&
-                                                (ch.lessonNumber == lesson.number || ch.subjectId == lesson.subjectId)
+                                                ch.lessonNumber == lesson.number &&
+                                                ch.subjectId == lesson.subjectId
+                                        } ?: state.scheduleChanges.firstOrNull { ch ->
+                                            ch.dateEpochDay == dayEpoch &&
+                                                ch.lessonNumber == lesson.number &&
+                                                "замен" in ch.description.lowercase()
                                         }
                                         val changeBadge = matchedChange?.let { ch ->
                                             val desc = ch.description.lowercase()

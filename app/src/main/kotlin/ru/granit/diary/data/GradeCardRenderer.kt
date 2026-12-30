@@ -83,11 +83,11 @@ object GradeCardRenderer {
             y += rowHeight
         }
         val footerPaint = Paint(subPaint).apply { textSize = 20f; textAlign = Paint.Align.CENTER }
-        canvas.drawText("Гранит · ${DateFormatting.weekdayAndDate(LocalDate.now())}", width / 2f, height - 40f, footerPaint)
+        canvas.drawText("Гранит · ${DateFormatting.weekdayAndDate(AppClock.today.value)}", width / 2f, height - 40f, footerPaint)
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val themeTag = if (darkTheme) "dark" else "light"
-        val file = File(dir, "granit_grades_${themeTag}_${LocalDate.now()}.png")
+        val file = File(dir, "granit_grades_${themeTag}_${AppClock.today.value}.png")
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
         bitmap.recycle()
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)

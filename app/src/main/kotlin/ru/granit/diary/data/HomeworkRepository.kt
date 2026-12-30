@@ -63,6 +63,7 @@ internal class HomeworkRepository(
         existingId: String? = null,
         isInProgress: Boolean = false,
         isHighPriority: Boolean = false,
+        seriesId: String? = null,
     ) {
         val id = existingId?.takeIf { it.isNotBlank() } ?: "personal-${UUID.randomUUID()}"
         userDatabase.userHomeworkDao().upsertPersonalHomework(
@@ -76,6 +77,7 @@ internal class HomeworkRepository(
                 createdAtEpochMillis = System.currentTimeMillis(),
                 isInProgress = isInProgress,
                 isHighPriority = isHighPriority,
+                seriesId = seriesId,
             ),
         )
     }
@@ -97,6 +99,7 @@ internal class HomeworkRepository(
                 createdAtEpochMillis = System.currentTimeMillis(),
                 isInProgress = isInProgress,
                 isHighPriority = isHighPriority,
+                seriesId = homework.seriesId,
             ),
         )
     }
@@ -108,5 +111,12 @@ internal class HomeworkRepository(
     suspend fun deletePersonal(homeworkId: String) {
         userDatabase.userHomeworkDao().deletePersonalHomework(homeworkId)
         attachmentsRepository.deleteForOwner("homework", homeworkId)
+    }
+
+    suspend fun deletePersonalSeries(seriesId: String): Int {
+        val items = userDatabase.userHomeworkDao().getPersonalHomeworksBySeries(seriesId)
+        items.forEach { attachmentsRepository.deleteForOwner("homework", it.id) }
+        userDatabase.userHomeworkDao().deletePersonalHomeworkSeries(seriesId)
+        return items.size
     }
 }

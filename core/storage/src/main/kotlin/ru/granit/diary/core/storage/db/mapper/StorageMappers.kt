@@ -205,6 +205,7 @@ fun PersonalHomeworkEntity.toDomain(isCompleted: Boolean): Homework = Homework(
     isPersonal = true,
     isInProgress = isInProgress,
     isHighPriority = isHighPriority,
+    seriesId = seriesId,
 )
 
 private fun encodeAttachments(items: List<Attachment>): String {

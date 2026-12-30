@@ -1,7 +1,6 @@
 package ru.granit.diary.data
 
 import android.content.Context
-import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.granit.diary.BuildConfig
+import ru.granit.diary.core.storage.prefs.AppStateStore
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 
 data class UpdateState(
@@ -32,9 +32,9 @@ data class UpdateState(
 class UpdateManager(
     private val appContext: Context,
     private val preferencesStore: UserPreferencesStore,
+    private val appStateStore: AppStateStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val prefs by lazy { appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     private var downloadJob: Job? = null
 
     private val _state = MutableStateFlow(UpdateState())
@@ -61,7 +61,7 @@ class UpdateManager(
         _state.update { it.copy(isChecking = true, statusMessage = null) }
         val result = UpdateChecker.checkLatest(BuildConfig.VERSION_NAME)
         preferencesStore.setLastUpdateCheckEpochMillis(System.currentTimeMillis())
-        val skipped = prefs.getString(KEY_SKIPPED_VERSION, null)
+        val skipped = appStateStore.getSkippedUpdateVersion()
         result.fold(
             onSuccess = { info ->
                 val effective = if (!manual && info != null && info.versionName == skipped) null else info
@@ -142,16 +142,11 @@ class UpdateManager(
 
     fun skipCurrentVersion() {
         val version = _state.value.availableUpdate?.versionName ?: return
-        prefs.edit { putString(KEY_SKIPPED_VERSION, version) }
+        scope.launch { appStateStore.setSkippedUpdateVersion(version) }
         _state.update { it.copy(availableUpdate = null, bannerDismissed = true) }
     }
 
     fun consumeStatusMessage() {
         _state.update { it.copy(statusMessage = null) }
-    }
-
-    companion object {
-        private const val PREFS_NAME = "granit_updates_prefs"
-        private const val KEY_SKIPPED_VERSION = "skipped_version"
     }
 }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.AppClock
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.widget.WidgetDataReader
 import ru.granit.diary.widget.WidgetUpdater
@@ -32,8 +33,8 @@ object LessonAlarmScheduler : KoinComponent {
     suspend fun scheduleNext(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val studentId = repository.getSession()?.selectedStudentId ?: return
-        val today = LocalDate.now()
-        val now = LocalTime.now()
+        val today = AppClock.today.value
+        val now = AppClock.nowTime.value
         val lessons = repository.getLessonsForDate(studentId, today)
             .filter { !it.isCancelled }
             .sortedBy { it.number }
