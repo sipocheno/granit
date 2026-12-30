@@ -183,6 +183,8 @@ class FakeSpbRemoteSource(
     override suspend fun fetchFinalGrades(
         studentId: String,
         periodId: String,
+        from: LocalDate?,
+        to: LocalDate?,
     ): DiaryResult<List<FinalGrade>> {
         pause()
         val finals = listOf(
@@ -200,6 +202,33 @@ class FakeSpbRemoteSource(
             )
         }
         return DiaryResult.Success(finals)
+    }
+
+    override suspend fun fetchYearlyFinalGrades(
+        studentId: String,
+    ): DiaryResult<List<FinalGrade>> {
+        pause()
+        val today = LocalDate.now()
+        val currentYearStart = if (today.monthValue >= 9) today.year else today.year - 1
+        val result = mutableListOf<FinalGrade>()
+        listOf(currentYearStart - 1, currentYearStart - 2).forEachIndexed { idx, ys ->
+            val endDate = LocalDate.of(ys + 1, 5, 31)
+            val pId = "arch_${ys}_year"
+            listOf("alg" to 5, "geo" to (5 - idx), "phy" to 5, "rus" to 4, "lit" to 5, "his" to (4 + (idx % 2)), "eng" to 5).forEach { (key, valNum) ->
+                val subj = subjects.getValue(key)
+                result += FinalGrade(
+                    subjectId = subj.id,
+                    subjectName = subj.name,
+                    periodId = pId,
+                    value = valNum,
+                    rawValue = valNum.toString(),
+                    date = endDate,
+                    estimateTypeCode = "3011",
+                    estimateTypeName = "Годовая",
+                )
+            }
+        }
+        return DiaryResult.Success(result)
     }
 
     override suspend fun fetchHomework(

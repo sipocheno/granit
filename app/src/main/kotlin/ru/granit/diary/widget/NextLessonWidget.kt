@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -85,12 +86,13 @@ class NextLessonWidget : GlanceAppWidget() {
             }
         }
 
+        val isCompactHeight = LocalSize.current.height < 95.dp
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .then(WidgetBackgroundFactory.modifier(context, opacityPercent, darkTheme, 20f))
                 .cornerRadius(20.dp)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = if (isCompactHeight) 6.dp else 10.dp)
                 .clickable(actionStartActivity(launchIntent)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -103,22 +105,22 @@ class NextLessonWidget : GlanceAppWidget() {
                         } else {
                             GlanceTheme.colors.onSurfaceVariant
                         },
-                        fontSize = 11.sp,
+                        fontSize = (if (isCompactHeight) 11f else 12f * scale).coerceAtMost(13f).sp,
                         fontWeight = FontWeight.Medium,
                     ),
                     maxLines = 1,
                     modifier = GlanceModifier.fillMaxWidth(),
                 )
-                Spacer(GlanceModifier.height(2.dp))
+                Spacer(GlanceModifier.height(if (isCompactHeight) 1.dp else 2.dp))
             }
             Text(
                 text = snapshot.title,
                 style = TextStyle(
                     color = GlanceTheme.colors.onSurface,
-                    fontSize = (14f * scale).sp,
+                    fontSize = (if (isCompactHeight) 14f else 16f * scale).coerceAtMost(17f).sp,
                     fontWeight = FontWeight.Bold,
                 ),
-                maxLines = 2,
+                maxLines = if (isCompactHeight) 1 else 2,
                 modifier = GlanceModifier.fillMaxWidth(),
             )
             if (snapshot.subtitle.isNotEmpty()) {
@@ -127,19 +129,19 @@ class NextLessonWidget : GlanceAppWidget() {
                     text = snapshot.subtitle,
                     style = TextStyle(
                         color = GlanceTheme.colors.onSurfaceVariant,
-                        fontSize = 11.sp,
+                        fontSize = (if (isCompactHeight) 11f else 12f * scale).coerceAtMost(13f).sp,
                     ),
                     maxLines = 1,
                     modifier = GlanceModifier.fillMaxWidth(),
                 )
             }
             if (progressPercent != null) {
-                Spacer(GlanceModifier.height(4.dp))
+                Spacer(GlanceModifier.height(if (isCompactHeight) 3.dp else 5.dp))
                 LinearProgressIndicator(
                     progress = (progressPercent / 100f).coerceIn(0f, 1f),
                     color = GlanceTheme.colors.primary,
                     backgroundColor = GlanceTheme.colors.surfaceVariant,
-                    modifier = GlanceModifier.fillMaxWidth().height(4.dp),
+                    modifier = GlanceModifier.fillMaxWidth().height(if (isCompactHeight) 3.dp else 4.dp),
                 )
             }
         }

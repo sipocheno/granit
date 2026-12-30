@@ -575,7 +575,7 @@ private fun SimulatorBottomBar(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                listOf(5, 4, 3, 2).forEach { value ->
+                listOf(5, 4, 3, 2, 1).forEach { value ->
                     val pair = palette.forGrade(value)
                     Surface(
                         onClick = { onAddGrade(value) },

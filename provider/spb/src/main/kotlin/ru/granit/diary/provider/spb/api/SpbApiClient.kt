@@ -253,6 +253,8 @@ class SpbApiClient internal constructor(
     override suspend fun fetchFinalGrades(
         studentId: String,
         periodId: String,
+        from: LocalDate?,
+        to: LocalDate?,
     ): DiaryResult<List<FinalGrade>> {
         val isRealNumericPeriodId = periodId.all { it.isDigit() } && periodId.isNotBlank()
         val baseParams = buildList {
@@ -262,6 +264,9 @@ class SpbApiClient internal constructor(
             SpbEndpoints.FINAL_ESTIMATE_TYPE_IDS.forEach { add("p_estimate_types[]" to it) }
             if (isRealNumericPeriodId) {
                 add("p_periods[]" to periodId)
+            } else if (from != null && to != null) {
+                add("p_date_from" to SpbEndpoints.formatDate(from))
+                add("p_date_to" to SpbEndpoints.formatDate(to))
             } else {
                 val today = LocalDate.now()
                 val yearStart = if (today.monthValue >= 9) LocalDate.of(today.year, 9, 1) else LocalDate.of(today.year - 1, 9, 1)
@@ -273,6 +278,44 @@ class SpbApiClient internal constructor(
             path = SpbEndpoints.ESTIMATES_TABLE,
             params = baseParams,
             parser = { raw -> SpbMappers.parseFinalGradesJson(raw, fallbackPeriodId = periodId) },
+        )
+    }
+
+    override suspend fun fetchYearlyFinalGrades(
+        studentId: String,
+    ): DiaryResult<List<FinalGrade>> {
+        val allFinals = mutableListOf<FinalGrade>()
+        var page = 1
+        var totalPages = 1
+        while (page <= totalPages && page <= 10) {
+            var pageTotal = 1
+            val params = buildList {
+                add("p_educations[]" to studentId)
+                add("p_limit" to SpbEndpoints.MARKS_LIMIT)
+                add("p_page" to page.toString())
+                SpbEndpoints.YEARLY_FINAL_ESTIMATE_TYPE_IDS.forEach { add("p_estimate_types[]" to it) }
+            }
+            val result = executeJsonGet(
+                path = SpbEndpoints.ESTIMATES_TABLE,
+                params = params,
+                parser = { raw ->
+                    pageTotal = SpbMappers.extractTotalPages(raw)
+                    SpbMappers.parseFinalGradesJson(raw, fallbackPeriodId = "arch_unknown_year")
+                },
+            )
+            when (result) {
+                is DiaryResult.Success -> {
+                    totalPages = pageTotal
+                    allFinals += result.data
+                }
+                is DiaryResult.Failure -> {
+                    return result
+                }
+            }
+            page++
+        }
+        return DiaryResult.Success(
+            allFinals.distinctBy { Triple(it.periodId, it.subjectId, it.estimateTypeCode.orEmpty()) },
         )
     }
 
@@ -422,8 +465,8 @@ class SpbApiClient internal constructor(
             throw e
         } catch (_: IOException) {
             return DiaryResult.Failure(DiaryError.NetworkUnavailable)
-        } catch (t: Throwable) {
-            return DiaryResult.Failure(DiaryError.Unknown(t.message))
+        } catch (e: Exception) {
+            return DiaryResult.Failure(DiaryError.Unknown(e.message))
         }
 
         // Потокобезопасное скользящее обновление кук сессии (X-JWT-Token, sso-key) из Set-Cookie

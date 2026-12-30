@@ -16,8 +16,9 @@ data class GradeDistribution(
     val count4: Int = 0,
     val count3: Int = 0,
     val count2: Int = 0,
+    val count1: Int = 0,
 ) {
-    val total: Int get() = count5 + count4 + count3 + count2
+    val total: Int get() = count5 + count4 + count3 + count2 + count1
 }
 
 data class AveragePoint(
@@ -69,7 +70,34 @@ object GradeCalculator {
     }
 
     /**
-     * Возвращает итоговую оценку 2..5 для заданного среднего балла и порога.
+     * Вычисляет взвешенную сумму и суммарный вес оценок (с учётом исключённых и виртуальных оценок 1..5).
+     */
+    fun accumulateWeighted(
+        grades: List<Grade>,
+        excludedGradeIds: Set<String> = emptySet(),
+        virtualGrades: List<VirtualGrade> = emptyList(),
+    ): Pair<Double, Double> {
+        var weightedSum = 0.0
+        var totalWeight = 0.0
+        for (grade in grades) {
+            if (grade.id in excludedGradeIds) continue
+            val value = grade.value ?: continue
+            if (value !in 1..5) continue
+            val weight = safeWeight(grade.weight)
+            weightedSum += value * weight
+            totalWeight += weight
+        }
+        for (virtual in virtualGrades) {
+            if (virtual.value !in 1..5) continue
+            val w = safeWeight(virtual.weight)
+            weightedSum += virtual.value * w
+            totalWeight += w
+        }
+        return weightedSum to totalWeight
+    }
+
+    /**
+     * Возвращает итоговую оценку (2..5) для заданного среднего балла и порога (оценки 1..5 учитываются в среднем).
      */
     fun projectFinalGrade(average: Double, roundingThreshold: Double = DEFAULT_ROUNDING_THRESHOLD): Int {
         val offset = normalizeOffset(roundingThreshold)
@@ -102,31 +130,13 @@ object GradeCalculator {
         excludedGradeIds: Set<String> = emptySet(),
         virtualGrades: List<VirtualGrade> = emptyList(),
     ): Double? {
-        var weightedSum = 0.0
-        var totalWeight = 0.0
-
-        for (grade in grades) {
-            if (grade.id in excludedGradeIds) continue
-            val value = grade.value ?: continue
-            if (value !in 2..5) continue
-            val weight = safeWeight(grade.weight)
-            weightedSum += value * weight
-            totalWeight += weight
-        }
-
-        for (virtual in virtualGrades) {
-            if (virtual.value !in 2..5) continue
-            val w = safeWeight(virtual.weight)
-            weightedSum += virtual.value * w
-            totalWeight += w
-        }
-
+        val (weightedSum, totalWeight) = accumulateWeighted(grades, excludedGradeIds, virtualGrades)
         if (totalWeight <= 0.0) return null
         return weightedSum / totalWeight
     }
 
     /**
-     * Строит распределение оценок (5/4/3/2) с учётом исключений и виртуальных оценок.
+     * Строит распределение оценок (5/4/3/2/1) с учётом исключений и виртуальных оценок.
      */
     fun distribution(
         grades: List<Grade>,
@@ -137,6 +147,7 @@ object GradeCalculator {
         var c4 = 0
         var c3 = 0
         var c2 = 0
+        var c1 = 0
 
         for (grade in grades) {
             if (grade.id in excludedGradeIds) continue
@@ -145,6 +156,7 @@ object GradeCalculator {
                 4 -> c4++
                 3 -> c3++
                 2 -> c2++
+                1 -> c1++
             }
         }
         for (value in virtualGrades) {
@@ -153,9 +165,10 @@ object GradeCalculator {
                 4 -> c4++
                 3 -> c3++
                 2 -> c2++
+                1 -> c1++
             }
         }
-        return GradeDistribution(count5 = c5, count4 = c4, count3 = c3, count2 = c2)
+        return GradeDistribution(count5 = c5, count4 = c4, count3 = c3, count2 = c2, count1 = c1)
     }
 
     /**
@@ -266,23 +279,7 @@ object GradeCalculator {
         virtualGrades: List<VirtualGrade> = emptyList(),
     ): GradeSummary {
         val offset = normalizeOffset(roundingThreshold)
-        var weightedSum = 0.0
-        var totalWeight = 0.0
-
-        for (grade in grades) {
-            if (grade.id in excludedGradeIds) continue
-            val value = grade.value ?: continue
-            if (value !in 2..5) continue
-            val weight = safeWeight(grade.weight)
-            weightedSum += value * weight
-            totalWeight += weight
-        }
-        for (virtual in virtualGrades) {
-            if (virtual.value !in 2..5) continue
-            val w = safeWeight(virtual.weight)
-            weightedSum += virtual.value * w
-            totalWeight += w
-        }
+        val (weightedSum, totalWeight) = accumulateWeighted(grades, excludedGradeIds, virtualGrades)
 
         val dist = distribution(grades, excludedGradeIds, virtualGrades.map { it.value })
         if (totalWeight <= 0.0) {

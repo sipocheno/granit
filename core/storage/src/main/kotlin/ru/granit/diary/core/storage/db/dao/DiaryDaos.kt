@@ -170,6 +170,9 @@ interface GradeDao {
     @Query("SELECT * FROM final_grades WHERE studentId = :studentId AND periodId = :periodId")
     fun observeFinalGrades(studentId: String, periodId: String): Flow<List<FinalGradeEntity>>
 
+    @Query("SELECT * FROM final_grades WHERE studentId = :studentId ORDER BY dateEpochDay DESC, subjectName ASC")
+    fun observeAllFinalGrades(studentId: String): Flow<List<FinalGradeEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<GradeEntity>)
 
@@ -182,8 +185,11 @@ interface GradeDao {
     @Query("DELETE FROM grades WHERE studentId = :studentId AND dateEpochDay BETWEEN :fromEpochDay AND :toEpochDay")
     suspend fun deleteInRange(studentId: String, fromEpochDay: Long, toEpochDay: Long)
 
-    @Query("DELETE FROM final_grades WHERE studentId = :studentId AND periodId = :periodId")
+    @Query("DELETE FROM final_grades WHERE studentId = :studentId AND periodId = :periodId AND estimateTypeCode NOT IN ('3011', '3012', '5544', '3013')")
     suspend fun deleteFinalForPeriod(studentId: String, periodId: String)
+
+    @Query("DELETE FROM final_grades WHERE studentId = :studentId AND (periodId LIKE 'arch_%' OR estimateTypeCode IN ('3011', '3012', '5544', '3013'))")
+    suspend fun deleteYearlyFinalGrades(studentId: String)
 
     @Transaction
     suspend fun replaceForPeriod(studentId: String, periodId: String, items: List<GradeEntity>) {
@@ -198,6 +204,15 @@ interface GradeDao {
         items: List<FinalGradeEntity>,
     ) {
         deleteFinalForPeriod(studentId, periodId)
+        insertFinalGrades(items)
+    }
+
+    @Transaction
+    suspend fun replaceYearlyFinalGrades(
+        studentId: String,
+        items: List<FinalGradeEntity>,
+    ) {
+        deleteYearlyFinalGrades(studentId)
         insertFinalGrades(items)
     }
 

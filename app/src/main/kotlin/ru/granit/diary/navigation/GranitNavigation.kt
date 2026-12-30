@@ -46,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -54,8 +55,11 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 import ru.granit.diary.R
+import ru.granit.diary.core.storage.prefs.UserPreferences
+import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.feature.analytics.AnalyticsScreen
 import ru.granit.diary.feature.auth.AuthScreen
 import ru.granit.diary.feature.diary.DiaryScreen
@@ -126,6 +130,16 @@ fun GranitNavHost(
     pendingAction: String? = null,
     onConsumeAction: () -> Unit = {},
 ) {
+    val preferencesStore = koinInject<UserPreferencesStore>()
+    val preferences by preferencesStore.preferencesFlow.collectAsStateWithLifecycle(
+        initialValue = UserPreferences(),
+    )
+    val visibleTabs = if (preferences.advancedModeEnabled) {
+        MainTab.entries
+    } else {
+        MainTab.entries.filter { it != MainTab.TEACHERS }
+    }
+
     val startKeys: Array<NavKey> = when {
         !isAuthorized -> arrayOf(AuthRoute())
         initialTab is SubjectRoute -> arrayOf(MainShellRoute, initialTab)
@@ -135,8 +149,15 @@ fun GranitNavHost(
     var selectedTabName by rememberSaveable {
         mutableStateOf((MainTab.fromRoute(initialTab) ?: MainTab.DIARY).name)
     }
-    val selectedTab = MainTab.valueOf(selectedTabName)
+    val rawSelectedTab = MainTab.valueOf(selectedTabName)
+    val selectedTab = if (rawSelectedTab in visibleTabs) rawSelectedTab else MainTab.DIARY
     val tabStateHolder = rememberSaveableStateHolder()
+
+    LaunchedEffect(visibleTabs, rawSelectedTab) {
+        if (rawSelectedTab !in visibleTabs) {
+            selectedTabName = MainTab.DIARY.name
+        }
+    }
 
     LaunchedEffect(pendingDeepLink, isAuthorized) {
         val target = pendingDeepLink ?: return@LaunchedEffect
@@ -183,7 +204,7 @@ fun GranitNavHost(
             bottomBar = {
                 if (showBottomBar && !useRail) {
                     NavigationBar {
-                        MainTab.entries.forEach { tab ->
+                        visibleTabs.forEach { tab ->
                             NavigationBarItem(
                                 selected = selectedTab == tab,
                                 onClick = { selectedTabName = tab.name },
@@ -217,7 +238,7 @@ fun GranitNavHost(
                             .statusBarsPadding(),
                     ) {
                         Spacer(Modifier.weight(1f))
-                        MainTab.entries.forEach { tab ->
+                        visibleTabs.forEach { tab ->
                             NavigationRailItem(
                                 selected = selectedTab == tab,
                                 onClick = { selectedTabName = tab.name },
@@ -302,7 +323,7 @@ fun GranitNavHost(
                                         }
                                     }
 
-                                    // Все 5 вкладок живут внутри MainShellRoute, поэтому скролл, фильтры и ViewModel сохраняются при переключении.
+                                    // Вкладки живут внутри MainShellRoute, поэтому скролл, фильтры и ViewModel сохраняются при переключении.
                                     tabStateHolder.SaveableStateProvider(key = selectedTab.name) {
                                         when (selectedTab) {
                                             MainTab.DIARY -> DiaryScreen(

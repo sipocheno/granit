@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "b74d3d7b59adb385bd53cb199b3f43b7",
+    "identityHash": "c6bb036ec6cfc55ac51c04db81c9b86a",
     "entities": [
       {
         "tableName": "students",
@@ -362,7 +362,7 @@
       },
       {
         "tableName": "final_grades",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`studentId` TEXT NOT NULL, `subjectId` TEXT NOT NULL, `subjectName` TEXT NOT NULL, `periodId` TEXT NOT NULL, `value` INTEGER, `rawValue` TEXT NOT NULL, PRIMARY KEY(`studentId`, `subjectId`, `periodId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`studentId` TEXT NOT NULL, `subjectId` TEXT NOT NULL, `subjectName` TEXT NOT NULL, `periodId` TEXT NOT NULL, `value` INTEGER, `rawValue` TEXT NOT NULL, `estimateTypeCode` TEXT NOT NULL, `estimateTypeName` TEXT NOT NULL, `dateEpochDay` INTEGER NOT NULL, PRIMARY KEY(`studentId`, `subjectId`, `periodId`, `estimateTypeCode`))",
         "fields": [
           {
             "fieldPath": "studentId",
@@ -398,6 +398,24 @@
             "columnName": "rawValue",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "estimateTypeCode",
+            "columnName": "estimateTypeCode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "estimateTypeName",
+            "columnName": "estimateTypeName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateEpochDay",
+            "columnName": "dateEpochDay",
+            "affinity": "INTEGER",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -405,7 +423,8 @@
           "columnNames": [
             "studentId",
             "subjectId",
-            "periodId"
+            "periodId",
+            "estimateTypeCode"
           ]
         },
         "indices": [
@@ -418,6 +437,15 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_final_grades_studentId_periodId` ON `${TABLE_NAME}` (`studentId`, `periodId`)"
+          },
+          {
+            "name": "index_final_grades_studentId",
+            "unique": false,
+            "columnNames": [
+              "studentId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_final_grades_studentId` ON `${TABLE_NAME}` (`studentId`)"
           }
         ]
       },
@@ -590,7 +618,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b74d3d7b59adb385bd53cb199b3f43b7')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c6bb036ec6cfc55ac51c04db81c9b86a')"
     ]
   }
 }

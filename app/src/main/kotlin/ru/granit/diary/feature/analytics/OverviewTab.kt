@@ -276,12 +276,13 @@ internal fun DistributionCard(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val stroke = 16.dp.toPx()
                     val total = distribution.total.coerceAtLeast(1).toFloat()
-                    val segments = listOf(
-                        distribution.count5 to palette.five.content,
-                        distribution.count4 to palette.four.content,
-                        distribution.count3 to palette.three.content,
-                        distribution.count2 to palette.two.content,
-                    )
+                    val segments = buildList {
+                        add(distribution.count5 to palette.five.content)
+                        add(distribution.count4 to palette.four.content)
+                        add(distribution.count3 to palette.three.content)
+                        add(distribution.count2 to palette.two.content)
+                        if (distribution.count1 > 0) add(distribution.count1 to palette.one.content)
+                    }
                     var start = -90f
                     segments.forEach { (count, color) ->
                         if (count > 0) {
@@ -448,7 +449,7 @@ internal fun TrendLineChart(
     ) {
         val w = size.width
         val h = size.height
-        val minY = 2.0f
+        val minY = if (points.any { it.average < 2.0 || it.gradeValue == 1 }) 1.0f else 2.0f
         val maxY = 5.0f
         val padH = 12.dp.toPx()
         val usableH = h - padH * 2
@@ -458,8 +459,8 @@ internal fun TrendLineChart(
             return padH + (1f - norm) * usableH
         }
 
-        // Сетка 2..5
-        for (level in 2..5) {
+        // Сетка по уровням оценок
+        for (level in minY.toInt()..5) {
             val y = yFor(level.toDouble())
             drawLine(color = gridColor, start = Offset(0f, y), end = Offset(w, y), strokeWidth = 1.dp.toPx())
         }

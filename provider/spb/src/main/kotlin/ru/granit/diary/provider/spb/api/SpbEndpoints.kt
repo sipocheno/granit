@@ -35,6 +35,9 @@ object SpbEndpoints {
         "3002", "3003", "3004", "3005", "3006", "3007", "3008",
         "3009", "3010", "3011", "3012", "5544", "3013",
     )
+    // Годовые, экзаменационные и итоговые оценки (отдаются порталом сразу за все учебные годы)
+    val YEARLY_FINAL_ESTIMATE_TYPE_IDS = listOf("32", "33", "34", "35")
+    val YEARLY_FINAL_ESTIMATE_TYPE_CODES = setOf("3011", "3012", "5544", "3013")
 
     fun formatDate(date: LocalDate): String = date.format(PORTAL_DATE_FORMAT)
     fun formatDateTimeStart(date: LocalDate): String = "${formatDate(date)} 00:00:00"

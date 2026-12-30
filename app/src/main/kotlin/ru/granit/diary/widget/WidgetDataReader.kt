@@ -8,6 +8,7 @@ import ru.granit.diary.core.storage.prefs.WidgetInstanceConfig
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.firstOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -45,6 +46,9 @@ data class AverageGradesSnapshot(
 data class HomeworkWidgetSnapshot(
     val headerTitle: String,
     val items: List<Homework>,
+    val dayOffset: Int = 0,
+    val targetDate: LocalDate = LocalDate.now(),
+    val toggleLabel: String = "Завтра",
 )
 
 /**
@@ -191,6 +195,7 @@ object WidgetDataReader : KoinComponent {
     suspend fun loadTomorrowHomework(
         studentIdOverride: String? = null,
         hideCompletedOverride: Boolean = false,
+        dayOffset: Int = 0,
     ): HomeworkWidgetSnapshot {
         val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
             ?: return HomeworkWidgetSnapshot(headerTitle = "Домашка", items = emptyList())
@@ -199,10 +204,16 @@ object WidgetDataReader : KoinComponent {
         val now = LocalTime.now()
         val todayLessons = repository.getLessonsForDate(studentId, today)
         val lastEnd = todayLessons.filter { !it.isCancelled }.maxOfOrNull { it.endTime }
-        val targetDate = if (todayLessons.isNotEmpty() && lastEnd != null && now.isBefore(lastEnd)) {
+        val baseDate = if (todayLessons.isNotEmpty() && lastEnd != null && now.isBefore(lastEnd)) {
             today
         } else {
             DateFormatting.nextSchoolDay(today, prefs.weekDays)
+        }
+        val safeOffset = dayOffset.coerceIn(0, 1)
+        val targetDate = if (safeOffset == 0) {
+            baseDate
+        } else {
+            DateFormatting.nextSchoolDay(baseDate, prefs.weekDays)
         }
         val rawItems = repository.getHomeworksForDate(studentId, targetDate)
         val filtered = if (prefs.widgetShowOnlyUndoneHomework || hideCompletedOverride) {
@@ -212,7 +223,14 @@ object WidgetDataReader : KoinComponent {
         }
         val items = filtered.sortedWith(compareBy<Homework> { it.isCompleted }.thenBy { it.subjectName })
         val header = DateFormatting.homeworkSectionHeader(targetDate, today)
-        return HomeworkWidgetSnapshot(headerTitle = header, items = items)
+        val toggleLabel = if (safeOffset == 0) "Завтра ›" else "‹ ${if (baseDate == today) "Сегодня" else "Раньше"}"
+        return HomeworkWidgetSnapshot(
+            headerTitle = header,
+            items = items,
+            dayOffset = safeOffset,
+            targetDate = targetDate,
+            toggleLabel = toggleLabel,
+        )
     }
 
     suspend fun loadAverageGrades(studentIdOverride: String? = null): AverageGradesSnapshot {
@@ -226,31 +244,32 @@ object WidgetDataReader : KoinComponent {
             emptyList()
         }
         val avg = GradeCalculator.calculateAverage(grades)
+        val recent = grades
+            .filter { it.isNumeric || it.isRemark || it.isAbsence || it.isLate || it.isSpecialMark }
+            .sortedWith(compareByDescending<Grade> { it.date }.thenByDescending { it.id })
+            .take(10)
         return AverageGradesSnapshot(
             averageText = avg?.let(DateFormatting::formatAverage) ?: "—",
             periodTitle = current?.title ?: "Оценки",
-            recentGrades = grades.filter { it.isNumeric }.sortedByDescending { it.date }.take(5),
+            recentGrades = recent,
         )
     }
 }
 
 object WidgetUpdater {
+    private suspend inline fun safeRefresh(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
     suspend fun refreshAll(context: Context) {
-        try {
-            NextLessonWidget().updateAll(context)
-        } catch (_: Exception) {
-        }
-        try {
-            DayScheduleWidget().updateAll(context)
-        } catch (_: Exception) {
-        }
-        try {
-            AverageGradesWidget().updateAll(context)
-        } catch (_: Exception) {
-        }
-        try {
-            HomeworkWidget().updateAll(context)
-        } catch (_: Exception) {
-        }
+        safeRefresh { NextLessonWidget().updateAll(context) }
+        safeRefresh { DayScheduleWidget().updateAll(context) }
+        safeRefresh { AverageGradesWidget().updateAll(context) }
+        safeRefresh { HomeworkWidget().updateAll(context) }
     }
 }

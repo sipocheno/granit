@@ -449,13 +449,26 @@ internal object SpbMappers {
             val subjectName = row.pickStr("subject_name", "subject").ifBlank { "Предмет" }
             val subjectId = row.pickStr("subject_id").ifBlank { stableId("subj", subjectName) }
             val numeric = parseNumericGrade(rawValue)
-            val pId = row.pickStr("period_id").ifBlank { fallbackPeriodId }
+            val date = parseDate(row.pickStr("date", "date_estimate"))
+            val explicitPeriodId = row.pickStr("period_id").takeIf { it.isNotBlank() && it != "0" }
+            val isYearlyType = code in SpbEndpoints.YEARLY_FINAL_ESTIMATE_TYPE_CODES
+            val pId = when {
+                explicitPeriodId != null -> explicitPeriodId
+                isYearlyType && date != null -> {
+                    val endYear = if (date.monthValue >= 9) date.year + 1 else date.year
+                    "arch_${endYear - 1}_year"
+                }
+                else -> fallbackPeriodId
+            }
             result += FinalGrade(
                 subjectId = subjectId,
                 subjectName = subjectName,
                 periodId = pId,
                 value = numeric,
                 rawValue = normalizeRawMark(rawValue, numeric),
+                date = date,
+                estimateTypeCode = code.takeIf { it.isNotBlank() },
+                estimateTypeName = workType.takeIf { it.isNotBlank() },
             )
         }
         return result

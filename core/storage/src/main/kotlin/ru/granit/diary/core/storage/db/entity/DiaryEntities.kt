@@ -82,8 +82,11 @@ data class GradeEntity(
 
 @Entity(
     tableName = "final_grades",
-    primaryKeys = ["studentId", "subjectId", "periodId"],
-    indices = [Index(value = ["studentId", "periodId"])],
+    primaryKeys = ["studentId", "subjectId", "periodId", "estimateTypeCode"],
+    indices = [
+        Index(value = ["studentId", "periodId"]),
+        Index(value = ["studentId"]),
+    ],
 )
 data class FinalGradeEntity(
     val studentId: String,
@@ -92,6 +95,9 @@ data class FinalGradeEntity(
     val periodId: String,
     val value: Int?,
     val rawValue: String,
+    val estimateTypeCode: String = "",
+    val estimateTypeName: String = "",
+    val dateEpochDay: Long = 0L,
 )
 
 @Entity(

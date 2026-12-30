@@ -148,11 +148,14 @@ fun GradesScreen(
                     }
                 }
             }
-            PeriodChipsRow(
-                periods = state.periods,
-                selectedPeriodId = state.selectedPeriodId,
-                onSelect = viewModel::selectPeriod,
-            )
+            val showingArchiveFinalsOnly = state.isArchiveYear && state.hasArchiveFinals && state.subjects.isEmpty()
+            if (!showingArchiveFinalsOnly) {
+                PeriodChipsRow(
+                    periods = state.periods,
+                    selectedPeriodId = state.selectedPeriodId,
+                    onSelect = viewModel::selectPeriod,
+                )
+            }
 
             StatusBanner(
                 error = state.syncError,
@@ -160,31 +163,33 @@ fun GradesScreen(
                 onReLogin = onOpenAuth,
             )
 
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                SegmentedButton(
-                    selected = state.viewMode == GradesViewMode.BY_SUBJECT,
-                    onClick = { viewModel.selectViewMode(GradesViewMode.BY_SUBJECT) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+            if (!showingArchiveFinalsOnly) {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    Text(stringResource(R.string.grades_view_subjects), maxLines = 1)
-                }
-                SegmentedButton(
-                    selected = state.viewMode == GradesViewMode.FEED,
-                    onClick = { viewModel.selectViewMode(GradesViewMode.FEED) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                ) {
-                    Text(stringResource(R.string.grades_view_feed), maxLines = 1)
-                }
-                SegmentedButton(
-                    selected = state.viewMode == GradesViewMode.ATTENDANCE,
-                    onClick = { viewModel.selectViewMode(GradesViewMode.ATTENDANCE) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                ) {
-                    Text(stringResource(R.string.grades_view_attendance), maxLines = 1)
+                    SegmentedButton(
+                        selected = state.viewMode == GradesViewMode.BY_SUBJECT,
+                        onClick = { viewModel.selectViewMode(GradesViewMode.BY_SUBJECT) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                    ) {
+                        Text(stringResource(R.string.grades_view_subjects), maxLines = 1)
+                    }
+                    SegmentedButton(
+                        selected = state.viewMode == GradesViewMode.FEED,
+                        onClick = { viewModel.selectViewMode(GradesViewMode.FEED) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                    ) {
+                        Text(stringResource(R.string.grades_view_feed), maxLines = 1)
+                    }
+                    SegmentedButton(
+                        selected = state.viewMode == GradesViewMode.ATTENDANCE,
+                        onClick = { viewModel.selectViewMode(GradesViewMode.ATTENDANCE) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                    ) {
+                        Text(stringResource(R.string.grades_view_attendance), maxLines = 1)
+                    }
                 }
             }
 
@@ -202,7 +207,24 @@ fun GradesScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        when (state.viewMode) {
+                        if (showingArchiveFinalsOnly) {
+                            item(key = "summary") {
+                                GradesSummaryCard(
+                                    average = state.overallAverage,
+                                    threshold = state.roundingThreshold,
+                                    distribution = state.distribution,
+                                )
+                            }
+                            if (state.archiveFinalRows.isEmpty()) {
+                                item(key = "empty_arch_search") {
+                                    EmptyGradesPlaceholder(isArchiveYear = false, isRefreshing = state.isRefreshing)
+                                }
+                            } else {
+                                items(state.archiveFinalRows, key = { "${it.subjectId}_${it.subjectName}" }, contentType = { "archive_final" }) { row ->
+                                    ArchiveFinalRowCard(row = row)
+                                }
+                            }
+                        } else when (state.viewMode) {
                             GradesViewMode.BY_SUBJECT -> {
                                 item(key = "summary") {
                                     GradesSummaryCard(
@@ -217,7 +239,7 @@ fun GradesScreen(
                                     }
                                 }
                                 if (state.subjects.isEmpty()) {
-                                    item(key = "empty") { EmptyGradesPlaceholder() }
+                                    item(key = "empty") { EmptyGradesPlaceholder(isArchiveYear = state.isArchiveYear, isRefreshing = state.isRefreshing) }
                                 } else {
                                     items(state.subjects, key = { it.subjectId }, contentType = { "subject_row" }) { row ->
                                         SubjectRowCard(
@@ -266,7 +288,7 @@ fun GradesScreen(
                                 }
                             }
                             if (state.feed.isEmpty()) {
-                                item(key = "empty_feed") { EmptyGradesPlaceholder() }
+                                item(key = "empty_feed") { EmptyGradesPlaceholder(isArchiveYear = state.isArchiveYear, isRefreshing = state.isRefreshing) }
                             } else {
                                 items(state.feed, key = { it.id }, contentType = { "grade_feed" }) { grade ->
                                     GradeFeedCard(
@@ -526,12 +548,13 @@ private fun GradesSummaryCard(
                         .clip(RoundedCornerShape(5.dp)),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    val segments = listOf(
-                        distribution.count5 to palette.five.content,
-                        distribution.count4 to palette.four.content,
-                        distribution.count3 to palette.three.content,
-                        distribution.count2 to palette.two.content,
-                    )
+                    val segments = buildList {
+                        add(distribution.count5 to palette.five.content)
+                        add(distribution.count4 to palette.four.content)
+                        add(distribution.count3 to palette.three.content)
+                        add(distribution.count2 to palette.two.content)
+                        if (distribution.count1 > 0) add(distribution.count1 to palette.one.content)
+                    }
                     segments.forEach { (count, color) ->
                         if (count > 0) {
                             Box(
@@ -551,6 +574,9 @@ private fun GradesSummaryCard(
                     DistributionLegend("4", distribution.count4, palette.four.content)
                     DistributionLegend("3", distribution.count3, palette.three.content)
                     DistributionLegend("2", distribution.count2, palette.two.content)
+                    if (distribution.count1 > 0) {
+                        DistributionLegend("1", distribution.count1, palette.one.content)
+                    }
                 }
             }
         }
@@ -806,9 +832,73 @@ private fun AttendanceCounter(
 }
 
 @Composable
-private fun EmptyGradesPlaceholder() {
+private fun ArchiveFinalRowCard(row: ArchiveSubjectFinalRow) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = row.subjectName,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                row.finals.forEach { fg ->
+                    val shortLabel = when (fg.estimateTypeCode) {
+                        "3011" -> if (row.finals.size > 1) "Год" else null
+                        "3012" -> "Экз"
+                        "5544" -> "Квал"
+                        "3013" -> "Итог"
+                        else -> fg.estimateTypeName?.take(4)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (shortLabel != null) {
+                            Text(
+                                text = shortLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        ru.granit.diary.ui.components.GradeBadge(
+                            rawValue = fg.rawValue,
+                            numericValue = fg.value,
+                            size = 34.dp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyGradesPlaceholder(
+    isArchiveYear: Boolean = false,
+    isRefreshing: Boolean = false,
+) {
+    if (isRefreshing) {
+        ru.granit.diary.ui.components.EmptyStateCard(
+            title = "Загрузка оценок…",
+            modifier = Modifier.padding(vertical = 24.dp),
+        )
+        return
+    }
     ru.granit.diary.ui.components.EmptyStateCard(
-        title = stringResource(R.string.grades_empty),
+        title = stringResource(if (isArchiveYear) R.string.grades_archive_empty else R.string.grades_empty),
         modifier = Modifier.padding(vertical = 24.dp),
     )
 }

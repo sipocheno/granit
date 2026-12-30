@@ -153,6 +153,9 @@ fun FinalGradeEntity.toDomain(): FinalGrade = FinalGrade(
     periodId = periodId,
     value = value,
     rawValue = rawValue,
+    date = dateEpochDay.takeIf { it > 0L }?.let(LocalDate::ofEpochDay),
+    estimateTypeCode = estimateTypeCode.takeIf { it.isNotBlank() },
+    estimateTypeName = estimateTypeName.takeIf { it.isNotBlank() },
 )
 
 fun FinalGrade.toEntity(studentId: String): FinalGradeEntity = FinalGradeEntity(
@@ -162,6 +165,9 @@ fun FinalGrade.toEntity(studentId: String): FinalGradeEntity = FinalGradeEntity(
     periodId = periodId,
     value = value,
     rawValue = rawValue,
+    estimateTypeCode = estimateTypeCode.orEmpty(),
+    estimateTypeName = estimateTypeName.orEmpty(),
+    dateEpochDay = date?.toEpochDay() ?: 0L,
 )
 
 fun HomeworkEntity.toDomain(isCompleted: Boolean): Homework = Homework(

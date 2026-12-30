@@ -37,7 +37,16 @@ interface DiaryRemoteSource {
     suspend fun fetchFinalGrades(
         studentId: String,
         periodId: String,
+        from: LocalDate? = null,
+        to: LocalDate? = null,
     ): DiaryResult<List<FinalGrade>>
+
+    /**
+     * Загружает годовые, экзаменационные и итоговые оценки за все прошлые и текущий учебные годы.
+     */
+    suspend fun fetchYearlyFinalGrades(
+        studentId: String,
+    ): DiaryResult<List<FinalGrade>> = DiaryResult.Success(emptyList())
 
     suspend fun fetchHomework(
         studentId: String,

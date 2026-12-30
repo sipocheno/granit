@@ -319,17 +319,33 @@ fun SettingsScreen(
                             .padding(top = 4.dp)
                             .horizontalScroll(rememberScrollState()),
                     ) {
-                        listOf("5" to 5, "4" to 4, "3" to 3, "2" to 2, "!" to null, "н" to null, "о" to null, "зач" to null, "осв" to null).forEach { (label, num) ->
+                        listOf(
+                            "5" to 5,
+                            "4" to 4,
+                            "3" to 3,
+                            "2" to 2,
+                            "1" to 1,
+                            "!" to null,
+                            "н" to null,
+                            "о" to null,
+                            "зач" to null,
+                            "незач" to null,
+                            "осв" to null,
+                        ).forEach { (label, num) ->
                             GradeBadge(
                                 rawValue = label,
                                 numericValue = num,
-                                size = if (label.length > 2) 38.dp else 32.dp,
+                                size = when {
+                                    label.length >= 5 -> 48.dp
+                                    label.length > 2 -> 38.dp
+                                    else -> 32.dp
+                                },
                             )
                         }
                     }
                     SwitchRow(
                         title = "Различимые формы оценок",
-                        subtitle = "5 — круг, 4 — скруглённый квадрат, 3 — со срезом, 2 — острые углы (для дальтоников)",
+                        subtitle = "5 — круг, 4 — скруглённый квадрат, 3 — со срезом, 2 — острые углы, 1 — ромб (для дальтоников)",
                         checked = prefs.colorblindShapesEnabled,
                         onCheckedChange = viewModel::setColorblindShapes,
                     )
@@ -534,30 +550,59 @@ fun SettingsScreen(
             if ((prefs.advancedModeEnabled || prefs.customBellsEnabled || selectedSection == "bells") && (selectedSection == "all" || selectedSection == "bells")) {
                 item(key = "bells") {
                     SettingsGroupCard(title = stringResource(R.string.settings_section_bells)) {
+                        val todayDate by ru.granit.diary.data.AppClock.today.collectAsStateWithLifecycle()
+                        val todayEpoch = todayDate.toEpochDay()
+                        val todayOverrideId = state.bellProfileDates[todayEpoch]
+                        val defaultProfile = prefs.bellProfiles.firstOrNull { it.isDefault } ?: prefs.bellProfiles.firstOrNull()
+                        val activeTodayProfile = prefs.bellProfiles.firstOrNull { it.id == todayOverrideId } ?: defaultProfile
+                        fun displayProfileName(profile: ru.granit.diary.core.model.entity.BellProfile): String =
+                            if (profile.id == ru.granit.diary.core.model.entity.BellProfile.ID_SATURDAY && profile.name == "Суббота") {
+                                "Укороченные (40 мин)"
+                            } else {
+                                profile.name
+                            }
                         Text(
                             text = stringResource(R.string.ui_profil_zvonkov_na_segodnya),
                             style = MaterialTheme.typography.labelLarge,
                         )
+                        if (activeTodayProfile != null) {
+                            Text(
+                                text = "Сейчас: ${displayProfileName(activeTodayProfile)} (${activeTodayProfile.shortScheduleSummary()})",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             FilterChip(
-                                selected = false,
+                                selected = todayOverrideId == null,
                                 onClick = { viewModel.setBellProfileForToday(null) },
                                 label = { Text(stringResource(R.string.action_reset)) },
                             )
                             prefs.bellProfiles.forEach { profile ->
                                 FilterChip(
-                                    selected = false,
+                                    selected = todayOverrideId == profile.id,
                                     onClick = { viewModel.setBellProfileForToday(profile.id) },
-                                    label = { Text(profile.name) },
+                                    label = { Text(displayProfileName(profile)) },
                                 )
                             }
                         }
+                        val activeSaturdayProfile = prefs.bellProfiles.firstOrNull { it.id == prefs.saturdayProfileId } ?: defaultProfile
                         Text(
                             text = stringResource(R.string.ui_profil_dlya_subboty),
                             style = MaterialTheme.typography.labelLarge,
+                        )
+                        Text(
+                            text = buildString {
+                                append("Применяется автоматически каждую субботу")
+                                if (activeSaturdayProfile != null) {
+                                    append(": ${displayProfileName(activeSaturdayProfile)} (${activeSaturdayProfile.shortScheduleSummary()})")
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -568,13 +613,15 @@ fun SettingsScreen(
                                 onClick = { viewModel.setSaturdayProfileId(null) },
                                 label = { Text(stringResource(R.string.ui_obychnyy)) },
                             )
-                            prefs.bellProfiles.forEach { profile ->
-                                FilterChip(
-                                    selected = prefs.saturdayProfileId == profile.id,
-                                    onClick = { viewModel.setSaturdayProfileId(profile.id) },
-                                    label = { Text(profile.name) },
-                                )
-                            }
+                            prefs.bellProfiles
+                                .filter { !it.isDefault }
+                                .forEach { profile ->
+                                    FilterChip(
+                                        selected = prefs.saturdayProfileId == profile.id,
+                                        onClick = { viewModel.setSaturdayProfileId(profile.id) },
+                                        label = { Text(displayProfileName(profile)) },
+                                    )
+                                }
                         }
                         TextButton(
                             onClick = { showBellDatePicker = true },
@@ -743,7 +790,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                listOf(null to "Все", 4 to "≤ 4", 3 to "≤ 3", 2 to "Только 2").forEach { (limit, label) ->
+                                listOf(null to "Все", 4 to "≤ 4", 3 to "≤ 3", 2 to "≤ 2", 1 to "Только 1").forEach { (limit, label) ->
                                     FilterChip(
                                         selected = prefs.notifyGradeMaxValue == limit,
                                         onClick = { viewModel.setNotifyGradeMaxValue(limit) },

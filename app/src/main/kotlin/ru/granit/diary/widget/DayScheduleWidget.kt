@@ -9,13 +9,14 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
-import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -86,92 +87,98 @@ class DayScheduleWidget : GlanceAppWidget() {
                 .fillMaxSize()
                 .then(WidgetBackgroundFactory.modifier(context, opacityPercent, darkTheme, 22f))
                 .cornerRadius(22.dp)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .clickable(actionStartActivity(launchIntent)),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             Text(
                 text = snapshot.headerTitle,
                 style = TextStyle(
                     color = GlanceTheme.colors.primary,
-                    fontSize = 13.sp,
+                    fontSize = (15f * scale).sp,
                     fontWeight = FontWeight.Bold,
                 ),
                 maxLines = 1,
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .clickable(actionStartActivity(launchIntent)),
             )
             Spacer(GlanceModifier.height(6.dp))
 
             if (snapshot.lessons.isEmpty()) {
-                Text(
-                    text = "Уроков нет — выходной",
-                    style = TextStyle(
-                        color = GlanceTheme.colors.onSurfaceVariant,
-                        fontSize = 13.sp,
-                    ),
-                )
-            } else {
-                val heightDp = LocalSize.current.height.value
-                val maxRows = when {
-                    heightDp >= 220f -> 8
-                    heightDp >= 140f -> 6
-                    else -> 4
+                Column(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .clickable(actionStartActivity(launchIntent)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Уроков нет — выходной",
+                        style = TextStyle(
+                            color = GlanceTheme.colors.onSurfaceVariant,
+                            fontSize = (14f * scale).sp,
+                        ),
+                    )
                 }
-                snapshot.lessons.take(maxRows).forEach { lesson ->
-                    val lessonIntent = Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_SUBJECT_ID, lesson.subjectId)
-                        putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_SUBJECT_NAME, lesson.subjectName)
-                    }
-                    Row(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .clickable(actionStartActivity(lessonIntent)),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = DateFormatting.formatTime(lesson.startTime),
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            modifier = GlanceModifier.width(38.dp),
-                        )
-                        Text(
-                            text = if (lesson.isCancelled) "${lesson.subjectName} (отменён)" else lesson.subjectName,
-                            style = TextStyle(
-                                color = if (lesson.isCancelled) GlanceTheme.colors.onSurfaceVariant else GlanceTheme.colors.onSurface,
-                                fontSize = (12f * scale).sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            maxLines = 2,
-                            modifier = GlanceModifier.defaultWeight(),
-                        )
-                        lesson.room?.let { room ->
-                            Spacer(GlanceModifier.width(4.dp))
+            } else {
+                LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
+                    items(snapshot.lessons, itemId = { it.id.hashCode().toLong() }) { lesson ->
+                        val lessonIntent = Intent(context, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_SUBJECT_ID, lesson.subjectId)
+                            putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_SUBJECT_NAME, lesson.subjectName)
+                        }
+                        Row(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .clickable(actionStartActivity(lessonIntent)),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
-                                text = room,
+                                text = DateFormatting.formatTime(lesson.startTime),
                                 style = TextStyle(
                                     color = GlanceTheme.colors.onSurfaceVariant,
-                                    fontSize = 10.sp,
+                                    fontSize = (13f * scale).sp,
+                                    fontWeight = FontWeight.Medium,
                                 ),
-                                maxLines = 1,
+                                modifier = GlanceModifier.width(46.dp),
                             )
-                        }
-                        if (lesson.grades.isNotEmpty()) {
-                            Spacer(GlanceModifier.width(4.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                lesson.grades.take(3).forEachIndexed { idx, grade ->
-                                    if (idx > 0) Spacer(GlanceModifier.width(3.dp))
-                                    Text(
-                                        text = grade.rawValue,
-                                        style = TextStyle(
-                                            color = ColorProvider(widgetGradeColors(grade.rawValue, grade.value, scheme, darkTheme).second),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                        maxLines = 1,
-                                    )
+                            Text(
+                                text = if (lesson.isCancelled) "${lesson.subjectName} (отменён)" else lesson.subjectName,
+                                style = TextStyle(
+                                    color = if (lesson.isCancelled) GlanceTheme.colors.onSurfaceVariant else GlanceTheme.colors.onSurface,
+                                    fontSize = (14f * scale).sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                maxLines = 2,
+                                modifier = GlanceModifier.defaultWeight(),
+                            )
+                            lesson.room?.let { room ->
+                                Spacer(GlanceModifier.width(4.dp))
+                                Text(
+                                    text = room,
+                                    style = TextStyle(
+                                        color = GlanceTheme.colors.onSurfaceVariant,
+                                        fontSize = (12f * scale).sp,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+                            if (lesson.grades.isNotEmpty()) {
+                                Spacer(GlanceModifier.width(6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    lesson.grades.take(3).forEachIndexed { idx, grade ->
+                                        if (idx > 0) Spacer(GlanceModifier.width(4.dp))
+                                        Text(
+                                            text = grade.rawValue,
+                                            style = TextStyle(
+                                                color = ColorProvider(widgetGradeColors(grade.rawValue, grade.value, scheme, darkTheme).second),
+                                                fontSize = (14f * scale).sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }

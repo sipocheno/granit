@@ -15,6 +15,16 @@ data class BellProfile(
     val slots: List<BellSlot>,
     val isDefault: Boolean = false,
 ) {
+    /**
+     * Короткая читаемая сводка расписания звонков профиля, например «08:30–09:10 · 40 мин · 6 ур.».
+     */
+    fun shortScheduleSummary(): String {
+        val first = slots.minByOrNull { it.number } ?: return "нет уроков"
+        val duration = (first.endMinutes - first.startMinutes).coerceAtLeast(0)
+        fun fmt(m: Int): String = "%02d:%02d".format(m / 60, m % 60)
+        return "${fmt(first.startMinutes)}–${fmt(first.endMinutes)} · $duration мин · ${slots.size} ур."
+    }
+
     companion object {
         const val ID_STANDARD = "standard"
         const val ID_SHORT = "short"
@@ -41,7 +51,7 @@ data class BellProfile(
             ),
             BellProfile(
                 id = ID_SATURDAY,
-                name = "Суббота",
+                name = "Укороченные (40 мин)",
                 slots = BellPresets.STANDARD.take(6).map { slot ->
                     val startMin = (slot.startMinutes - 30).coerceAtLeast(8 * 60)
                     slot.copy(

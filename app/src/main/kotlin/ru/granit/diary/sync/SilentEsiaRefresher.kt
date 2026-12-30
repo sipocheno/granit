@@ -92,7 +92,7 @@ class SilentEsiaRefresher(
                             webView.destroy()
                         } catch (_: Throwable) {
                         }
-                        cont.resume(result)
+                        if (cont.isActive) cont.resume(result)
                     }
                 }
 

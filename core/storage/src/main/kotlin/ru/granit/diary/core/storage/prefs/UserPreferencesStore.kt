@@ -155,7 +155,7 @@ class UserPreferencesStore(private val context: Context) {
             autoSwitchTomorrowMinutes = (prefs[KEY_AUTO_SWITCH_MINUTES] ?: (17 * 60)).coerceIn(0, 1439),
             notificationsEnabled = prefs[KEY_NOTIFICATIONS_ENABLED] ?: true,
             notifyNewGrades = prefs[KEY_NOTIFY_NEW_GRADES] ?: true,
-            notifyGradeMaxValue = prefs[KEY_NOTIFY_GRADE_MAX_VALUE]?.takeIf { it in 2..5 },
+            notifyGradeMaxValue = prefs[KEY_NOTIFY_GRADE_MAX_VALUE]?.takeIf { it in 1..5 },
             notifyNewHomework = prefs[KEY_NOTIFY_NEW_HOMEWORK] ?: true,
             notifyScheduleChanges = prefs[KEY_NOTIFY_SCHEDULE_CHANGES] ?: true,
             notifyRemarks = prefs[KEY_NOTIFY_REMARKS] ?: true,
@@ -241,7 +241,7 @@ class UserPreferencesStore(private val context: Context) {
 
     suspend fun setNotifyGradeMaxValue(maxValue: Int?) {
         dataStore.edit {
-            if (maxValue == null || maxValue !in 2..5) {
+            if (maxValue == null || maxValue !in 1..5) {
                 it.remove(KEY_NOTIFY_GRADE_MAX_VALUE)
             } else {
                 it[KEY_NOTIFY_GRADE_MAX_VALUE] = maxValue
@@ -284,7 +284,7 @@ class UserPreferencesStore(private val context: Context) {
         if (subjectId.isBlank()) return
         dataStore.edit { prefs ->
             val current = decodeMap<Int>(prefs[KEY_SUBJECT_GRADE_MAX]).toMutableMap()
-            if (maxValue == null || maxValue !in 2..5) current.remove(subjectId) else current[subjectId] = maxValue
+            if (maxValue == null || maxValue !in 1..5) current.remove(subjectId) else current[subjectId] = maxValue
             prefs[KEY_SUBJECT_GRADE_MAX] = prefsJson.encodeToString(current)
         }
     }

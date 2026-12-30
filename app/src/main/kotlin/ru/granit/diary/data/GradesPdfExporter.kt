@@ -80,8 +80,11 @@ object GradesPdfExporter {
             val avgStr = overallAverage?.let(DateFormatting::formatAverage) ?: "—"
             val avgPaint = Paint(titlePaint).apply { textSize = 18f }
             canvas.drawText("Средний балл: $avgStr", margin + 14f, y + 29f, avgPaint)
-            val distStr = "5: ${distribution.count5}   4: ${distribution.count4}   3: ${distribution.count3}   2: ${distribution.count2}"
-            canvas.drawText(distStr, pageWidth - margin - 205f, y + 28f, bodyPaint)
+            val distStr = buildString {
+                append("5: ${distribution.count5}   4: ${distribution.count4}   3: ${distribution.count3}   2: ${distribution.count2}")
+                if (distribution.count1 > 0) append("   1: ${distribution.count1}")
+            }
+            canvas.drawText(distStr, pageWidth - margin - (if (distribution.count1 > 0) 240f else 205f), y + 28f, bodyPaint)
             y += 68f
 
             canvas.drawText("Предмет", margin, y, headerPaint)

@@ -1,10 +1,167 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Мягкая тень -->
     <path
+        android:fillAlpha="0.38"
+        android:fillColor="#060A10"
+        android:pathData="M38.5,30 H72.5 A6,6 0 0,1 78.5,36 V76 A6,6 0 0,1 72.5,82 H38.5 A6,6 0 0,1 32.5,76 V36 A6,6 0 0,1 38.5,30 Z" />
+
+    <!-- Задняя обложка и нижний сгиб корешка -->
+    <path
+        android:fillColor="#252C38"
+        android:pathData="M36,28 H72 Q77,28 77,33 V77 Q77,80 74,80 H36 Q31,80 31,75 V33 Q31,28 36,28 Z" />
+
+    <!-- Блок страниц внизу -->
+    <path android:pathData="M36,71.5 H75.5 V76 Q75.5,77.5 74,77.5 H36 Q33,77.5 33,74.5 Q33,71.5 36,71.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="75.5"
+                android:endY="77.5"
+                android:startX="33"
+                android:startY="71.5"
+                android:type="linear">
+                <item
+                    android:color="#F5F7FA"
+                    android:offset="0" />
+                <item
+                    android:color="#D7E0EB"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#B6C3D4"
+        android:pathData="M36.45,74.1 H74.05 A0.45,0.45 0 0,1 74.5,74.55 A0.45,0.45 0 0,1 74.05,75 H36.45 A0.45,0.45 0 0,1 36,74.55 A0.45,0.45 0 0,1 36.45,74.1 Z" />
+
+    <!-- База передней обложки -->
+    <path android:pathData="M36,28 H72 Q77,28 77,33 V69 Q77,71.5 74.5,71.5 H36 Q31,71.5 31,75 V33 Q31,28 36,28 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="77"
+                android:endY="72"
+                android:startX="39"
+                android:startY="28"
+                android:type="linear">
+                <item
+                    android:color="#9A8F8A"
+                    android:offset="0" />
+                <item
+                    android:color="#655E5F"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Гранитные фаски -->
+    <path
+        android:fillAlpha="0.11"
         android:fillColor="#FFFFFF"
-        android:pathData="M34,28h40c3.3,0 6,2.7 6,6v40c0,3.3 -2.7,6 -6,6H34c-3.3,0 -6,-2.7 -6,-6V34c0,-3.3 2.7,-6 6,-6zM38,38v32h32V38H38zM44,44h20v6H44V44zM44,54h20v12h-6v-6H44V54z" />
+        android:pathData="M39,28 H62 L50,48 L39,53 Z" />
+    <path
+        android:fillAlpha="0.06"
+        android:fillColor="#E8D6CC"
+        android:pathData="M62,28 H72 Q77,28 77,33 V45 L50,48 Z" />
+    <path
+        android:fillAlpha="0.08"
+        android:fillColor="#D4B5A5"
+        android:pathData="M39,53 L50,48 L59,53 L51,71.5 H39 Z" />
+    <path
+        android:fillAlpha="0.22"
+        android:fillColor="#171B24"
+        android:pathData="M50,48 L77,45 V69 Q77,71.5 74.5,71.5 H51 L59,53 Z" />
+
+    <!-- Корешок и канавка сгиба -->
+    <path android:pathData="M36,28 H39 V71.5 H36 Q31,71.5 31,75 V33 Q31,28 36,28 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="39"
+                android:endY="75"
+                android:startX="31"
+                android:startY="28"
+                android:type="linear">
+                <item
+                    android:color="#4A5363"
+                    android:offset="0" />
+                <item
+                    android:color="#2E3542"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillAlpha="0.28"
+        android:fillColor="#000000"
+        android:pathData="M38.2,28 H39 V71.5 H38.2 Z" />
+    <path
+        android:fillAlpha="0.18"
+        android:fillColor="#FFFFFF"
+        android:pathData="M39,28 H39.8 V71.5 H39 Z" />
+
+    <!-- Закладка -->
+    <path
+        android:fillAlpha="0.3"
+        android:fillColor="#11161F"
+        android:pathData="M64.5,28 H71.5 V41.6 L68,38.7 L64.5,41.6 Z" />
+    <path android:pathData="M63.5,28 H70.5 V40.8 L67,37.8 L63.5,40.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="70.5"
+                android:endY="41"
+                android:startX="63.5"
+                android:startY="28"
+                android:type="linear">
+                <item
+                    android:color="#FFD46B"
+                    android:offset="0" />
+                <item
+                    android:color="#DF8E1D"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillAlpha="0.4"
+        android:fillColor="#FFF7DC"
+        android:pathData="M64.6,28 H65.6 V39.1 L64.6,39.9 Z" />
+
+    <!-- Монограмма «Г» -->
+    <path
+        android:fillAlpha="0.35"
+        android:fillColor="#1B202A"
+        android:pathData="M45,41.2 H61 V46.7 H50.5 V65.2 H45 Z" />
+    <path android:pathData="M45,40 H61 V45.5 H50.5 V64 H45 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="61"
+                android:endY="64"
+                android:startX="45"
+                android:startY="40"
+                android:type="linear">
+                <item
+                    android:color="#FFFFFF"
+                    android:offset="0" />
+                <item
+                    android:color="#DDE4EE"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Золотой кристалл-акцент -->
+    <path
+        android:fillAlpha="0.32"
+        android:fillColor="#1B202A"
+        android:pathData="M57.5,58.1 L61,61.6 L57.5,65.1 L54,61.6 Z" />
+    <path
+        android:fillColor="#DF8E1D"
+        android:pathData="M57.5,57 L61,60.5 L57.5,64 L54,60.5 Z" />
+    <path
+        android:fillColor="#FFD978"
+        android:pathData="M57.5,57 L61,60.5 L57.5,60.5 L54,60.5 Z" />
 </vector>

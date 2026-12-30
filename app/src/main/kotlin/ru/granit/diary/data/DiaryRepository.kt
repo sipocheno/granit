@@ -133,6 +133,7 @@ interface DiaryRepository {
     fun observeUnreadChangesCount(studentId: String): Flow<Int>
     fun observeBellProfileDates(studentId: String? = null): Flow<Map<Long, String>>
     fun observeFinalGrades(studentId: String, periodId: String): Flow<List<FinalGrade>>
+    fun observeAllFinalGrades(studentId: String): Flow<List<FinalGrade>>
     fun observeAllHomework(studentId: String): Flow<List<Homework>>
     fun observeSubjects(studentId: String): Flow<List<SubjectOption>>
     fun observeSyncStatus(): Flow<SyncStatus>
@@ -154,6 +155,7 @@ interface DiaryRepository {
     suspend fun syncPeriods(studentId: String, force: Boolean = false): DiaryResult<List<Period>>
     suspend fun syncWeek(studentId: String, weekStart: LocalDate, force: Boolean = false, detectChanges: Boolean = false): SyncWeekResult
     suspend fun syncGrades(studentId: String, period: Period, detectNewGrades: Boolean = true, force: Boolean = false): SyncGradesResult
+    suspend fun syncYearlyFinalGrades(studentId: String, force: Boolean = false): DiaryResult<List<FinalGrade>>
     suspend fun syncHomework(studentId: String, from: LocalDate, to: LocalDate, force: Boolean = false, detectNew: Boolean = false): SyncHomeworkResult
     suspend fun bootstrapStudent(studentId: String, force: Boolean = false): DiaryError?
     suspend fun markScheduleChangesRead(studentId: String)
@@ -451,6 +453,10 @@ class DiaryRepositoryImpl(
         database.gradeDao().observeFinalGrades(studentId, periodId)
             .map { list -> list.map { it.toDomain() } }
 
+    override fun observeAllFinalGrades(studentId: String): Flow<List<FinalGrade>> =
+        database.gradeDao().observeAllFinalGrades(studentId)
+            .map { list -> list.map { it.toDomain() } }
+
     override fun observeAllHomework(studentId: String): Flow<List<Homework>> =
         combine(
             database.homeworkDao().observeHomeworks(studentId),
@@ -694,8 +700,13 @@ class DiaryRepositoryImpl(
                 database.gradeDao().insertAll(
                     items = incoming.map { it.toEntity(studentId, fallbackPeriodId = period.id) },
                 )
-                if (provider.descriptor.capabilities.supportsFinalGrades) {
-                    val finalsResult = source.fetchFinalGrades(studentId, period.id)
+                if (provider.descriptor.capabilities.supportsFinalGrades && !period.id.startsWith("arch_")) {
+                    val finalsResult = source.fetchFinalGrades(
+                        studentId = studentId,
+                        periodId = period.id,
+                        from = period.startDate,
+                        to = period.endDate,
+                    )
                     if (finalsResult is DiaryResult.Success) {
                         database.gradeDao().replaceFinalForPeriod(
                             studentId = studentId,
@@ -712,6 +723,31 @@ class DiaryRepositoryImpl(
                 SyncGradesResult(error = result.error, newGrades = emptyList())
             }
         }
+    }
+
+    override suspend fun syncYearlyFinalGrades(
+        studentId: String,
+        force: Boolean,
+    ): DiaryResult<List<FinalGrade>> {
+        val key = "yearly_finals:$studentId"
+        if (!force && isFresh(key, TTL_PERIODS_MS)) {
+            return DiaryResult.Success(emptyList())
+        }
+        val provider = activeProvider()
+        if (!provider.descriptor.capabilities.supportsFinalGrades) {
+            return DiaryResult.Success(emptyList())
+        }
+        val result = provider.remoteSource.fetchYearlyFinalGrades(studentId)
+        if (result is DiaryResult.Success) {
+            database.gradeDao().replaceYearlyFinalGrades(
+                studentId = studentId,
+                items = result.data.map { it.toEntity(studentId) },
+            )
+            recordSyncSuccess(key)
+        } else if (result is DiaryResult.Failure) {
+            recordSyncError(result.error, key)
+        }
+        return result
     }
 
     override suspend fun syncHomework(
@@ -784,7 +820,12 @@ class DiaryRepositoryImpl(
         }
         val provider = activeProvider()
         if (provider.descriptor.capabilities.supportsFinalGrades && currentPeriod != null && currentPeriod.id != yearPeriod?.id) {
-            val finals = provider.remoteSource.fetchFinalGrades(studentId, currentPeriod.id)
+            val finals = provider.remoteSource.fetchFinalGrades(
+                studentId = studentId,
+                periodId = currentPeriod.id,
+                from = currentPeriod.startDate,
+                to = currentPeriod.endDate,
+            )
             if (finals is DiaryResult.Success && finals.data.isNotEmpty()) {
                 database.gradeDao().replaceFinalForPeriod(
                     studentId = studentId,
@@ -794,6 +835,7 @@ class DiaryRepositoryImpl(
             }
         }
         val hwError = syncHomework(studentId, monday.minusDays(14), monday.plusDays(21), force = force).error
+        syncYearlyFinalGrades(studentId, force = force)
         syncTeachers(studentId, force = force)
         return weekError ?: gradesError ?: hwError ?: periodsError
     }

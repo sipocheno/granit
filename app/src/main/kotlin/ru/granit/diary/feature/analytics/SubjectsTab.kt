@@ -227,7 +227,7 @@ internal fun SubjectComparisonCard(
             ) {
                 val w = size.width
                 val h = size.height
-                val minY = 2.0f
+                val minY = if (activeSeries.any { s -> s.points.any { it.average < 2.0 || it.gradeValue == 1 } }) 1.0f else 2.0f
                 val maxY = 5.0f
                 val padH = 10.dp.toPx()
                 val usableH = h - padH * 2
@@ -235,7 +235,7 @@ internal fun SubjectComparisonCard(
                     val norm = ((v.toFloat() - minY) / (maxY - minY)).coerceIn(0f, 1f)
                     return padH + (1f - norm) * usableH
                 }
-                for (level in 2..5) {
+                for (level in minY.toInt()..5) {
                     val ly = yFor(level.toDouble())
                     drawLine(gridColor, Offset(0f, ly), Offset(w, ly), strokeWidth = 1.dp.toPx())
                 }

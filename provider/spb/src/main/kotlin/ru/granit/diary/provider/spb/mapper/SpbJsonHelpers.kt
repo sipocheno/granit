@@ -70,7 +70,7 @@ internal object SpbJsonHelpers {
     }
 
     fun parseNumericGrade(raw: String): Int? =
-        raw.trim().toIntOrNull()?.takeIf { it in 2..5 }
+        raw.trim().toIntOrNull()?.takeIf { it in 1..5 }
 
     fun normalizeRawMark(raw: String, numeric: Int?): String =
         numeric?.toString() ?: raw.trim().lowercase(RU_LOCALE)

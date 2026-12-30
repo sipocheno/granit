@@ -58,12 +58,13 @@ internal fun AnalyticsCard(
 internal fun DistributionBarsOnly(distribution: GradeDistribution) {
     val palette = LocalGradePalette.current
     val total = distribution.total.coerceAtLeast(1).toFloat()
-    val rows = listOf(
-        Triple("5", distribution.count5, palette.five.content),
-        Triple("4", distribution.count4, palette.four.content),
-        Triple("3", distribution.count3, palette.three.content),
-        Triple("2", distribution.count2, palette.two.content),
-    )
+    val rows = buildList {
+        add(Triple("5", distribution.count5, palette.five.content))
+        add(Triple("4", distribution.count4, palette.four.content))
+        add(Triple("3", distribution.count3, palette.three.content))
+        add(Triple("2", distribution.count2, palette.two.content))
+        if (distribution.count1 > 0) add(Triple("1", distribution.count1, palette.one.content))
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         rows.forEach { (label, count, color) ->
             val pct = if (distribution.total > 0) count * 100f / total else 0f

@@ -72,7 +72,7 @@ class SubjectViewModel(
             val parts = token.split(":")
             val v = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
             val w = parts.getOrNull(1)?.toDoubleOrNull() ?: 1.0
-            if (v in 2..5 && w > 0.0) VirtualGrade(value = v, weight = w) else null
+            if (v in 1..5 && w > 0.0) VirtualGrade(value = v, weight = w) else null
         }
     }
 
@@ -105,7 +105,16 @@ class SubjectViewModel(
     private val officialFinalFlow = studentIdFlow.flatMapLatest { studentId ->
         if (studentId == null || periodId == null) flowOf(null)
         else repository.observeFinalGrades(studentId, periodId).map { list ->
-            list.firstOrNull { it.subjectId == subjectId || it.subjectName.equals(subjectName, ignoreCase = true) }
+            list
+                .filter { it.subjectId == subjectId || it.subjectName.equals(subjectName, ignoreCase = true) }
+                .minByOrNull {
+                    when (it.estimateTypeCode) {
+                        "3013" -> 0 // Итоговая
+                        "3012", "5544" -> 1 // Экзамен
+                        "3011" -> 2 // Годовая
+                        else -> 3
+                    }
+                }
         }
     }
 
@@ -124,20 +133,7 @@ class SubjectViewModel(
             virtualGrades = virtual,
         )
         val targetGrade = prefs.subjectTargets[subjectId]
-        var wSum = 0.0
-        var tWeight = 0.0
-        grades.forEach { g ->
-            if (g.id !in excluded && g.isNumeric) {
-                val w = g.weight.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
-                wSum += (g.value ?: 0) * w
-                tWeight += w
-            }
-        }
-        virtual.forEach { v ->
-            val w = v.weight.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
-            wSum += v.value * w
-            tWeight += w
-        }
+        val (wSum, tWeight) = GradeCalculator.accumulateWeighted(grades, excluded, virtual)
         val neededTarget5 = targetGrade?.let { GradeCalculator.calculateNeeded(wSum, tWeight, it, 5, threshold) }
         val neededTarget4 = targetGrade?.let { GradeCalculator.calculateNeeded(wSum, tWeight, it, 4, threshold) }
         val recommendedType = prefs.workTypeWeights.maxByOrNull { it.value }?.key
@@ -191,7 +187,7 @@ class SubjectViewModel(
     }
 
     fun addVirtualGrade(value: Int) {
-        if (value !in 2..5) return
+        if (value !in 1..5) return
         val w = _selectedWeight.value
         _virtualGrades.update { current ->
             (current + VirtualGrade(value = value, weight = w)).also(::saveDraftVirtualGrades)

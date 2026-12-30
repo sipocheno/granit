@@ -4,7 +4,7 @@ import java.time.LocalDate
 
 /**
  * Оценка или отметка о посещаемости / зачёте.
- * Для числовых оценок [value] принимает значение 2..5.
+ * Для числовых оценок [value] принимает значение 1..5.
  * Для отметок вроде «н», «б», «уп», «зач», «незач», «осв» [value] равен null,
  * а отображаемый текст лежит в [rawValue].
  */
@@ -22,7 +22,7 @@ data class Grade(
     val periodId: String? = null,
     val isAttendanceMark: Boolean = value == null,
 ) {
-    val isNumeric: Boolean get() = value != null && value in 2..5
+    val isNumeric: Boolean get() = value != null && value in 1..5
     val normalizedRaw: String get() = rawValue.trim().lowercase()
     val isAbsence: Boolean get() = normalizedRaw in ABSENCE_MARKS
     val isExcusedAbsence: Boolean get() = normalizedRaw == "б" || normalizedRaw == "уп"
@@ -56,7 +56,7 @@ data class Grade(
 }
 
 /**
- * Итоговая оценка за учебный период.
+ * Итоговая оценка за учебный период или учебный год (годовая, экзамен, итоговая).
  */
 data class FinalGrade(
     val subjectId: String,
@@ -64,4 +64,7 @@ data class FinalGrade(
     val periodId: String,
     val value: Int?,
     val rawValue: String,
+    val date: LocalDate? = null,
+    val estimateTypeCode: String? = null,
+    val estimateTypeName: String? = null,
 )

@@ -57,6 +57,7 @@ fun GradeBadge(
             4 -> RoundedCornerShape(9.dp)
             3 -> CutCornerShape(7.dp)
             2 -> RoundedCornerShape(2.dp)
+            1 -> CutCornerShape(50)
             else -> CutCornerShape(topStart = 9.dp, bottomEnd = 9.dp)
         }
     } else {
@@ -67,6 +68,9 @@ fun GradeBadge(
         rawValue.trim() == "!" -> "Замечание"
         rawValue.trim().equals("н", ignoreCase = true) -> "Пропуск"
         rawValue.trim().equals("о", ignoreCase = true) -> "Опоздание"
+        rawValue.trim().startsWith("зач", ignoreCase = true) || rawValue.trim().equals("зч", ignoreCase = true) -> "Зачёт"
+        rawValue.trim().startsWith("незач", ignoreCase = true) || rawValue.trim().equals("нз", ignoreCase = true) -> "Незачёт"
+        rawValue.trim().startsWith("осв", ignoreCase = true) -> "Освобождён"
         isVirtual -> "Виртуальная оценка $rawValue"
         isExcluded -> "Исключённая оценка $rawValue"
         else -> "Оценка $rawValue"

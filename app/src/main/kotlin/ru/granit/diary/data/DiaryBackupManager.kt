@@ -99,6 +99,8 @@ object DiaryBackupManager {
             restored++
         }
         Result.success(restored)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         Log.w("GranitBackup", "importBackupJson failed: ${e.javaClass.simpleName}")
         Result.failure(e)

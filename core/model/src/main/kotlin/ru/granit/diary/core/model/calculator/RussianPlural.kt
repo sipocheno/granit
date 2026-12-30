@@ -31,6 +31,7 @@ object RussianPlural {
     fun fours(count: Int): String = format(count, "четвёрка", "четвёрки", "четвёрок")
     fun threes(count: Int): String = format(count, "тройка", "тройки", "троек")
     fun twos(count: Int): String = format(count, "двойка", "двойки", "двоек")
+    fun ones(count: Int): String = format(count, "единица", "единицы", "единиц")
 
     /**
      * Родительный падеж для фраз вида «не хватает 1 пятёрки / 2 пятёрок / 5 пятёрок».
@@ -50,12 +51,13 @@ object RussianPlural {
     fun days(count: Int): String = format(count, "день", "дня", "дней")
 
     /**
-     * Склонение названия оценки в именительном падеже по числовому значению (2..5).
+     * Склонение названия оценки в именительном падеже по числовому значению (1..5).
      */
     fun gradeName(value: Int, count: Int): String = when (value) {
         5 -> fives(count)
         4 -> fours(count)
         3 -> threes(count)
+        1 -> ones(count)
         else -> twos(count)
     }
 }

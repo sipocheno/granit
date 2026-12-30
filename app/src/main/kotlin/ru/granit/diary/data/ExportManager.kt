@@ -195,19 +195,24 @@ object ExportManager {
         val total = distribution.total.coerceAtLeast(1).toFloat()
         var cursorX = 96f
         val fullW = 888f
-        listOf(
-            distribution.count5 to Color.rgb(34, 197, 94),
-            distribution.count4 to Color.rgb(59, 130, 246),
-            distribution.count3 to Color.rgb(234, 179, 8),
-            distribution.count2 to Color.rgb(239, 68, 68),
-        ).forEach { (count, col) ->
+        buildList {
+            add(distribution.count5 to Color.rgb(34, 197, 94))
+            add(distribution.count4 to Color.rgb(59, 130, 246))
+            add(distribution.count3 to Color.rgb(234, 179, 8))
+            add(distribution.count2 to Color.rgb(239, 68, 68))
+            if (distribution.count1 > 0) add(distribution.count1 to Color.rgb(127, 29, 29))
+        }.forEach { (count, col) ->
             if (count > 0) {
                 val segW = fullW * (count / total)
                 canvas.drawRect(cursorX, 516f, cursorX + segW, 548f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col })
                 cursorX += segW
             }
         }
-        canvas.drawText("5: ${distribution.count5}     4: ${distribution.count4}     3: ${distribution.count3}     2: ${distribution.count2}", 96f, 586f, mutedPaint)
+        val distLine = buildString {
+            append("5: ${distribution.count5}     4: ${distribution.count4}     3: ${distribution.count3}     2: ${distribution.count2}")
+            if (distribution.count1 > 0) append("     1: ${distribution.count1}")
+        }
+        canvas.drawText(distLine, 96f, 586f, mutedPaint)
         canvas.drawText("Дневник «Гранит» · ${DateFormatting.weekdayAndDate(LocalDate.now())}", 64f, 672f, labelPaint)
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }

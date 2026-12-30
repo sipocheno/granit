@@ -19,9 +19,13 @@ data class GradePalette(
     val four: GradeColorPair,
     val three: GradeColorPair,
     val two: GradeColorPair,
+    val one: GradeColorPair,
     val remark: GradeColorPair,
     val absence: GradeColorPair,
     val late: GradeColorPair,
+    val credit: GradeColorPair,
+    val noCredit: GradeColorPair,
+    val exempt: GradeColorPair,
     val neutral: GradeColorPair,
 ) {
     fun forGrade(value: Int?): GradeColorPair = when (value) {
@@ -29,6 +33,7 @@ data class GradePalette(
         4 -> four
         3 -> three
         2 -> two
+        1 -> one
         else -> neutral
     }
 
@@ -36,9 +41,9 @@ data class GradePalette(
         "!" -> remark
         "н", "б", "уп" -> absence
         "о" -> late
-        "зач", "зач.", "зачет", "зачёт", "зч" -> five
-        "незач", "незач.", "незачет", "незачёт", "н/з", "нз" -> two
-        "осв", "осв.", "освобожден", "освобождён", "освобождена" -> late
+        "зач", "зач.", "зачет", "зачёт", "зч" -> credit
+        "незач", "незач.", "незачет", "незачёт", "н/з", "нз" -> noCredit
+        "осв", "осв.", "освобожден", "освобождён", "освобождена" -> exempt
         else -> forGrade(numericValue)
     }
 
@@ -49,7 +54,8 @@ data class GradePalette(
             average >= 4.0 + offset - 1e-9 -> five
             average >= 3.0 + offset - 1e-9 -> four
             average >= 2.0 + offset - 1e-9 -> three
-            else -> two
+            average >= 1.0 + offset - 1e-9 -> two
+            else -> one
         }
     }
 }
@@ -73,8 +79,11 @@ val LocalColorblindShapes = staticCompositionLocalOf { false }
  * - SOFT: мягкая пастельная палитра с пониженной насыщенностью
  * - CONTRAST: полностью залитые яркие бейджи с белым контрастным текстом
  *
- * Замечания («!»), пропуски («н») и опоздания («о») имеют собственные цвета,
- * не сливающиеся с тройкой и не выглядящие серыми.
+ * Каждая оценка и отметка разведены по оттенку (WCAG AA >= 4.5:1):
+ * - 5 — изумрудный, «зач» — бирюзовый (teal)
+ * - 4 — синий, «о» — оранжевый, «осв» — дымчато-индиго
+ * - 3 — янтарный, «!» — фиолетовый
+ * - 2 — алый красный, «1» — тёмно-бордовый, «н» — графитово-серый, «незач» — сливовая маджента
  */
 fun buildGradePalette(
     scheme: GradeColorScheme,
@@ -89,21 +98,28 @@ fun buildGradePalette(
     return when (scheme) {
         GradeColorScheme.CLASSIC -> {
             val c5 = adjust(Color(0xFF16A34A), true)
+            val cCredit = adjust(Color(0xFF0D9488), true)
             val c4 = adjust(Color(0xFF2563EB), true)
+            val cLate = adjust(Color(0xFFEA580C), true)
             val c3 = adjust(Color(0xFFCA8A04), true)
             val c2 = adjust(Color(0xFFDC2626), true)
+            val c1 = adjust(Color(0xFF7F1D1D), true)
             val cRemark = adjust(Color(0xFF9333EA), true)
-            val cAbsence = adjust(Color(0xFFDB2777), true)
-            val cLate = adjust(Color(0xFF0891B2), true)
+            val cAbsence = adjust(Color(0xFF475569), false)
+            val cNoCredit = adjust(Color(0xFFBE185D), true)
             if (darkTheme) {
                 GradePalette(
                     five = GradeColorPair(c5.copy(alpha = 0.24f), Color(0xFF6EE79E)),
                     four = GradeColorPair(c4.copy(alpha = 0.24f), Color(0xFF93C5FD)),
                     three = GradeColorPair(c3.copy(alpha = 0.24f), Color(0xFFFDE047)),
                     two = GradeColorPair(c2.copy(alpha = 0.24f), Color(0xFFFCA5A5)),
+                    one = GradeColorPair(c1.copy(alpha = 0.48f), Color(0xFFFECACA)),
                     remark = GradeColorPair(cRemark.copy(alpha = 0.26f), Color(0xFFD8B4FE)),
-                    absence = GradeColorPair(cAbsence.copy(alpha = 0.24f), Color(0xFFF9A8D4)),
-                    late = GradeColorPair(cLate.copy(alpha = 0.24f), Color(0xFF67E8F9)),
+                    absence = GradeColorPair(Color(0xFF64748B).copy(alpha = 0.26f), Color(0xFFCBD5E1)),
+                    late = GradeColorPair(cLate.copy(alpha = 0.24f), Color(0xFFFDBA74)),
+                    credit = GradeColorPair(cCredit.copy(alpha = 0.24f), Color(0xFF5EEAD4)),
+                    noCredit = GradeColorPair(cNoCredit.copy(alpha = 0.26f), Color(0xFFF9A8D4)),
+                    exempt = GradeColorPair(Color(0xFF302E42), Color(0xFFC4B5FD)),
                     neutral = GradeColorPair(Color(0xFF3A3D42), Color(0xFFD0D4DA)),
                 )
             } else {
@@ -113,9 +129,13 @@ fun buildGradePalette(
                     four = GradeColorPair(c4.copy(alpha = 0.14f), Color(0xFF1D4ED8)),
                     three = GradeColorPair(c3.copy(alpha = 0.16f), Color(0xFF854D0E)),
                     two = GradeColorPair(c2.copy(alpha = 0.14f), Color(0xFFB91C1C)),
+                    one = GradeColorPair(c1.copy(alpha = 0.20f), Color(0xFF691111)),
                     remark = GradeColorPair(cRemark.copy(alpha = 0.14f), Color(0xFF7E22CE)),
-                    absence = GradeColorPair(cAbsence.copy(alpha = 0.14f), Color(0xFFBE185D)),
-                    late = GradeColorPair(cLate.copy(alpha = 0.14f), Color(0xFF0E7490)),
+                    absence = GradeColorPair(cAbsence.copy(alpha = 0.14f), Color(0xFF334155)),
+                    late = GradeColorPair(cLate.copy(alpha = 0.14f), Color(0xFF9A3412)),
+                    credit = GradeColorPair(cCredit.copy(alpha = 0.14f), Color(0xFF0F766E)),
+                    noCredit = GradeColorPair(cNoCredit.copy(alpha = 0.14f), Color(0xFF9D174D)),
+                    exempt = GradeColorPair(Color(0xFFEAEAF4), Color(0xFF4E467A)),
                     neutral = GradeColorPair(Color(0xFFEAECEF), Color(0xFF4F5660)),
                 )
             }
@@ -124,40 +144,52 @@ fun buildGradePalette(
         GradeColorScheme.SOFT -> {
             if (darkTheme) {
                 GradePalette(
-                    five = GradeColorPair(Color(0xFF283A33), Color(0xFFA8D5BA)),
-                    four = GradeColorPair(Color(0xFF273344), Color(0xFFA8C5E8)),
-                    three = GradeColorPair(Color(0xFF3D3824), Color(0xFFE8D89C)),
-                    two = GradeColorPair(Color(0xFF3E2B2E), Color(0xFFE5B3B8)),
-                    remark = GradeColorPair(Color(0xFF342A40), Color(0xFFD2BCEB)),
-                    absence = GradeColorPair(Color(0xFF3D2835), Color(0xFFE6B0CE)),
-                    late = GradeColorPair(Color(0xFF24383D), Color(0xFF9CD4DE)),
+                    five = GradeColorPair(Color(0xFF243830), Color(0xFF9FD8B4)),
+                    four = GradeColorPair(Color(0xFF253347), Color(0xFFA3C4EB)),
+                    three = GradeColorPair(Color(0xFF3D3822), Color(0xFFE8D796)),
+                    two = GradeColorPair(Color(0xFF422A2D), Color(0xFFF0A8B0)),
+                    one = GradeColorPair(Color(0xFF4B2226), Color(0xFFF8C4CA)),
+                    remark = GradeColorPair(Color(0xFF342942), Color(0xFFD5B8F2)),
+                    absence = GradeColorPair(Color(0xFF2E333B), Color(0xFFC5CCD6)),
+                    late = GradeColorPair(Color(0xFF3F2E22), Color(0xFFF2BE94)),
+                    credit = GradeColorPair(Color(0xFF1E3836), Color(0xFF8BD8D0)),
+                    noCredit = GradeColorPair(Color(0xFF422737), Color(0xFFEFA8CB)),
+                    exempt = GradeColorPair(Color(0xFF302E40), Color(0xFFC8C1EB)),
                     neutral = GradeColorPair(Color(0xFF32353B), Color(0xFFC4C9D2)),
                 )
             } else {
                 // Все пары прошли проверку контрастности WCAG AA (>= 4.5:1)
                 GradePalette(
-                    five = GradeColorPair(Color(0xFFDDF0E5), Color(0xFF35614A)),
-                    four = GradeColorPair(Color(0xFFDCE7F7), Color(0xFF3A5A82)),
-                    three = GradeColorPair(Color(0xFFF6EFD5), Color(0xFF735C22)),
-                    two = GradeColorPair(Color(0xFFF5E1E4), Color(0xFF85424B)),
-                    remark = GradeColorPair(Color(0xFFEDE4F7), Color(0xFF6B4C93)),
-                    absence = GradeColorPair(Color(0xFFF7E1EC), Color(0xFF94476C)),
-                    late = GradeColorPair(Color(0xFFD9EFF2), Color(0xFF39737D)),
+                    five = GradeColorPair(Color(0xFFDDF0E5), Color(0xFF2D5A43)),
+                    four = GradeColorPair(Color(0xFFDCE7F7), Color(0xFF2F517C)),
+                    three = GradeColorPair(Color(0xFFF6EFD5), Color(0xFF6E561C)),
+                    two = GradeColorPair(Color(0xFFF6DFE2), Color(0xFF8A3440)),
+                    one = GradeColorPair(Color(0xFFE8C8CC), Color(0xFF601E28)),
+                    remark = GradeColorPair(Color(0xFFEDE4F7), Color(0xFF64448C)),
+                    absence = GradeColorPair(Color(0xFFE4E7EC), Color(0xFF3F4956)),
+                    late = GradeColorPair(Color(0xFFFBE7D8), Color(0xFF8F4A1E)),
+                    credit = GradeColorPair(Color(0xFFD4EFEA), Color(0xFF1E5C57)),
+                    noCredit = GradeColorPair(Color(0xFFF5DCE8), Color(0xFF87325B)),
+                    exempt = GradeColorPair(Color(0xFFE8E7F2), Color(0xFF524B78)),
                     neutral = GradeColorPair(Color(0xFFEDEFF2), Color(0xFF5D646E)),
                 )
             }
         }
 
         GradeColorScheme.CONTRAST -> {
-            // Максимальная читаемость: сплошная яркая заливка и белый текст (WCAG AA >= 4.96:1)
+            // Максимальная читаемость: сплошная яркая заливка и белый текст (WCAG AA >= 5.28:1)
             GradePalette(
                 five = GradeColorPair(Color(0xFF007D32), Color(0xFFFFFFFF)),
-                four = GradeColorPair(Color(0xFF0057CC), Color(0xFFFFFFFF)),
-                three = GradeColorPair(Color(0xFF9A6500), Color(0xFFFFFFFF)),
+                four = GradeColorPair(Color(0xFF0052C2), Color(0xFFFFFFFF)),
+                three = GradeColorPair(Color(0xFF8A5A00), Color(0xFFFFFFFF)),
                 two = GradeColorPair(Color(0xFFC92A2A), Color(0xFFFFFFFF)),
-                remark = GradeColorPair(Color(0xFF7E22CE), Color(0xFFFFFFFF)),
-                absence = GradeColorPair(Color(0xFFBE185D), Color(0xFFFFFFFF)),
-                late = GradeColorPair(Color(0xFF0E7490), Color(0xFFFFFFFF)),
+                one = GradeColorPair(Color(0xFF6E1418), Color(0xFFFFFFFF)),
+                remark = GradeColorPair(Color(0xFF741EC4), Color(0xFFFFFFFF)),
+                absence = GradeColorPair(Color(0xFF374151), Color(0xFFFFFFFF)),
+                late = GradeColorPair(Color(0xFFB84200), Color(0xFFFFFFFF)),
+                credit = GradeColorPair(Color(0xFF0B6E6E), Color(0xFFFFFFFF)),
+                noCredit = GradeColorPair(Color(0xFF9D174D), Color(0xFFFFFFFF)),
+                exempt = GradeColorPair(Color(0xFF4E467A), Color(0xFFFFFFFF)),
                 neutral = GradeColorPair(Color(0xFF4B5563), Color(0xFFFFFFFF)),
             )
         }
