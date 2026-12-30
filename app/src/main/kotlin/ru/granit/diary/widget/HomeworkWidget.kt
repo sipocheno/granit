@@ -94,6 +94,7 @@ class HomeworkWidget : GlanceAppWidget() {
                     scale = scale,
                     opacityPercent = cfg.opacityPercent,
                     darkTheme = darkTheme,
+                    showDayToggle = cfg.homeworkShowDayToggle,
                 )
             }
         }
@@ -106,6 +107,7 @@ class HomeworkWidget : GlanceAppWidget() {
         scale: Float,
         opacityPercent: Int,
         darkTheme: Boolean,
+        showDayToggle: Boolean,
     ) {
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -149,24 +151,26 @@ class HomeworkWidget : GlanceAppWidget() {
                         )
                     }
                 }
-                Spacer(GlanceModifier.width(6.dp))
-                Box(
-                    modifier = GlanceModifier
-                        .background(GlanceTheme.colors.surfaceVariant)
-                        .cornerRadius(10.dp)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .clickable(actionRunCallback<SwitchHomeworkDayAction>()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = snapshot.toggleLabel,
-                        style = TextStyle(
-                            color = GlanceTheme.colors.primary,
-                            fontSize = (12f * scale).sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        maxLines = 1,
-                    )
+                if (showDayToggle) {
+                    Spacer(GlanceModifier.width(6.dp))
+                    Box(
+                        modifier = GlanceModifier
+                            .background(GlanceTheme.colors.surfaceVariant)
+                            .cornerRadius(10.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .clickable(actionRunCallback<SwitchHomeworkDayAction>()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = snapshot.toggleLabel,
+                            style = TextStyle(
+                                color = GlanceTheme.colors.primary,
+                                fontSize = (12f * scale).sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
@@ -190,7 +194,7 @@ class HomeworkWidget : GlanceAppWidget() {
                 }
             } else {
                 LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                    items(snapshot.items, itemId = { it.id.hashCode().toLong() }) { hw ->
+                    items(snapshot.items, itemId = { stableWidgetItemId(it.id) }) { hw ->
                         Column {
                             HomeworkWidgetRow(hw = hw, scale = scale)
                             Spacer(GlanceModifier.height(5.dp))

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "36b55bd4046d9c5aaa25663e55b970bf",
+    "identityHash": "423eace66f70d2a62bcee9b8953cfbe7",
     "entities": [
       {
         "tableName": "homework_checks",
@@ -36,7 +36,7 @@
       },
       {
         "tableName": "personal_homeworks",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `studentId` TEXT NOT NULL, `subjectId` TEXT NOT NULL, `subjectName` TEXT NOT NULL, `dateEpochDay` INTEGER NOT NULL, `text` TEXT NOT NULL, `createdAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `studentId` TEXT NOT NULL, `subjectId` TEXT NOT NULL, `subjectName` TEXT NOT NULL, `dateEpochDay` INTEGER NOT NULL, `text` TEXT NOT NULL, `createdAtEpochMillis` INTEGER NOT NULL, `isInProgress` INTEGER NOT NULL, `isHighPriority` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -77,6 +77,18 @@
           {
             "fieldPath": "createdAtEpochMillis",
             "columnName": "createdAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isInProgress",
+            "columnName": "isInProgress",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isHighPriority",
+            "columnName": "isHighPriority",
             "affinity": "INTEGER",
             "notNull": true
           }
@@ -347,7 +359,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '36b55bd4046d9c5aaa25663e55b970bf')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '423eace66f70d2a62bcee9b8953cfbe7')"
     ]
   }
 }

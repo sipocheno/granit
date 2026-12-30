@@ -199,4 +199,39 @@
       }
     })
     .catch(() => {});
+
+  // Автоподстановка последних 3 релизов в блок «Что нового» (со статическим fallback)
+  fetch('https://api.github.com/repos/sipocheno/granit/releases?per_page=3', {
+    headers: { Accept: 'application/vnd.github+json' },
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((releases) => {
+      const list = document.querySelector('.changelog-list');
+      if (!list || !Array.isArray(releases) || releases.length === 0) return;
+      const valid = releases.filter((rel) => rel && rel.tag_name && !rel.draft);
+      if (valid.length === 0) return;
+      list.innerHTML = '';
+      valid.slice(0, 3).forEach((rel) => {
+        const li = document.createElement('li');
+        const tag = document.createElement('strong');
+        tag.textContent = rel.tag_name;
+        const date = rel.published_at ? new Date(rel.published_at).toLocaleDateString('ru-RU') : '';
+        const title = document.createElement('span');
+        title.textContent = date ? ` · ${date}` : '';
+        const summary = document.createElement('p');
+        const cleanBody = (rel.body || rel.name || 'Обновление приложения')
+          .replace(/[#*`>]/g, '')
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .slice(0, 2)
+          .join(' · ');
+        summary.textContent = cleanBody.slice(0, 220);
+        li.appendChild(tag);
+        li.appendChild(title);
+        li.appendChild(summary);
+        list.appendChild(li);
+      });
+    })
+    .catch(() => {});
 })();

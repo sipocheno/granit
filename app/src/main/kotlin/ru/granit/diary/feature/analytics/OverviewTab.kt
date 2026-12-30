@@ -45,6 +45,8 @@ import ru.granit.diary.core.model.calculator.AnalyticsReport
 import ru.granit.diary.core.model.calculator.AveragePoint
 import ru.granit.diary.core.model.calculator.GradeDistribution
 import ru.granit.diary.core.model.calculator.RussianPlural
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.ui.theme.LocalGradePalette
 import ru.granit.diary.ui.theme.tabular
@@ -272,8 +274,20 @@ internal fun DistributionCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            val distSummary = buildString {
+                append("Распределение оценок: ")
+                append("пятёрок ${distribution.count5}, ")
+                append("четвёрок ${distribution.count4}, ")
+                append("троек ${distribution.count3}, ")
+                append("двоек ${distribution.count2}")
+                if (distribution.count1 > 0) append(", единиц ${distribution.count1}")
+            }
             Box(modifier = Modifier.size(104.dp), contentAlignment = Alignment.Center) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { contentDescription = distSummary },
+                ) {
                     val stroke = 16.dp.toPx()
                     val total = distribution.total.coerceAtLeast(1).toFloat()
                     val segments = buildList {
@@ -427,8 +441,23 @@ internal fun TrendLineChart(
     val thresholdDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
     val cursorDash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
     val linePath = remember { Path() }
+    val trendDescription = remember(points) {
+        if (points.size < 2) {
+            "График динамики среднего балла"
+        } else {
+            val first = DateFormatting.formatAverage(points.first().average)
+            val last = DateFormatting.formatAverage(points.last().average)
+            val dir = when {
+                points.last().average > points.first().average + 0.05 -> "рост"
+                points.last().average < points.first().average - 0.05 -> "снижение"
+                else -> "стабильно"
+            }
+            "Динамика среднего балла: $dir, с $first до $last по ${points.size} оценкам"
+        }
+    }
     Canvas(
         modifier = modifier
+            .semantics { contentDescription = trendDescription }
             .pointerInput(points) {
                 fun pick(x: Float) {
                     if (points.size < 2) return

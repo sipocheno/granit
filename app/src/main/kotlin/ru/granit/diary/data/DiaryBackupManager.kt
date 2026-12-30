@@ -35,7 +35,16 @@ object DiaryBackupManager {
         val payload = GranitBackupPayload(
             homeworkChecks = checks.map { BackupCheckItem(it.homeworkId, it.isCompleted, it.updatedAtEpochMillis) },
             personalHomeworks = personal.map {
-                BackupPersonalHwItem(it.id, it.subjectId, it.subjectName, it.dateEpochDay, it.text, it.createdAtEpochMillis)
+                BackupPersonalHwItem(
+                    it.id,
+                    it.subjectId,
+                    it.subjectName,
+                    it.dateEpochDay,
+                    it.text,
+                    it.createdAtEpochMillis,
+                    it.isInProgress,
+                    it.isHighPriority,
+                )
             },
             lessonNotes = notes.map {
                 BackupLessonNoteItem(it.lessonId, it.text, it.updatedAtEpochMillis, it.reminderAtEpochMillis)
@@ -66,7 +75,17 @@ object DiaryBackupManager {
         }
         payload.personalHomeworks.forEach {
             userDatabase.userHomeworkDao().upsertPersonalHomework(
-                PersonalHomeworkEntity(it.id, studentId, it.subjectId, it.subjectName, it.dateEpochDay, it.text, it.createdAt),
+                PersonalHomeworkEntity(
+                    it.id,
+                    studentId,
+                    it.subjectId,
+                    it.subjectName,
+                    it.dateEpochDay,
+                    it.text,
+                    it.createdAt,
+                    it.isInProgress,
+                    it.isHighPriority,
+                ),
             )
             restored++
         }

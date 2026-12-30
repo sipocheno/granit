@@ -132,10 +132,15 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return null
         val openSubjectId = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_SUBJECT_ID)
         val openSubjectName = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_SUBJECT_NAME)
+        val openPeriodId = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_PERIOD_ID)
         val tabExtra = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_TAB)
         return when {
             !openSubjectId.isNullOrBlank() && !openSubjectName.isNullOrBlank() ->
-                SubjectRoute(subjectId = openSubjectId, subjectName = openSubjectName)
+                SubjectRoute(
+                    subjectId = openSubjectId,
+                    subjectName = openSubjectName,
+                    periodId = openPeriodId,
+                )
             tabExtra == NotificationHelper.TAB_GRADES -> GradesRoute
             tabExtra == NotificationHelper.TAB_HOMEWORK -> HomeworkRoute
             tabExtra == NotificationHelper.TAB_DIARY -> DiaryRoute

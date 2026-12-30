@@ -30,12 +30,15 @@ object ScheduleWallpaperRenderer {
     ): ExportedFile {
         val isVertical = options.orientation == ScheduleImageOrientation.VERTICAL
         val bitmap = renderBitmap(lessonsByDate, studentName, weekLabel, options)
-        val today = LocalDate.now()
+        val today = AppClock.today.value
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val suffix = if (isVertical) "vertical" else "horizontal"
         val file = File(dir, "granit_schedule_${suffix}_${options.theme.name.lowercase()}_$today.png")
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
-        bitmap.recycle()
+        try {
+            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
+        } finally {
+            bitmap.recycle()
+        }
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
         return ExportManager.exportedFromUri(file, uri, "image/png", "Обои расписания (${options.orientation.label})")
     }
@@ -52,13 +55,18 @@ object ScheduleWallpaperRenderer {
         val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val isLight = options.theme == WallpaperTheme.LIGHT || options.theme == WallpaperTheme.GRUVBOX_LIGHT
+        val isLight = options.theme == WallpaperTheme.LIGHT ||
+            options.theme == WallpaperTheme.GRUVBOX_LIGHT ||
+            options.theme == WallpaperTheme.WARM_PAPER
         val (bgStart, bgEnd, glowColor) = when (options.theme) {
             WallpaperTheme.DARK -> Triple(Color.rgb(12, 18, 34), Color.rgb(24, 37, 64), Color.argb(46, 59, 130, 246))
             WallpaperTheme.LIGHT -> Triple(Color.rgb(241, 245, 249), Color.rgb(226, 232, 240), Color.argb(38, 59, 130, 246))
             WallpaperTheme.AMOLED -> Triple(Color.BLACK, Color.rgb(8, 8, 12), Color.argb(28, 99, 102, 241))
+            WallpaperTheme.AMOLED_GOLD -> Triple(Color.BLACK, Color.rgb(12, 10, 6), Color.argb(36, 212, 161, 74))
             WallpaperTheme.GRUVBOX_DARK -> Triple(Color.rgb(29, 32, 33), Color.rgb(40, 40, 40), Color.argb(46, 254, 128, 25))
             WallpaperTheme.GRUVBOX_LIGHT -> Triple(Color.rgb(251, 241, 199), Color.rgb(242, 229, 188), Color.argb(42, 214, 93, 14))
+            WallpaperTheme.MONOSPACE_SLATE -> Triple(Color.rgb(18, 22, 28), Color.rgb(27, 34, 44), Color.argb(32, 148, 163, 184))
+            WallpaperTheme.WARM_PAPER -> Triple(Color.rgb(250, 247, 240), Color.rgb(242, 237, 226), Color.argb(34, 180, 140, 90))
             WallpaperTheme.MATERIAL_YOU -> {
                 val r = Color.red(options.accentColorArgb)
                 val g = Color.green(options.accentColorArgb)
@@ -86,17 +94,22 @@ object ScheduleWallpaperRenderer {
         val textPrimary = when (options.theme) {
             WallpaperTheme.GRUVBOX_DARK -> Color.rgb(235, 219, 178)
             WallpaperTheme.GRUVBOX_LIGHT -> Color.rgb(40, 40, 40)
+            WallpaperTheme.WARM_PAPER -> Color.rgb(34, 30, 26)
             WallpaperTheme.LIGHT -> Color.rgb(15, 23, 42)
             else -> Color.WHITE
         }
         val textSecondary = when (options.theme) {
             WallpaperTheme.GRUVBOX_DARK -> Color.argb(200, 189, 174, 147)
             WallpaperTheme.GRUVBOX_LIGHT -> Color.argb(200, 80, 73, 69)
+            WallpaperTheme.WARM_PAPER -> Color.argb(200, 96, 86, 74)
             WallpaperTheme.LIGHT -> Color.argb(190, 51, 65, 85)
             else -> Color.argb(190, 203, 213, 225)
         }
         val dayAccent = when (options.theme) {
             WallpaperTheme.LIGHT -> Color.rgb(37, 99, 235)
+            WallpaperTheme.AMOLED_GOLD -> Color.rgb(212, 161, 74)
+            WallpaperTheme.MONOSPACE_SLATE -> Color.rgb(148, 163, 184)
+            WallpaperTheme.WARM_PAPER -> Color.rgb(154, 92, 34)
             WallpaperTheme.GRUVBOX_DARK -> Color.rgb(254, 128, 25)
             WallpaperTheme.GRUVBOX_LIGHT -> Color.rgb(214, 93, 14)
             WallpaperTheme.MATERIAL_YOU -> Color.rgb(
@@ -109,16 +122,18 @@ object ScheduleWallpaperRenderer {
         val cardFill = when (options.theme) {
             WallpaperTheme.GRUVBOX_DARK -> Color.argb(215, 50, 48, 47)
             WallpaperTheme.GRUVBOX_LIGHT -> Color.argb(225, 253, 245, 216)
+            WallpaperTheme.WARM_PAPER -> Color.argb(235, 255, 253, 248)
             WallpaperTheme.LIGHT -> Color.argb(220, 255, 255, 255)
             else -> Color.argb(30, 255, 255, 255)
         }
         val cardTodayFill = when (options.theme) {
             WallpaperTheme.GRUVBOX_DARK -> Color.argb(64, 254, 128, 25)
             WallpaperTheme.GRUVBOX_LIGHT -> Color.argb(245, 249, 233, 211)
+            WallpaperTheme.WARM_PAPER -> Color.argb(245, 244, 234, 216)
             WallpaperTheme.LIGHT -> Color.argb(245, 239, 246, 255)
             else -> Color.argb(54, Color.red(dayAccent), Color.green(dayAccent), Color.blue(dayAccent))
         }
-        val today = LocalDate.now()
+        val today = AppClock.today.value
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardFill }
         val cardTodayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardTodayFill }
         val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

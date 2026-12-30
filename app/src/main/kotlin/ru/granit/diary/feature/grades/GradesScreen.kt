@@ -1,28 +1,19 @@
 package ru.granit.diary.feature.grades
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.ArrowDropUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -48,24 +39,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.granit.diary.R
-import ru.granit.diary.core.model.calculator.BorderStatus
-import ru.granit.diary.core.model.calculator.GradeDistribution
-import ru.granit.diary.core.model.calculator.RussianPlural
-import ru.granit.diary.core.model.entity.Grade
-import ru.granit.diary.data.DateFormatting
-import ru.granit.diary.navigation.granitSharedBounds
 import ru.granit.diary.ui.components.AverageBadge
 import ru.granit.diary.ui.components.GradeBadge
 import ru.granit.diary.ui.components.PeriodChipsRow
 import ru.granit.diary.ui.components.StatusBanner
-import ru.granit.diary.ui.theme.LocalGradePalette
 import ru.granit.diary.ui.theme.tabular
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,6 +60,7 @@ fun GradesScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var isSearchVisible by remember { mutableStateOf(false) }
+    var showAllYearsMatrix by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -144,6 +127,13 @@ fun GradesScreen(
                             selected = state.selectedArchiveYearStart == ys,
                             onClick = { viewModel.selectArchiveYear(ys) },
                             label = { Text("$ys/${ys + 1}", style = MaterialTheme.typography.labelMedium.tabular(), maxLines = 1) },
+                        )
+                    }
+                    if (state.allYearsMatrix.isNotEmpty()) {
+                        FilterChip(
+                            selected = showAllYearsMatrix,
+                            onClick = { showAllYearsMatrix = true },
+                            label = { Text("Все годы", maxLines = 1) },
                         )
                     }
                 }
@@ -214,6 +204,19 @@ fun GradesScreen(
                                     threshold = state.roundingThreshold,
                                     distribution = state.distribution,
                                 )
+                            }
+                            val certResult = ru.granit.diary.core.model.calculator.HonorCertificateCalculator.evaluate(
+                                state.archiveFinalRows.associate { it.subjectName to it.finals },
+                            )
+                            if (certResult.status != ru.granit.diary.core.model.calculator.CertificateStatus.NO_DATA) {
+                                item(key = "honor_certificate") {
+                                    val ys = state.selectedArchiveYearStart
+                                    HonorCertificateCard(
+                                        result = certResult,
+                                        yearLabel = ys?.let { "$it/${it + 1}" },
+                                        rows = state.archiveFinalRows,
+                                    )
+                                }
                             }
                             if (state.archiveFinalRows.isEmpty()) {
                                 item(key = "empty_arch_search") {
@@ -425,480 +428,13 @@ fun GradesScreen(
             }
         }
     }
-}
 
-@Composable
-private fun HonorRollForecastCard(
-    forecast: HonorRollForecast,
-) {
-    val palette = LocalGradePalette.current
-    val (headline, badgeColor) = when {
-        forecast.isExcellentTrack -> "Идёте на отличника" to palette.five
-        forecast.isGoodTrack -> "Идёте на хорошиста" to palette.four
-        forecast.borderlineToFour > 0 -> "Есть шанс выйти без троек" to palette.three
-        else -> "Прогноз четверти по предметам" to palette.neutral
-    }
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = headline,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = badgeColor.content,
-                )
-                Text(
-                    text = "${forecast.totalSubjects} предм.",
-                    style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "5: ${forecast.projectedFives}",
-                    style = MaterialTheme.typography.labelMedium.tabular().copy(fontWeight = FontWeight.SemiBold),
-                    color = palette.five.content,
-                )
-                Text(
-                    text = "4: ${forecast.projectedFours}",
-                    style = MaterialTheme.typography.labelMedium.tabular().copy(fontWeight = FontWeight.SemiBold),
-                    color = palette.four.content,
-                )
-                if (forecast.projectedThreesOrLess > 0) {
-                    Text(
-                        text = "≤3: ${forecast.projectedThreesOrLess}",
-                        style = MaterialTheme.typography.labelMedium.tabular().copy(fontWeight = FontWeight.SemiBold),
-                        color = palette.three.content,
-                    )
-                }
-            }
-            val hint = buildList {
-                if (forecast.borderlineToFive > 0) add("рядом с «5»: ${forecast.borderlineToFive}")
-                if (forecast.borderlineToFour > 0) add("рядом с «4»: ${forecast.borderlineToFour}")
-            }.joinToString(" · ")
-            if (hint.isNotBlank()) {
-                Text(
-                    text = "На границе — $hint",
-                    style = MaterialTheme.typography.bodySmall.tabular(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GradesSummaryCard(
-    average: Double?,
-    threshold: Double,
-    distribution: GradeDistribution,
-) {
-    val palette = LocalGradePalette.current
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        text = stringResource(R.string.grades_average_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = if (average != null) DateFormatting.formatAverage(average) else "—",
-                        style = MaterialTheme.typography.headlineLarge.tabular().copy(fontWeight = FontWeight.Bold),
-                        color = palette.forAverage(average, threshold).content,
-                    )
-                }
-                Text(
-                    text = RussianPlural.grades(distribution.total),
-                    style = MaterialTheme.typography.labelLarge.tabular(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            if (distribution.total > 0) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(5.dp)),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    val segments = buildList {
-                        add(distribution.count5 to palette.five.content)
-                        add(distribution.count4 to palette.four.content)
-                        add(distribution.count3 to palette.three.content)
-                        add(distribution.count2 to palette.two.content)
-                        if (distribution.count1 > 0) add(distribution.count1 to palette.one.content)
-                    }
-                    segments.forEach { (count, color) ->
-                        if (count > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(count.toFloat())
-                                    .fillMaxHeight()
-                                    .background(color),
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    DistributionLegend("5", distribution.count5, palette.five.content)
-                    DistributionLegend("4", distribution.count4, palette.four.content)
-                    DistributionLegend("3", distribution.count3, palette.three.content)
-                    DistributionLegend("2", distribution.count2, palette.two.content)
-                    if (distribution.count1 > 0) {
-                        DistributionLegend("1", distribution.count1, palette.one.content)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DistributionLegend(label: String, count: Int, color: androidx.compose.ui.graphics.Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(color),
-        )
-        Text(
-            text = "$label: $count",
-            style = MaterialTheme.typography.labelSmall.tabular(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    if (showAllYearsMatrix) {
+        AllYearsMatrixSheet(
+            years = state.availableArchiveYears,
+            rows = state.allYearsMatrix,
+            onDismiss = { showAllYearsMatrix = false },
         )
     }
 }
 
-@Composable
-private fun SubjectRowCard(
-    row: SubjectGradeRow,
-    threshold: Double,
-    onClick: () -> Unit,
-) {
-    val palette = LocalGradePalette.current
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = row.subjectName,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.granitSharedBounds("subject_${row.subjectId}"),
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    row.grades.forEach { grade ->
-                        MiniGradeChip(
-                            rawValue = grade.rawValue,
-                            numericValue = grade.value,
-                        )
-                    }
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                row.finalGrade?.let { final ->
-                    val finalPair = palette.forGrade(final.value)
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(finalPair.container.copy(alpha = 0.7f))
-                            .padding(horizontal = 7.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Итог ${final.rawValue}",
-                            style = MaterialTheme.typography.labelSmall.tabular().copy(
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = finalPair.content,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                when (row.borderStatus) {
-                    BorderStatus.CHANCE_UP -> Icon(
-                        imageVector = Icons.Rounded.ArrowDropUp,
-                        contentDescription = stringResource(R.string.grades_chance_desc),
-                        tint = palette.five.content,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    BorderStatus.RISK_DOWN -> Icon(
-                        imageVector = Icons.Rounded.ArrowDropDown,
-                        contentDescription = stringResource(R.string.grades_risk_desc),
-                        tint = palette.three.content,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    BorderStatus.STABLE -> Unit
-                }
-                AverageBadge(
-                    average = row.average,
-                    threshold = threshold,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GradeFeedCard(
-    grade: Grade,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            GradeBadge(
-                rawValue = grade.rawValue,
-                numericValue = grade.value,
-                size = 36.dp,
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = grade.subjectName,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                )
-                Text(
-                    text = grade.workType ?: grade.attendanceLabel ?: "Оценка",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                grade.comment?.let { comment ->
-                    Text(
-                        text = comment,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = DateFormatting.dayMonthShort(grade.date),
-                    style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (grade.isNumeric && grade.weight > 1.0) {
-                    Text(
-                        text = ru.granit.diary.core.model.calculator.WorkTypeWeights.formatWeight(grade.weight),
-                        style = MaterialTheme.typography.labelSmall.tabular().copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiniGradeChip(
-    rawValue: String,
-    numericValue: Int?,
-) {
-    val palette = LocalGradePalette.current
-    val pair = palette.forRawGrade(rawValue, numericValue)
-    Box(
-        modifier = Modifier
-            .size(24.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(pair.container),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = rawValue,
-            style = MaterialTheme.typography.labelSmall.tabular().copy(
-                fontWeight = FontWeight.Bold,
-            ),
-            color = pair.content,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun AttendanceSummaryCard(
-    absences: Int,
-    lates: Int,
-    remarks: Int,
-) {
-    val palette = LocalGradePalette.current
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            AttendanceCounter(
-                label = stringResource(R.string.attendance_absences),
-                count = absences,
-                color = palette.absence.content,
-            )
-            AttendanceCounter(
-                label = stringResource(R.string.attendance_lates),
-                count = lates,
-                color = palette.late.content,
-            )
-            AttendanceCounter(
-                label = stringResource(R.string.attendance_remarks),
-                count = remarks,
-                color = palette.remark.content,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AttendanceCounter(
-    label: String,
-    count: Int,
-    color: androidx.compose.ui.graphics.Color,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = count.toString(),
-            style = MaterialTheme.typography.headlineMedium.tabular().copy(fontWeight = FontWeight.Bold),
-            color = color,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun ArchiveFinalRowCard(row: ArchiveSubjectFinalRow) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = row.subjectName,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                row.finals.forEach { fg ->
-                    val shortLabel = when (fg.estimateTypeCode) {
-                        "3011" -> if (row.finals.size > 1) "Год" else null
-                        "3012" -> "Экз"
-                        "5544" -> "Квал"
-                        "3013" -> "Итог"
-                        else -> fg.estimateTypeName?.take(4)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (shortLabel != null) {
-                            Text(
-                                text = shortLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                        ru.granit.diary.ui.components.GradeBadge(
-                            rawValue = fg.rawValue,
-                            numericValue = fg.value,
-                            size = 34.dp,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyGradesPlaceholder(
-    isArchiveYear: Boolean = false,
-    isRefreshing: Boolean = false,
-) {
-    if (isRefreshing) {
-        ru.granit.diary.ui.components.EmptyStateCard(
-            title = "Загрузка оценок…",
-            modifier = Modifier.padding(vertical = 24.dp),
-        )
-        return
-    }
-    ru.granit.diary.ui.components.EmptyStateCard(
-        title = stringResource(if (isArchiveYear) R.string.grades_archive_empty else R.string.grades_empty),
-        modifier = Modifier.padding(vertical = 24.dp),
-    )
-}

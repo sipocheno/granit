@@ -40,7 +40,15 @@ data class WidgetInstanceConfig(
     val fontScalePercent: Int = 100,
     val hideCompletedHomework: Boolean = false,
     val studentId: String? = null,
-)
+    val gradesWidgetMode: String = MODE_GRADES_RECENT,
+    val homeworkShowDayToggle: Boolean = true,
+) {
+    companion object {
+        const val MODE_GRADES_RECENT = "recent"
+        const val MODE_GRADES_PROBLEMS = "problems"
+        const val MODE_GRADES_AVERAGE = "average"
+    }
+}
 
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -73,6 +81,8 @@ data class UserPreferences(
     val workTypeWeights: Map<String, Double> = emptyMap(),
     val subjectTargets: Map<String, Int> = emptyMap(),
     val advancedModeEnabled: Boolean = false,
+    val hiddenTabs: Set<String> = emptySet(),
+    val launcherIconPreset: String = "classic",
     val customBellsEnabled: Boolean = false,
     val customBells: List<BellSlot> = BellPresets.STANDARD,
     val customBellDurationMinutes: Int = 45,
@@ -130,6 +140,10 @@ class UserPreferencesStore(private val context: Context) {
                     .getOrNull()
             }
             ?.takeIf { it.isNotEmpty() }
+            ?.map { profile ->
+                val normalized = profile.displayName()
+                if (normalized != profile.name) profile.copy(name = normalized) else profile
+            }
             ?: BellProfile.builtIn()
         val widgetConfigs = decodeMap<WidgetInstanceConfig>(prefs[KEY_WIDGET_CONFIGS], "widgetConfigs")
 
@@ -176,6 +190,14 @@ class UserPreferencesStore(private val context: Context) {
             workTypeWeights = workTypeWeights,
             subjectTargets = subjectTargets,
             advancedModeEnabled = prefs[KEY_ADVANCED_MODE] ?: false,
+            hiddenTabs = prefs[KEY_HIDDEN_TABS]
+                ?.let { raw ->
+                    runCatching { prefsJson.decodeFromString<Set<String>>(raw) }
+                        .onFailure { ParseDiagnostics.report("UserPreferencesStore", "hiddenTabs", it) }
+                        .getOrNull()
+                }
+                ?: emptySet(),
+            launcherIconPreset = prefs[KEY_LAUNCHER_ICON_PRESET] ?: "classic",
             customBellsEnabled = prefs[KEY_CUSTOM_BELLS_ENABLED] ?: false,
             customBells = customBells,
             customBellDurationMinutes = (prefs[KEY_CUSTOM_BELL_DURATION] ?: 45).coerceIn(25, 60),
@@ -423,6 +445,14 @@ class UserPreferencesStore(private val context: Context) {
         dataStore.edit { it[KEY_ADVANCED_MODE] = enabled }
     }
 
+    suspend fun setHiddenTabs(tabs: Set<String>) {
+        dataStore.edit { it[KEY_HIDDEN_TABS] = prefsJson.encodeToString(tabs.toList()) }
+    }
+
+    suspend fun setLauncherIconPreset(preset: String) {
+        dataStore.edit { it[KEY_LAUNCHER_ICON_PRESET] = preset }
+    }
+
     suspend fun setCustomBellsEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_CUSTOM_BELLS_ENABLED] = enabled }
     }
@@ -470,6 +500,8 @@ class UserPreferencesStore(private val context: Context) {
         val KEY_WORK_TYPE_WEIGHTS = stringPreferencesKey("work_type_weights")
         val KEY_SUBJECT_TARGETS = stringPreferencesKey("subject_targets_json")
         val KEY_ADVANCED_MODE = booleanPreferencesKey("advanced_mode_enabled")
+        val KEY_HIDDEN_TABS = stringPreferencesKey("hidden_tabs_json")
+        val KEY_LAUNCHER_ICON_PRESET = stringPreferencesKey("launcher_icon_preset")
         val KEY_CUSTOM_BELLS_ENABLED = booleanPreferencesKey("custom_bells_enabled")
         val KEY_CUSTOM_BELLS = stringPreferencesKey("custom_bells_json")
         val KEY_CUSTOM_BELL_DURATION = intPreferencesKey("custom_bell_duration_min")

@@ -373,4 +373,52 @@ class SpbMappersTest {
         assertEquals("Английский язык", parsed.first().subjectName)
         assertEquals("100", parsed.first().id)
     }
+
+    @Test
+    fun `parseFinalGradesJson preserves date, estimateTypeCode, name and infers archive year`() {
+        val raw = """
+            {
+              "data": {
+                "items": [
+                  {
+                    "subject_id": 10,
+                    "subject_name": "Алгебра",
+                    "estimate_type_code": "3011",
+                    "estimate_type_name": "Годовая",
+                    "estimate_value_name": "5",
+                    "date": "28.05.2024"
+                  },
+                  {
+                    "subject_id": 10,
+                    "subject_name": "Алгебра",
+                    "estimate_type_code": "3012",
+                    "estimate_type_name": "Экзамен",
+                    "estimate_value_name": "4",
+                    "date": "10.06.2024",
+                    "period_id": 0
+                  },
+                  {
+                    "subject_id": 11,
+                    "subject_name": "Физика",
+                    "estimate_type_code": "3013",
+                    "estimate_type_name": "Итоговая",
+                    "estimate_value_name": "5",
+                    "date": "15.06.2024",
+                    "period_id": "999"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val finals = SpbMappers.parseFinalGradesJson(raw, fallbackPeriodId = "arch_unknown_year")
+        assertEquals(3, finals.size)
+        assertEquals("arch_2023_year", finals[0].periodId)
+        assertEquals(LocalDate.of(2024, 5, 28), finals[0].date)
+        assertEquals("3011", finals[0].estimateTypeCode)
+        assertEquals("Годовая", finals[0].estimateTypeName)
+        assertEquals("arch_2023_year", finals[1].periodId)
+        assertEquals("3012", finals[1].estimateTypeCode)
+        assertEquals("999", finals[2].periodId)
+        assertEquals("3013", finals[2].estimateTypeCode)
+    }
 }

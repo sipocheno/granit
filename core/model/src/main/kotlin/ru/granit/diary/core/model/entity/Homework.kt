@@ -26,6 +26,8 @@ data class Homework(
     val attachments: List<Attachment> = emptyList(),
     val isCompleted: Boolean = false,
     val isPersonal: Boolean = false,
+    val isInProgress: Boolean = false,
+    val isHighPriority: Boolean = false,
 ) {
     /**
      * Отсеивает пустые заглушки с портала вроде «не задано», «нет», «-», «н/з».

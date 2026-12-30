@@ -98,6 +98,12 @@ class WidgetConfigureActivity : ComponentActivity() {
             var hideCompleted by remember(appWidgetId, existing.hideCompletedHomework) {
                 mutableStateOf(existing.hideCompletedHomework)
             }
+            var showDayToggle by remember(appWidgetId, existing.homeworkShowDayToggle) {
+                mutableStateOf(existing.homeworkShowDayToggle)
+            }
+            var gradesMode by remember(appWidgetId, existing.gradesWidgetMode) {
+                mutableStateOf(existing.gradesWidgetMode)
+            }
             var selectedStudentId by remember(appWidgetId, existing.studentId) {
                 mutableStateOf(existing.studentId)
             }
@@ -182,6 +188,43 @@ class WidgetConfigureActivity : ComponentActivity() {
                                         onCheckedChange = { hideCompleted = it },
                                     )
                                 }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Кнопка «Сегодня ↔ Завтра»", style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            "Для виджета «Домашка»",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = showDayToggle,
+                                        onCheckedChange = { showDayToggle = it },
+                                    )
+                                }
+
+                                Text("Режим виджета оценок", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    listOf(
+                                        WidgetInstanceConfig.MODE_GRADES_RECENT to "Последние",
+                                        WidgetInstanceConfig.MODE_GRADES_AVERAGE to "Средний балл",
+                                        WidgetInstanceConfig.MODE_GRADES_PROBLEMS to "Проблемные (≤3, н, !)",
+                                    ).forEach { (key, label) ->
+                                        FilterChip(
+                                            selected = gradesMode == key,
+                                            onClick = { gradesMode = key },
+                                            label = { Text(label) },
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -226,6 +269,8 @@ class WidgetConfigureActivity : ComponentActivity() {
                                     fontScalePercent = fontScaleSlider.value.toInt().coerceIn(85, 125),
                                     hideCompletedHomework = hideCompleted,
                                     studentId = selectedStudentId,
+                                    gradesWidgetMode = gradesMode,
+                                    homeworkShowDayToggle = showDayToggle,
                                 )
                                 lifecycleScope.launch {
                                     preferencesStore.setWidgetInstanceConfig(appWidgetId, cfg)

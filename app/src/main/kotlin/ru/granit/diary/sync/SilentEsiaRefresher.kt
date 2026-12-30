@@ -10,6 +10,8 @@ import android.webkit.WebViewClient
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import ru.granit.diary.core.model.contract.DiaryResult
 import ru.granit.diary.core.model.contract.PortalAuthConfig
 import ru.granit.diary.core.model.contract.PortalRegistry
@@ -26,10 +28,13 @@ class SilentEsiaRefresher(
     private val sessionStorage: SessionStorage,
     private val portalRegistry: PortalRegistry,
 ) {
-    private val inProgress = AtomicBoolean(false)
+    private val refreshMutex = Mutex()
 
     @Volatile
     private var lastAttemptMillis: Long = 0L
+
+    @Volatile
+    private var lastResult: Boolean = false
 
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun tryRefresh(): Boolean {
@@ -39,14 +44,17 @@ class SilentEsiaRefresher(
         if (!provider.descriptor.capabilities.supportsSilentRefresh) return false
         val authConfig = provider.authConfig ?: return false
 
-        val now = System.currentTimeMillis()
-        if (now - lastAttemptMillis < COOLDOWN_MS) return false
-        if (!inProgress.compareAndSet(false, true)) return false
-        lastAttemptMillis = now
+        val requestStartedAt = System.currentTimeMillis()
+        return refreshMutex.withLock {
+            val now = System.currentTimeMillis()
+            if (lastAttemptMillis >= requestStartedAt) {
+                return@withLock lastResult
+            }
+            if (now - lastAttemptMillis < COOLDOWN_MS) return@withLock false
+            lastAttemptMillis = now
 
-        return try {
             val newCookies = loadSilently(authConfig)
-            if (!newCookies.isNullOrEmpty() && newCookies != session.cookies) {
+            val refreshed = if (!newCookies.isNullOrEmpty() && newCookies != session.cookies) {
                 val previous = session
                 sessionStorage.saveSession(
                     session.copy(
@@ -58,15 +66,18 @@ class SilentEsiaRefresher(
                     val valid = provider.remoteSource.checkSession() is DiaryResult.Success
                     if (!valid) {
                         sessionStorage.saveSession(previous)
-                        return false
+                        false
+                    } else {
+                        true
                     }
+                } else {
+                    true
                 }
-                true
             } else {
                 false
             }
-        } finally {
-            inProgress.set(false)
+            lastResult = refreshed
+            refreshed
         }
     }
 

@@ -20,8 +20,22 @@ import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.core.storage.prefs.GradeColorScheme
 import ru.granit.diary.core.storage.prefs.ThemeMode
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.AppClock
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
+
+/**
+ * 64-битный стабильный идентификатор элемента для Glance `LazyColumn` (FNV-1a),
+ * исключающий коллизии 32-битного `String.hashCode()` при диффинге `RemoteViews`.
+ */
+internal fun stableWidgetItemId(key: String): Long {
+    var hash = -0x340d631b7bdddcdbL // 0xcbf29ce484222325UL
+    for (ch in key) {
+        hash = hash xor ch.code.toLong()
+        hash *= 0x100000001b3L
+    }
+    return hash
+}
 
 data class NextLessonSnapshot(
     val title: String,
@@ -35,19 +49,21 @@ data class NextLessonSnapshot(
 data class DayScheduleSnapshot(
     val headerTitle: String,
     val lessons: List<Lesson>,
+    val periodId: String? = null,
 )
 
 data class AverageGradesSnapshot(
     val averageText: String,
     val periodTitle: String,
     val recentGrades: List<Grade>,
+    val periodId: String? = null,
 )
 
 data class HomeworkWidgetSnapshot(
     val headerTitle: String,
     val items: List<Homework>,
     val dayOffset: Int = 0,
-    val targetDate: LocalDate = LocalDate.now(),
+    val targetDate: LocalDate = AppClock.today.value,
     val toggleLabel: String = "Завтра",
 )
 
@@ -89,7 +105,7 @@ object WidgetDataReader : KoinComponent {
                 isInProgress = false,
             )
         val prefs = preferencesStore.getPreferences()
-        val today = LocalDate.now()
+        val today = AppClock.today.value
         val now = LocalTime.now()
         val todayLessons = repository.getLessonsForDate(studentId, today)
             .filter { !it.isCancelled }
@@ -154,12 +170,14 @@ object WidgetDataReader : KoinComponent {
                 lessons = emptyList(),
             )
         val prefs = preferencesStore.getPreferences()
-        val today = LocalDate.now()
+        val today = AppClock.today.value
         val now = LocalTime.now()
         val todayLessons = repository.getLessonsForDate(studentId, today)
             .filter { !it.isCancelled }
             .sortedBy { it.number }
         val lastEnd = todayLessons.maxOfOrNull { it.endTime }
+        val currentPeriodId = repository.observeAcademicPeriods(studentId).firstOrNull()
+            ?.firstOrNull { it.isCurrent }?.id
 
         val shouldShowTomorrow = todayLessons.isEmpty() || (lastEnd != null && now.isAfter(lastEnd))
         return if (shouldShowTomorrow) {
@@ -172,17 +190,19 @@ object WidgetDataReader : KoinComponent {
                     DateFormatting.weekdayAndDate(nextDay)
                 },
                 lessons = nextLessons,
+                periodId = currentPeriodId,
             )
         } else {
             DayScheduleSnapshot(
                 headerTitle = "Сегодня · ${DateFormatting.weekdayAndDate(today)}",
                 lessons = todayLessons,
+                periodId = currentPeriodId,
             )
         }
     }
     suspend fun computeCurrentLessonProgressPercent(): Int? {
         val studentId = repository.getSession()?.selectedStudentId ?: return null
-        val today = LocalDate.now()
+        val today = AppClock.today.value
         val now = LocalTime.now()
         val lessons = repository.getLessonsForDate(studentId, today).sortedBy { it.number }
         val ongoing = lessons.firstOrNull { !now.isBefore(it.startTime) && now.isBefore(it.endTime) }
@@ -200,7 +220,7 @@ object WidgetDataReader : KoinComponent {
         val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
             ?: return HomeworkWidgetSnapshot(headerTitle = "Домашка", items = emptyList())
         val prefs = preferencesStore.getPreferences()
-        val today = LocalDate.now()
+        val today = AppClock.today.value
         val now = LocalTime.now()
         val todayLessons = repository.getLessonsForDate(studentId, today)
         val lastEnd = todayLessons.filter { !it.isCancelled }.maxOfOrNull { it.endTime }
@@ -233,7 +253,10 @@ object WidgetDataReader : KoinComponent {
         )
     }
 
-    suspend fun loadAverageGrades(studentIdOverride: String? = null): AverageGradesSnapshot {
+    suspend fun loadAverageGrades(
+        studentIdOverride: String? = null,
+        mode: String = WidgetInstanceConfig.MODE_GRADES_RECENT,
+    ): AverageGradesSnapshot {
         val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
             ?: return AverageGradesSnapshot(averageText = "—", periodTitle = "Гранит", recentGrades = emptyList())
         val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
@@ -244,15 +267,30 @@ object WidgetDataReader : KoinComponent {
             emptyList()
         }
         val avg = GradeCalculator.calculateAverage(grades)
-        val recent = grades
-            .filter { it.isNumeric || it.isRemark || it.isAbsence || it.isLate || it.isSpecialMark }
+        val filtered = when (mode) {
+            WidgetInstanceConfig.MODE_GRADES_PROBLEMS -> grades.filter {
+                (it.isNumeric && (it.value ?: 5) <= 3) || it.isRemark || it.isUnexcusedAbsence || it.isLate
+            }
+            else -> grades.filter { it.isNumeric || it.isRemark || it.isAbsence || it.isLate || it.isSpecialMark }
+        }
+        val recent = filtered
             .sortedWith(compareByDescending<Grade> { it.date }.thenByDescending { it.id })
             .take(10)
+        val header = when (mode) {
+            WidgetInstanceConfig.MODE_GRADES_PROBLEMS -> "Внимание"
+            WidgetInstanceConfig.MODE_GRADES_AVERAGE -> current?.title ?: "Средний балл"
+            else -> "Последние"
+        }
         return AverageGradesSnapshot(
             averageText = avg?.let(DateFormatting::formatAverage) ?: "—",
-            periodTitle = current?.title ?: "Оценки",
+            periodTitle = header,
             recentGrades = recent,
+            periodId = current?.id,
         )
+    }
+
+    suspend fun refreshDynamicShortcuts(context: Context) {
+        ru.granit.diary.shortcut.DynamicShortcutsUpdater.refresh(context, repository)
     }
 }
 
@@ -268,8 +306,10 @@ object WidgetUpdater {
 
     suspend fun refreshAll(context: Context) {
         safeRefresh { NextLessonWidget().updateAll(context) }
+        safeRefresh { LessonCountdownWidget().updateAll(context) }
         safeRefresh { DayScheduleWidget().updateAll(context) }
         safeRefresh { AverageGradesWidget().updateAll(context) }
         safeRefresh { HomeworkWidget().updateAll(context) }
+        safeRefresh { WidgetDataReader.refreshDynamicShortcuts(context) }
     }
 }

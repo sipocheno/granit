@@ -121,11 +121,14 @@ class DayScheduleWidget : GlanceAppWidget() {
                 }
             } else {
                 LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                    items(snapshot.lessons, itemId = { it.id.hashCode().toLong() }) { lesson ->
+                    items(snapshot.lessons, itemId = { stableWidgetItemId(it.id) }) { lesson ->
                         val lessonIntent = Intent(context, MainActivity::class.java).apply {
                             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                             putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_SUBJECT_ID, lesson.subjectId)
                             putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_SUBJECT_NAME, lesson.subjectName)
+                            snapshot.periodId?.let {
+                                putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_PERIOD_ID, it)
+                            }
                         }
                         Row(
                             modifier = GlanceModifier

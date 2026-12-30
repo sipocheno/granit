@@ -16,6 +16,12 @@ data class BellProfile(
     val isDefault: Boolean = false,
 ) {
     /**
+     * Отображаемое имя профиля с нормализацией старого названия «Суббота» → «Укороченные (40 мин)».
+     */
+    fun displayName(): String =
+        if (id == ID_SATURDAY && name == "Суббота") "Укороченные (40 мин)" else name
+
+    /**
      * Короткая читаемая сводка расписания звонков профиля, например «08:30–09:10 · 40 мин · 6 ур.».
      */
     fun shortScheduleSummary(): String {

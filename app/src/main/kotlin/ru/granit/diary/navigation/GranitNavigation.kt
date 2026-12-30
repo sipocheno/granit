@@ -134,10 +134,20 @@ fun GranitNavHost(
     val preferences by preferencesStore.preferencesFlow.collectAsStateWithLifecycle(
         initialValue = UserPreferences(),
     )
-    val visibleTabs = if (preferences.advancedModeEnabled) {
+    val baseTabs = if (preferences.advancedModeEnabled) {
         MainTab.entries
     } else {
         MainTab.entries.filter { it != MainTab.TEACHERS }
+    }
+    val visibleTabs = if (preferences.advancedModeEnabled) {
+        baseTabs.filter { tab ->
+            tab == MainTab.DIARY ||
+                tab == MainTab.GRADES ||
+                tab.name !in preferences.hiddenTabs ||
+                (tab == MainTab.HOMEWORK && pendingAction == NotificationHelper.ACTION_ADD_HOMEWORK)
+        }
+    } else {
+        baseTabs
     }
 
     val startKeys: Array<NavKey> = when {

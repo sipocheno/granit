@@ -3,6 +3,8 @@ package ru.granit.diary.feature.analytics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -311,6 +313,47 @@ fun AnalyticsScreen(
                                 if (report.dailyActivity.isNotEmpty()) {
                                     item(key = "heatmap") {
                                         ActivityHeatmapCard(activity = report.dailyActivity)
+                                    }
+                                }
+                                if (report.borderlineSubjects.isNotEmpty() || report.focusSubjects.any { it.gradesCount <= 2 }) {
+                                    item(key = "weekly_attention") {
+                                        val attention = (report.borderlineSubjects + report.focusSubjects.filter { it.gradesCount <= 2 })
+                                            .distinctBy { it.subjectId }
+                                            .take(5)
+                                        AnalyticsCard(title = "Внимание на этой неделе") {
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                attention.forEach { subj ->
+                                                    val reason = when {
+                                                        subj.borderStatus == ru.granit.diary.core.model.calculator.BorderStatus.CHANCE_UP -> "близко к следующей оценке"
+                                                        subj.borderStatus == ru.granit.diary.core.model.calculator.BorderStatus.RISK_DOWN -> "риск снижения балла"
+                                                        else -> "мало оценок (${subj.gradesCount})"
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = subj.subjectName,
+                                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                            )
+                                                            Text(
+                                                                text = reason,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                        subj.average?.let { avg ->
+                                                            ru.granit.diary.ui.components.AverageBadge(
+                                                                average = avg,
+                                                                threshold = state.roundingThreshold,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                                 if (report.weekdays.any { it.gradesCount > 0 || it.lessonsCount > 0 || it.absencesCount > 0 }) {

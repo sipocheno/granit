@@ -156,6 +156,9 @@
     <string name="widget_homework_label">Гранит · Домашка</string>
     <string name="widget_homework_desc">Задания на сегодня или завтра с отметкой выполнения</string>
     <string name="tile_next_lesson_label">Следующий урок</string>
+    <string name="tile_add_homework_label">Добавить ДЗ</string>
+    <string name="widget_countdown_label">До конца урока</string>
+    <string name="widget_countdown_desc">Компактный счётчик минут до конца текущего урока с полоской прогресса</string>
 
     <!-- Аналитика: вкладки -->
 

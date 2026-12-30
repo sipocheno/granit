@@ -3,7 +3,9 @@ package ru.granit.diary.feature.subject
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +26,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,6 +41,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,7 +67,7 @@ import ru.granit.diary.ui.components.GradeBadge
 import ru.granit.diary.ui.theme.LocalGradePalette
 import ru.granit.diary.ui.theme.tabular
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SubjectScreen(
     viewModel: SubjectViewModel,
@@ -67,6 +75,8 @@ fun SubjectScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val palette = LocalGradePalette.current
+    var selectedForBulk by remember { mutableStateOf(emptySet<String>()) }
+    var noteTargetGrade by remember { mutableStateOf<ru.granit.diary.core.model.entity.Grade?>(null) }
     val animatedAverage by animateFloatAsState(
         targetValue = (state.summary.average ?: 0.0).toFloat(),
         animationSpec = tween(durationMillis = 260),
@@ -213,6 +223,49 @@ fun SubjectScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             )
+                        }
+                    }
+                }
+            }
+
+            // История итоговых оценок по четвертям/годам
+            if (state.finalHistory.isNotEmpty()) {
+                item(key = "final_history") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "Динамика итоговых оценок",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            androidx.compose.foundation.lazy.LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(state.finalHistory, key = { "${it.periodId}_${it.finalGrade.estimateTypeCode.orEmpty()}_${it.finalGrade.rawValue}" }) { item ->
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        GradeBadge(
+                                            rawValue = item.finalGrade.rawValue,
+                                            numericValue = item.finalGrade.value,
+                                            size = 36.dp,
+                                        )
+                                        Text(
+                                            text = item.label,
+                                            style = MaterialTheme.typography.labelSmall.tabular(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -424,20 +477,73 @@ fun SubjectScreen(
                 }
             }
 
-            // Хронология оценок
+            // Хронология оценок (долгий тап — мультивыбор веса, обычный тап — личная заметка/причина)
             item(key = "history_title") {
-                Text(
-                    text = stringResource(R.string.subject_history_title),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (selectedForBulk.isNotEmpty()) {
+                                "Выбрано: ${selectedForBulk.size}"
+                            } else {
+                                stringResource(R.string.subject_history_title)
+                            },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        if (selectedForBulk.isNotEmpty()) {
+                            TextButton(onClick = { selectedForBulk = emptySet() }) {
+                                Text("Снять")
+                            }
+                        }
+                    }
+                    if (selectedForBulk.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1.0, 1.5, 2.0, 3.0).forEach { w ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        viewModel.setGradesWeightBulk(selectedForBulk, w)
+                                        selectedForBulk = emptySet()
+                                    },
+                                    label = { Text("×${formatWeightShort(w)}", style = MaterialTheme.typography.labelMedium.tabular()) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             items(state.grades, key = { it.id }) { grade ->
+                val isSelected = grade.id in selectedForBulk
+                val personalNote = state.gradeNotes[grade.id].orEmpty()
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .combinedClickable(
+                            onClick = {
+                                if (selectedForBulk.isNotEmpty() && grade.isNumeric) {
+                                    selectedForBulk = if (isSelected) selectedForBulk - grade.id else selectedForBulk + grade.id
+                                } else {
+                                    noteTargetGrade = grade
+                                }
+                            },
+                            onLongClick = {
+                                if (grade.isNumeric) {
+                                    selectedForBulk = if (isSelected) selectedForBulk - grade.id else selectedForBulk + grade.id
+                                }
+                            },
+                        ),
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -457,7 +563,7 @@ fun SubjectScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = grade.workType ?: "Оценка",
+                                text = grade.workType ?: grade.attendanceLabel ?: "Оценка",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             )
                             grade.comment?.let { comment ->
@@ -465,6 +571,13 @@ fun SubjectScreen(
                                     text = comment,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (personalNote.isNotBlank()) {
+                                Text(
+                                    text = "Заметка: $personalNote",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
@@ -507,6 +620,58 @@ fun SubjectScreen(
                 }
             }
         }
+    }
+
+    noteTargetGrade?.let { g ->
+        val initial = state.gradeNotes[g.id].orEmpty()
+        var draft by remember(g.id, initial) { mutableStateOf(initial) }
+        val quickReasons = listOf("Справка у врача", "Исправляю", "Пересдача", "Опечатка", "Забыл тетрадь")
+        AlertDialog(
+            onDismissRequest = { noteTargetGrade = null },
+            title = { Text("Заметка к «${g.rawValue}» (${DateFormatting.dayMonthShort(g.date)})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        placeholder = { Text("Например: исправляю 22 января") },
+                        minLines = 2,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        quickReasons.forEach { reason ->
+                            FilterChip(
+                                selected = draft.contains(reason, ignoreCase = true),
+                                onClick = {
+                                    draft = if (draft.isBlank()) reason else "${draft.trim()} · $reason"
+                                },
+                                label = { Text(reason, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.saveGradeNote(g.id, draft)
+                        noteTargetGrade = null
+                    },
+                ) { Text("Сохранить") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        if (initial.isNotBlank()) viewModel.saveGradeNote(g.id, "")
+                        noteTargetGrade = null
+                    },
+                ) { Text(if (initial.isNotBlank()) "Удалить" else "Отмена") }
+            },
+        )
     }
 }
 

@@ -44,6 +44,8 @@ import ru.granit.diary.core.model.calculator.RussianPlural
 import ru.granit.diary.core.model.calculator.SubjectAnalytics
 import ru.granit.diary.core.model.calculator.SubjectTrendSeries
 import ru.granit.diary.core.model.calculator.UpgradeLever
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.ui.components.AverageBadge
 import ru.granit.diary.ui.theme.LocalGradePalette
@@ -220,10 +222,18 @@ internal fun SubjectComparisonCard(
         if (activeSeries.isNotEmpty()) {
             val thresholdDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
             val reusablePath = remember { Path() }
+            val comparisonDesc = remember(activeSeries) {
+                "Сравнение трендов: " + activeSeries.joinToString("; ") { s ->
+                    val first = DateFormatting.formatAverage(s.points.first().average)
+                    val last = DateFormatting.formatAverage(s.points.last().average)
+                    "${s.subjectName} с $first до $last"
+                }
+            }
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(140.dp),
+                    .height(140.dp)
+                    .semantics { contentDescription = comparisonDesc },
             ) {
                 val w = size.width
                 val h = size.height

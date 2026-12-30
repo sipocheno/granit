@@ -25,16 +25,24 @@ import ru.granit.diary.core.model.entity.Grade
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DiaryRepository
 
+data class SubjectFinalTrendItem(
+    val periodId: String,
+    val label: String,
+    val finalGrade: FinalGrade,
+)
+
 data class SubjectUiState(
     val subjectId: String = "",
     val subjectName: String = "",
     val grades: List<Grade> = emptyList(),
     val excludedGradeIds: Set<String> = emptySet(),
     val weightOverrides: Map<String, Double> = emptyMap(),
+    val gradeNotes: Map<String, String> = emptyMap(),
     val virtualGrades: List<VirtualGrade> = emptyList(),
     val selectedWeight: Double = 1.0,
     val summary: GradeSummary = GradeCalculator.summarize(emptyList()),
     val officialFinal: FinalGrade? = null,
+    val finalHistory: List<SubjectFinalTrendItem> = emptyList(),
     val roundingThreshold: Double = 4.50,
     val chartPoints: List<AveragePoint> = emptyList(),
     val targetGrade: Int? = null,
@@ -118,13 +126,50 @@ class SubjectViewModel(
         }
     }
 
+    private val finalHistoryFlow = studentIdFlow.flatMapLatest { studentId ->
+        if (studentId == null) flowOf(emptyList())
+        else combine(
+            repository.observeAllFinalGrades(studentId),
+            repository.observePeriods(studentId),
+        ) { allFinals, periods ->
+            val periodById = periods.associateBy { it.id }
+            val normName = subjectName.trim().lowercase(ru.granit.diary.data.DateFormatting.RU_LOCALE)
+            allFinals
+                .filter {
+                    it.subjectId == subjectId ||
+                        it.subjectName.trim().lowercase(ru.granit.diary.data.DateFormatting.RU_LOCALE) == normName
+                }
+                .distinctBy { Triple(it.periodId, it.estimateTypeCode.orEmpty(), it.rawValue) }
+                .map { fg ->
+                    val period = periodById[fg.periodId]
+                    val archYear = ru.granit.diary.core.model.calculator.ArchiveGradesCalculator.parseArchiveYearFromPeriodId(fg.periodId)
+                    val label = when {
+                        period != null -> period.title
+                        archYear != null -> when (fg.estimateTypeCode) {
+                            "3012" -> "Экз $archYear/${(archYear + 1) % 100}"
+                            "3013" -> "Итог $archYear/${(archYear + 1) % 100}"
+                            else -> "$archYear/${(archYear + 1) % 100}"
+                        }
+                        else -> fg.estimateTypeName?.take(10) ?: "Итог"
+                    }
+                    val sortKey = period?.startDate
+                        ?: fg.date
+                        ?: archYear?.let { java.time.LocalDate.of(it + 1, 5, 31) }
+                        ?: java.time.LocalDate.MIN
+                    Triple(sortKey, fg.estimateTypeCode.orEmpty(), SubjectFinalTrendItem(fg.periodId, label, fg))
+                }
+                .sortedWith(compareBy({ it.first }, { it.second }))
+                .map { it.third }
+        }
+    }
+
     val uiState: StateFlow<SubjectUiState> = combine(
         gradesFlow,
-        officialFinalFlow,
-        repository.observeGradeWeightOverrides(),
+        combine(officialFinalFlow, finalHistoryFlow) { a, b -> a to b },
+        combine(repository.observeGradeWeightOverrides(), repository.observeLessonNotes()) { w, n -> w to n },
         combine(_excludedIds, _virtualGrades, _selectedWeight) { a, b, c -> Triple(a, b, c) },
         preferencesStore.preferencesFlow,
-    ) { grades, officialFinal, overrides, (excluded, virtual, selectedWeight), prefs ->
+    ) { grades, (officialFinal, finalHistory), (overrides, allNotes), (excluded, virtual, selectedWeight), prefs ->
         val threshold = prefs.roundingThreshold
         val summary = GradeCalculator.summarizeWeighted(
             grades = grades,
@@ -138,16 +183,21 @@ class SubjectViewModel(
         val neededTarget4 = targetGrade?.let { GradeCalculator.calculateNeeded(wSum, tWeight, it, 4, threshold) }
         val recommendedType = prefs.workTypeWeights.maxByOrNull { it.value }?.key
             ?.replaceFirstChar { it.titlecase(ru.granit.diary.data.DateFormatting.RU_LOCALE) }
+        val gradeNotes = allNotes
+            .filterKeys { it.startsWith("grade:") }
+            .mapKeys { it.key.removePrefix("grade:") }
         SubjectUiState(
             subjectId = subjectId,
             subjectName = subjectName,
             grades = grades.sortedByDescending { it.date },
             excludedGradeIds = excluded,
             weightOverrides = overrides,
+            gradeNotes = gradeNotes,
             virtualGrades = virtual,
             selectedWeight = selectedWeight,
             summary = summary,
             officialFinal = officialFinal,
+            finalHistory = finalHistory,
             roundingThreshold = threshold,
             chartPoints = GradeCalculator.runningAverages(
                 grades.filter { it.id !in excluded },
@@ -183,6 +233,21 @@ class SubjectViewModel(
         }
         viewModelScope.launch {
             repository.setGradeWeightOverride(gradeId, next)
+        }
+    }
+
+    fun setGradesWeightBulk(gradeIds: Set<String>, weight: Double) {
+        if (gradeIds.isEmpty()) return
+        viewModelScope.launch {
+            gradeIds.forEach { id ->
+                repository.setGradeWeightOverride(id, weight)
+            }
+        }
+    }
+
+    fun saveGradeNote(gradeId: String, text: String) {
+        viewModelScope.launch {
+            repository.saveLessonNote("grade:$gradeId", text, null)
         }
     }
 

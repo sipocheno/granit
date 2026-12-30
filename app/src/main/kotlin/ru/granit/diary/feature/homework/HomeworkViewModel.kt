@@ -48,6 +48,7 @@ data class HomeworkUiState(
     val selectedSubjectId: String? = null,
     val subjects: List<SubjectOption> = emptyList(),
     val groupedByDate: Map<LocalDate, List<Homework>> = emptyMap(),
+    val completedPersonalHomeworks: List<Homework> = emptyList(),
     val isRefreshing: Boolean = false,
     val isAddDialogOpen: Boolean = false,
     val downloadingAttachmentId: String? = null,
@@ -142,9 +143,18 @@ class HomeworkViewModel(
         }
 
         val grouped = filtered
-            .sortedWith(compareBy<Homework> { it.date }.thenBy { it.isCompleted }.thenBy { it.subjectName })
+            .sortedWith(
+                compareBy<Homework> { it.date }
+                    .thenBy { it.isCompleted }
+                    .thenByDescending { it.isHighPriority }
+                    .thenBy { it.subjectName },
+            )
             .groupBy { it.date }
             .toSortedMap()
+
+        val completedPersonal = meaningfulItems
+            .filter { it.isPersonal && it.isCompleted }
+            .sortedByDescending { it.date }
 
         HomeworkUiState(
             filter = filter,
@@ -155,6 +165,7 @@ class HomeworkViewModel(
             selectedSubjectId = subjectId,
             subjects = subjects,
             groupedByDate = grouped,
+            completedPersonalHomeworks = completedPersonal,
             isRefreshing = flags.isRefreshing,
             isAddDialogOpen = flags.isAddOpen,
             downloadingAttachmentId = flags.downloadingAttachmentId,
@@ -241,6 +252,47 @@ class HomeworkViewModel(
         }
     }
 
+    fun togglePersonalInProgress(homework: Homework) {
+        viewModelScope.launch {
+            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
+            repository.updatePersonalHomeworkStatus(
+                studentId = studentId,
+                homework = homework,
+                isInProgress = !homework.isInProgress,
+                isHighPriority = homework.isHighPriority,
+            )
+        }
+    }
+
+    fun togglePersonalHighPriority(homework: Homework) {
+        viewModelScope.launch {
+            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
+            repository.updatePersonalHomeworkStatus(
+                studentId = studentId,
+                homework = homework,
+                isInProgress = homework.isInProgress,
+                isHighPriority = !homework.isHighPriority,
+            )
+        }
+    }
+
+    fun copyPersonalHomeworkToTomorrow(homework: Homework) {
+        viewModelScope.launch {
+            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
+            val tomorrow = ru.granit.diary.data.AppClock.today.value.plusDays(1)
+            repository.addPersonalHomework(
+                studentId = studentId,
+                subjectId = homework.subjectId,
+                subjectName = homework.subjectName,
+                date = tomorrow,
+                text = homework.text,
+                isInProgress = false,
+                isHighPriority = homework.isHighPriority,
+            )
+            _deletedNotice.value = "Скопировано на завтра: ${homework.subjectName}"
+        }
+    }
+
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
     }
@@ -281,6 +333,8 @@ class HomeworkViewModel(
                 date = hw.date,
                 text = hw.text,
                 existingId = hw.id,
+                isInProgress = hw.isInProgress,
+                isHighPriority = hw.isHighPriority,
             )
             attachments.forEach { repository.restorePersonalAttachment(it) }
         }
@@ -354,11 +408,26 @@ class HomeworkViewModel(
         _isAddOpen.value = false
     }
 
-    fun addPersonalHomework(subject: SubjectOption, date: LocalDate, text: String) {
+    fun addPersonalHomework(
+        subject: SubjectOption,
+        date: LocalDate,
+        text: String,
+        repeatMode: HomeworkRepeatMode = HomeworkRepeatMode.NONE,
+    ) {
         if (text.isBlank()) return
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
-            repository.addPersonalHomework(studentId, subject.id, subject.name, date, text)
+            val dates = when (repeatMode) {
+                HomeworkRepeatMode.NONE -> listOf(date)
+                HomeworkRepeatMode.WEEKLY -> (0..3).map { date.plusWeeks(it.toLong()) }
+                HomeworkRepeatMode.MON_WED_FRI -> (0..27).map { date.plusDays(it.toLong()) }
+                    .filter { it.dayOfWeek in setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY) }
+                HomeworkRepeatMode.TUE_THU -> (0..27).map { date.plusDays(it.toLong()) }
+                    .filter { it.dayOfWeek in setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY) }
+            }
+            dates.forEach { d ->
+                repository.addPersonalHomework(studentId, subject.id, subject.name, d, text)
+            }
             _isAddOpen.value = false
         }
     }

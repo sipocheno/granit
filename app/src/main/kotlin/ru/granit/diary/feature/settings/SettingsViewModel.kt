@@ -37,6 +37,7 @@ import ru.granit.diary.core.storage.prefs.UserPreferences
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.BuildConfig
 import ru.granit.diary.data.AppUpdateInfo
+import ru.granit.diary.data.AppClock
 import ru.granit.diary.data.BackupZipHelper
 import ru.granit.diary.data.ConfigExchangeHelper
 import ru.granit.diary.data.CrashReporter
@@ -214,24 +215,23 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesStore.setRoundingThreshold(threshold.coerceIn(4.01, 4.99)) }
     }
 
+    private val bellSettingsCoordinator by lazy {
+        BellSettingsCoordinator(appContext, repository, preferencesStore)
+    }
+    private val notificationSettingsCoordinator by lazy {
+        NotificationSettingsCoordinator(appContext, preferencesStore)
+    }
+    private val exportCoordinator by lazy {
+        ExportCoordinator(appContext, repository, preferencesStore)
+    }
+
     fun sendTestNotification() {
-        val ok = NotificationHelper(appContext).showTestNotification()
-        _statusMessage.value = if (ok) {
-            "Тестовое уведомление отправлено"
-        } else {
-            "Нет разрешения на уведомления — включите его в настройках системы"
-        }
+        _statusMessage.value = notificationSettingsCoordinator.sendTestNotification()
     }
 
     fun openBatteryOptimizationSettings() {
-        val pkgUri = "package:${appContext.packageName}".toUri()
-        val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri).apply {
-            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        try {
-            appContext.startActivity(intent)
-        } catch (_: Exception) {
-            _statusMessage.value = "Не удалось открыть настройки приложения"
+        notificationSettingsCoordinator.openBatteryOptimizationSettings()?.let {
+            _statusMessage.value = it
         }
     }
 
@@ -250,6 +250,22 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesStore.setAdvancedModeEnabled(enabled) }
     }
 
+    fun toggleHiddenTab(tabName: String) {
+        viewModelScope.launch {
+            val current = preferencesStore.getPreferences().hiddenTabs
+            val updated = if (tabName in current) current - tabName else current + tabName
+            preferencesStore.setHiddenTabs(updated)
+        }
+    }
+
+    fun setLauncherIconPreset(preset: String) {
+        viewModelScope.launch {
+            preferencesStore.setLauncherIconPreset(preset)
+            ru.granit.diary.ui.theme.LauncherIconManager.apply(appContext, preset)
+            _statusMessage.value = "Иконка приложения обновлена"
+        }
+    }
+
     fun setWorkTypeWeight(workType: String, weight: Double?) {
         viewModelScope.launch {
             preferencesStore.setWorkTypeWeight(workType, weight)
@@ -266,44 +282,19 @@ class SettingsViewModel(
     }
 
     fun setCustomBellsEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesStore.setCustomBellsEnabled(enabled)
-            WidgetUpdater.refreshAll(appContext)
-            LessonAlarmScheduler.scheduleNext(appContext)
-        }
+        viewModelScope.launch { bellSettingsCoordinator.setCustomBellsEnabled(enabled) }
     }
 
     fun applyBellPreset(slots: List<BellSlot>) {
-        viewModelScope.launch {
-            preferencesStore.setCustomBells(slots)
-            preferencesStore.setCustomBellsEnabled(true)
-            WidgetUpdater.refreshAll(appContext)
-            LessonAlarmScheduler.scheduleNext(appContext)
-        }
+        viewModelScope.launch { bellSettingsCoordinator.applyBellPreset(slots) }
     }
 
     fun shiftBellSlot(number: Int, deltaMinutes: Int) {
-        viewModelScope.launch {
-            val current = preferencesStore.getPreferences().customBells.toMutableList()
-            val idx = current.indexOfFirst { it.number == number }
-            if (idx < 0) return@launch
-            val slot = current[idx]
-            val duration = (slot.endMinutes - slot.startMinutes).coerceIn(25, 60)
-            val newStart = (slot.startMinutes + deltaMinutes).coerceIn(7 * 60, 22 * 60)
-            current[idx] = slot.copy(startMinutes = newStart, endMinutes = (newStart + duration).coerceAtMost(23 * 60))
-            preferencesStore.setCustomBells(current)
-            preferencesStore.setCustomBellsEnabled(true)
-            WidgetUpdater.refreshAll(appContext)
-            LessonAlarmScheduler.scheduleNext(appContext)
-        }
+        viewModelScope.launch { bellSettingsCoordinator.shiftBellSlot(number, deltaMinutes) }
     }
 
     fun setNotificationsEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesStore.setNotificationsEnabled(enabled)
-            val interval = preferencesStore.getPreferences().syncIntervalMinutes
-            SyncScheduler.schedule(appContext, enabled = enabled, intervalMinutes = interval)
-        }
+        viewModelScope.launch { notificationSettingsCoordinator.setNotificationsEnabled(enabled) }
     }
 
     fun setNotifyNewGrades(enabled: Boolean) {
@@ -315,23 +306,7 @@ class SettingsViewModel(
     }
 
     fun setBellDurations(lessonMinutes: Int, breakMinutes: Int) {
-        viewModelScope.launch {
-            val prefs = preferencesStore.getPreferences()
-            val firstStart = prefs.customBells.firstOrNull()?.startMinutes ?: (9 * 60)
-            val safeLesson = lessonMinutes.coerceIn(25, 60)
-            val safeBreak = breakMinutes.coerceIn(5, 30)
-            val generated = BellPresets.generate(
-                firstStartMinutes = firstStart,
-                lessonDurationMinutes = safeLesson,
-                breakDurationMinutes = safeBreak,
-                count = prefs.customBells.size.coerceAtLeast(8),
-            )
-            preferencesStore.setCustomBellDurations(safeLesson, safeBreak)
-            preferencesStore.setCustomBells(generated)
-            preferencesStore.setCustomBellsEnabled(true)
-            WidgetUpdater.refreshAll(appContext)
-            LessonAlarmScheduler.scheduleNext(appContext)
-        }
+        viewModelScope.launch { bellSettingsCoordinator.setBellDurations(lessonMinutes, breakMinutes) }
     }
 
     fun setQuietHours(startMinutes: Int, endMinutes: Int) {
@@ -358,54 +333,23 @@ class SettingsViewModel(
     }
 
     fun setEveningDigest(enabled: Boolean, minutes: Int? = null) {
-        viewModelScope.launch {
-            preferencesStore.setEveningDigest(enabled, minutes)
-            val prefs = preferencesStore.getPreferences()
-            EveningDigestScheduler.schedule(appContext, prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
-        }
+        viewModelScope.launch { notificationSettingsCoordinator.setEveningDigest(enabled, minutes) }
     }
 
     fun setLessonTimerAccentArgb(argb: Int) {
-        viewModelScope.launch {
-            preferencesStore.setLessonTimerAccentArgb(argb)
-            val prefs = preferencesStore.getPreferences()
-            if (prefs.liveLessonTimerEnabled) {
-                val snap = WidgetDataReader.loadNextLesson()
-                val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
-                if (snap.isInProgress || progress != null) {
-                    NotificationHelper(appContext).updateLessonTimerNotification(snap, progress, argb)
-                }
-            }
-        }
+        viewModelScope.launch { notificationSettingsCoordinator.setLessonTimerAccentArgb(argb) }
     }
 
     fun setLiveLessonTimer(enabled: Boolean) {
         viewModelScope.launch {
-            preferencesStore.setLiveLessonTimerEnabled(enabled)
-            val helper = NotificationHelper(appContext)
-            if (enabled) {
-                val snap = WidgetDataReader.loadNextLesson()
-                val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
-                if (snap.isInProgress || progress != null) {
-                    val accent = preferencesStore.getPreferences().lessonTimerAccentArgb
-                    helper.updateLessonTimerNotification(snap, progress, accent)
-                } else {
-                    helper.cancelLessonTimerNotification()
-                    _statusMessage.value = "Таймер включён — появится во время урока"
-                }
-                LessonAlarmScheduler.scheduleNext(appContext)
-            } else {
-                helper.cancelLessonTimerNotification()
+            notificationSettingsCoordinator.setLiveLessonTimer(enabled)?.let {
+                _statusMessage.value = it
             }
         }
     }
 
     fun setSyncIntervalMinutes(minutes: Int) {
-        viewModelScope.launch {
-            preferencesStore.setSyncIntervalMinutes(minutes)
-            val enabled = preferencesStore.getPreferences().notificationsEnabled
-            SyncScheduler.schedule(appContext, enabled = enabled, intervalMinutes = minutes)
-        }
+        viewModelScope.launch { notificationSettingsCoordinator.setSyncIntervalMinutes(minutes) }
     }
 
     fun setQuietHoursEnabled(enabled: Boolean) {
@@ -416,16 +360,17 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesStore.setQuietDuringLessonsEnabled(enabled) }
     }
 
+    private val backupCoordinator by lazy {
+        BackupCoordinator(appContext, repository)
+    }
+
     fun exportBackupZip() {
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
             _exportingKey.value = "zip"
             _backupZipProgress.value = 0
-            val exported = withContext(Dispatchers.IO) {
-                val json = repository.exportBackupJson(studentId)
-                BackupZipHelper.exportZip(appContext, json) { pct ->
-                    _backupZipProgress.value = pct
-                }
+            val exported = backupCoordinator.exportBackupZip(studentId) { pct ->
+                _backupZipProgress.value = pct
             }
             _backupZipProgress.value = null
             _exportingKey.value = null
@@ -438,64 +383,26 @@ class SettingsViewModel(
             val studentId = uiState.value.activeStudent?.id ?: return@launch
             _exportingKey.value = "zip_import"
             _backupZipProgress.value = 0
-            val (jsonText, photosRestored) = withContext(Dispatchers.IO) {
-                try {
-                    BackupZipHelper.extractZip(appContext, uri) { pct ->
-                        _backupZipProgress.value = pct
-                    }
-                } catch (_: Exception) {
-                    null to 0
-                }
+            val (msg, stats) = backupCoordinator.importBackupZipFromUri(studentId, uri) { pct ->
+                _backupZipProgress.value = pct
             }
             _backupZipProgress.value = null
             _exportingKey.value = null
-            if (jsonText.isNullOrBlank()) {
-                _statusMessage.value = "Архив не содержит backup.json или повреждён"
-                return@launch
-            }
-            val res = withContext(Dispatchers.IO) {
-                repository.importBackupJson(studentId, jsonText)
-            }
-            _photoStats.value = withContext(Dispatchers.IO) { LocalPhotoStore.storageSummary(appContext) }
-            _statusMessage.value = res.fold(
-                onSuccess = { count -> "Восстановлено записей: $count · фото: $photosRestored" },
-                onFailure = { "Файл бэкапа повреждён или имеет неверный формат" },
-            )
-            WidgetUpdater.refreshAll(appContext)
+            _photoStats.value = stats
+            _statusMessage.value = msg
         }
     }
 
     fun importNotesMarkdownFromUri(uri: Uri) {
         viewModelScope.launch {
-            val res = withContext(Dispatchers.IO) {
-                NotesMarkdownExporter.readFromUri(appContext, uri)
-            }
-            res.fold(
-                onSuccess = { notes ->
-                    if (notes.isEmpty()) {
-                        _statusMessage.value = "В файле Markdown не найдено заметок"
-                    } else {
-                        repository.importLessonNotes(notes)
-                        _statusMessage.value = "Импортировано заметок: ${notes.size}"
-                    }
-                },
-                onFailure = {
-                    _statusMessage.value = "Не удалось прочитать файл заметок Markdown"
-                },
-            )
+            _statusMessage.value = backupCoordinator.importNotesMarkdownFromUri(uri)
         }
     }
 
     fun cleanupOrphanedPhotos() {
         viewModelScope.launch {
-            val referenced = repository.observeAllPersonalAttachments()
-                .firstOrNull().orEmpty()
-                .map { it.localPath }
-                .toSet()
-            val removed = withContext(Dispatchers.IO) {
-                LocalPhotoStore.deleteOrphanedPhotos(appContext, referenced)
-            }
-            _photoStats.value = withContext(Dispatchers.IO) { LocalPhotoStore.storageSummary(appContext) }
+            val (removed, stats) = backupCoordinator.cleanupOrphanedPhotos()
+            _photoStats.value = stats
             _statusMessage.value = if (removed > 0) {
                 "Удалено неиспользуемых фото: $removed"
             } else {
@@ -638,7 +545,7 @@ class SettingsViewModel(
         useNextWeek: Boolean,
     ): Pair<LinkedHashMap<LocalDate, List<ru.granit.diary.core.model.entity.Lesson>>, String>? {
         val prefs = preferencesStore.getPreferences()
-        val today = LocalDate.now()
+        val today = AppClock.today.value
         val baseMonday = DateFormatting.mondayOf(today).let { m ->
             if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) m.plusWeeks(1) else m
         }
@@ -693,7 +600,7 @@ class SettingsViewModel(
                 try {
                     val encrypted = SessionBackupCrypto.encrypt(session, password)
                     val dir = File(appContext.cacheDir, "exports").apply { mkdirs() }
-                    val file = File(dir, "granit_session_${LocalDate.now()}.granit-session")
+                    val file = File(dir, "granit_session_${AppClock.today.value}.granit-session")
                     file.writeText(encrypted, Charsets.UTF_8)
                     val uri = androidx.core.content.FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file)
                     ExportManager.exportedFromUri(file, uri, "application/octet-stream", "Зашифрованная сессия")
@@ -759,42 +666,25 @@ class SettingsViewModel(
     }
 
     fun setSaturdayProfileId(profileId: String?) {
-        viewModelScope.launch {
-            preferencesStore.setSaturdayProfileId(profileId)
-            WidgetUpdater.refreshAll(appContext)
-            LessonAlarmScheduler.scheduleNext(appContext)
-        }
+        viewModelScope.launch { bellSettingsCoordinator.setSaturdayProfileId(profileId) }
     }
-
-    private var lastRemovedBellDate: Pair<LocalDate, String>? = null
 
     fun setBellProfileForDate(date: LocalDate, profileId: String?) {
         viewModelScope.launch {
-            if (profileId == null) {
-                val previous = uiState.value.bellProfileDates[date.toEpochDay()]
-                if (previous != null) lastRemovedBellDate = date to previous
-            }
-            repository.setBellProfileForDate(date, profileId)
-            WidgetUpdater.refreshAll(appContext)
-            LessonAlarmScheduler.scheduleNext(appContext)
-            _statusMessage.value = if (profileId == null) {
-                "Удалён профиль на ${DateFormatting.dayMonthShort(date)}"
-            } else {
-                "Профиль применён на ${DateFormatting.dayMonthShort(date)}"
-            }
+            val previous = uiState.value.bellProfileDates[date.toEpochDay()]
+            _statusMessage.value = bellSettingsCoordinator.setBellProfileForDate(date, profileId, previous)
         }
     }
 
     fun undoRemoveBellProfileDate(): Boolean {
-        val (date, profileId) = lastRemovedBellDate ?: return false
-        lastRemovedBellDate = null
+        val (date, profileId) = bellSettingsCoordinator.takeLastRemoved() ?: return false
         setBellProfileForDate(date, profileId)
         return true
     }
 
-    fun consumeRemovedBellProfileUndo(): Boolean = lastRemovedBellDate != null
+    fun consumeRemovedBellProfileUndo(): Boolean = bellSettingsCoordinator.hasUndo()
 
-    fun setBellProfileForToday(profileId: String?) = setBellProfileForDate(LocalDate.now(), profileId)
+    fun setBellProfileForToday(profileId: String?) = setBellProfileForDate(AppClock.today.value, profileId)
 
     fun togglePrioritySubject(subjectId: String) {
         viewModelScope.launch {
@@ -813,29 +703,16 @@ class SettingsViewModel(
         }
     }
 
-    suspend fun renderWallpaperPreview(options: WallpaperOptions): android.graphics.Bitmap? =
-        withContext(Dispatchers.IO) {
-            val student = uiState.value.activeStudent ?: return@withContext null
-            val (byDate, weekLabel) = loadWeekLessonsForExport(student.id, options.useNextWeek)
-                ?: return@withContext null
-            ExportManager.renderScheduleWallpaperBitmap(
-                lessonsByDate = byDate,
-                studentName = student.shortName,
-                weekLabel = weekLabel,
-                options = options,
-            )
-        }
+    suspend fun renderWallpaperPreview(options: WallpaperOptions): android.graphics.Bitmap? {
+        val student = uiState.value.activeStudent ?: return null
+        return exportCoordinator.renderWallpaperPreview(student.id, student.shortName, options)
+    }
 
     fun exportSchedulePdf() {
         viewModelScope.launch {
-            val student = uiState.value.activeStudent
-            val studentId = student?.id ?: return@launch
+            val student = uiState.value.activeStudent ?: return@launch
             _exportingKey.value = "sched_pdf"
-            val exported = withContext(Dispatchers.IO) {
-                val (byDate, weekLabel) = loadWeekLessonsForExport(studentId, useNextWeek = false)
-                    ?: return@withContext null
-                SchedulePdfExporter.exportToFile(appContext, byDate, student.shortName, weekLabel)
-            }
+            val exported = exportCoordinator.exportSchedulePdf(student.id, student.shortName)
             _exportingKey.value = null
             if (exported == null) {
                 _statusMessage.value = "Нет уроков за текущую неделю для экспорта"
@@ -845,103 +722,47 @@ class SettingsViewModel(
         }
     }
 
+    private val schoolConfigCoordinator by lazy {
+        SchoolConfigCoordinator(appContext, preferencesStore)
+    }
+
     fun exportSchoolConfig() {
         viewModelScope.launch {
-            val exported = withContext(Dispatchers.IO) {
-                val prefs = preferencesStore.getPreferences()
-                ConfigExchangeHelper.exportToFile(appContext, prefs)
-            }
-            _pendingExport.value = exported
+            _pendingExport.value = schoolConfigCoordinator.exportToFile()
         }
     }
 
     fun importSchoolConfigFromUri(uri: Uri) {
         viewModelScope.launch {
-            val res = withContext(Dispatchers.IO) {
-                ConfigExchangeHelper.readFromUri(appContext, uri)
-            }
-            applyImportedSchoolConfig(res)
+            _statusMessage.value = schoolConfigCoordinator.importFromUri(uri)
         }
     }
 
     suspend fun generateSchoolConfigQr(): Result<android.graphics.Bitmap> =
-        withContext(Dispatchers.Default) {
-            val prefs = preferencesStore.getPreferences()
-            ru.granit.diary.data.ConfigQrHelper.renderQrBitmap(prefs)
-        }
+        schoolConfigCoordinator.generateQr()
 
     fun importSchoolConfigFromQrUri(uri: Uri) {
         viewModelScope.launch {
-            val res = withContext(Dispatchers.IO) {
-                ru.granit.diary.data.ConfigQrHelper.decodeFromUri(appContext, uri)
-            }
-            applyImportedSchoolConfig(res, errorText = "QR-код с настройками школы не распознан")
+            _statusMessage.value = schoolConfigCoordinator.importFromQrUri(uri)
         }
     }
 
     fun importSchoolConfigFromQrBitmap(bitmap: android.graphics.Bitmap) {
         viewModelScope.launch {
-            val res = withContext(Dispatchers.Default) {
-                ru.granit.diary.data.ConfigQrHelper.decodeFromBitmap(bitmap)
-            }
-            applyImportedSchoolConfig(res, errorText = "QR-код с настройками школы не распознан")
+            _statusMessage.value = schoolConfigCoordinator.importFromQrBitmap(bitmap)
         }
-    }
-
-    private suspend fun applyImportedSchoolConfig(
-        res: Result<ru.granit.diary.data.SharedSchoolConfig>,
-        errorText: String = "Не удалось прочитать файл настроек школы",
-    ) {
-        res.fold(
-            onSuccess = { cfg ->
-                if (cfg.roundingThreshold.isFinite()) {
-                    preferencesStore.setRoundingThreshold(cfg.roundingThreshold.coerceIn(4.01, 4.99))
-                }
-                preferencesStore.resetWorkTypeWeights()
-                cfg.workTypeWeights.forEach { (k, v) ->
-                    if (v.isFinite() && v > 0.0) {
-                        preferencesStore.setWorkTypeWeight(k, v)
-                    }
-                }
-                if (cfg.bellProfiles.isNotEmpty()) {
-                    preferencesStore.saveBellProfiles(cfg.bellProfiles)
-                }
-                if (cfg.customBells.isNotEmpty()) {
-                    preferencesStore.setCustomBells(cfg.customBells)
-                }
-                preferencesStore.setCustomBellsEnabled(cfg.customBellsEnabled)
-                preferencesStore.setCustomBellDurations(cfg.customBellDurationMinutes, cfg.customBreakDurationMinutes)
-                preferencesStore.setSaturdayProfileId(cfg.saturdayProfileId)
-                WidgetUpdater.refreshAll(appContext)
-                LessonAlarmScheduler.scheduleNext(appContext)
-                _statusMessage.value = "Настройки звонков и весов импортированы"
-            },
-            onFailure = {
-                _statusMessage.value = errorText
-            },
-        )
     }
 
     fun exportNotesMarkdown() {
         viewModelScope.launch {
-            val exported = withContext(Dispatchers.IO) {
-                val notes = repository.observeLessonNoteEntities().firstOrNull().orEmpty()
-                NotesMarkdownExporter.exportToFile(appContext, notes)
-            }
-            _pendingExport.value = exported
+            _pendingExport.value = exportCoordinator.exportNotesMarkdown()
         }
     }
 
     fun exportScheduleIcs() {
         viewModelScope.launch {
-            val student = uiState.value.activeStudent
-            val studentId = student?.id ?: return@launch
-            val exported = withContext(Dispatchers.IO) {
-                val monday = DateFormatting.mondayOf(LocalDate.now())
-                val lessons = repository.getLessonsInRange(studentId, monday.minusWeeks(1), monday.plusWeeks(2).plusDays(6))
-                if (lessons.isEmpty()) return@withContext null
-                ExportManager.exportScheduleToIcs(appContext, lessons, student.shortName)
-            }
+            val student = uiState.value.activeStudent ?: return@launch
+            val exported = exportCoordinator.exportScheduleIcs(student.id, student.shortName)
             if (exported == null) {
                 _statusMessage.value = "Нет уроков для экспорта"
                 return@launch
@@ -953,11 +774,7 @@ class SettingsViewModel(
     fun exportBackupJson() {
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
-            val exported = withContext(Dispatchers.IO) {
-                val json = repository.exportBackupJson(studentId)
-                ExportManager.exportBackupJson(appContext, json)
-            }
-            _pendingExport.value = exported
+            _pendingExport.value = backupCoordinator.exportBackupJson(studentId)
         }
     }
 
@@ -989,25 +806,7 @@ class SettingsViewModel(
     fun importBackupFromUri(uri: Uri) {
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
-            val text = withContext(Dispatchers.IO) {
-                try {
-                    appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            if (text.isNullOrBlank()) {
-                _statusMessage.value = "Не удалось прочитать файл бэкапа"
-                return@launch
-            }
-            val res = withContext(Dispatchers.IO) {
-                repository.importBackupJson(studentId, text)
-            }
-            _statusMessage.value = res.fold(
-                onSuccess = { count -> "Восстановлено записей: $count" },
-                onFailure = { "Файл бэкапа повреждён или имеет неверный формат" },
-            )
-            WidgetUpdater.refreshAll(appContext)
+            _statusMessage.value = backupCoordinator.importBackupJsonFromUri(studentId, uri)
         }
     }
 

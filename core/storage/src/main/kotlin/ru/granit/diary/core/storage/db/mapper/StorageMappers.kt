@@ -203,6 +203,8 @@ fun PersonalHomeworkEntity.toDomain(isCompleted: Boolean): Homework = Homework(
     attachments = emptyList(),
     isCompleted = isCompleted,
     isPersonal = true,
+    isInProgress = isInProgress,
+    isHighPriority = isHighPriority,
 )
 
 private fun encodeAttachments(items: List<Attachment>): String {

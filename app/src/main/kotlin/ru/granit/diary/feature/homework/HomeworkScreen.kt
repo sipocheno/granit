@@ -52,7 +52,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.LaunchedEffect
 import ru.granit.diary.ui.theme.LocalGradePalette
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -122,6 +121,8 @@ fun HomeworkScreen(
     var isSearchVisible by remember { mutableStateOf(false) }
     var subjectMenuExpanded by remember { mutableStateOf(false) }
     var focusHomework by remember { mutableStateOf<Homework?>(null) }
+    var showShareSheet by remember { mutableStateOf(false) }
+    var showArchiveSheet by remember { mutableStateOf(false) }
     var photoTargetHomeworkId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.deletedHomeworkNotice) {
@@ -160,30 +161,14 @@ fun HomeworkScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = { showArchiveSheet = true }) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Rounded.Schedule,
+                            contentDescription = "Архив личных ДЗ",
+                        )
+                    }
                     if (state.groupedByDate.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                val text = buildString {
-                                    appendLine("Домашние задания:")
-                                    state.groupedByDate.forEach { (date, list) ->
-                                        appendLine()
-                                        appendLine(DateFormatting.homeworkSectionHeader(date))
-                                        list.forEach { hw ->
-                                            val mark = if (hw.isCompleted) "✓" else "•"
-                                            appendLine("$mark ${hw.subjectName}: ${hw.text}")
-                                        }
-                                    }
-                                }.trim()
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, text)
-                                }
-                                try {
-                                    context.startActivity(Intent.createChooser(share, "Поделиться домашкой"))
-                                } catch (_: Exception) {
-                                }
-                            },
-                        ) {
+                        IconButton(onClick = { showShareSheet = true }) {
                             Icon(Icons.Rounded.Share, contentDescription = "Поделиться домашкой")
                         }
                     }
@@ -423,6 +408,16 @@ fun HomeworkScreen(
                                                 onDeletePhoto = { photo -> viewModel.deleteHomeworkAttachment(photo.id, photo.localPath) },
                                                 onDownloadAttachment = viewModel::downloadAndOpenAttachment,
                                                 onToggle = { checked -> viewModel.toggleCompleted(hw.id, checked) },
+                                                onToggleInProgress = if (hw.isPersonal) {
+                                                    { viewModel.togglePersonalInProgress(hw) }
+                                                } else {
+                                                    null
+                                                },
+                                                onToggleHighPriority = if (hw.isPersonal) {
+                                                    { viewModel.togglePersonalHighPriority(hw) }
+                                                } else {
+                                                    null
+                                                },
                                                 onFocusTimer = if (!hw.isCompleted) {
                                                     { focusHomework = hw }
                                                 } else {
@@ -527,6 +522,22 @@ fun HomeworkScreen(
         )
     }
 
+    if (showShareSheet) {
+        ShareHomeworkSheet(
+            groupedByDate = state.groupedByDate,
+            onDismiss = { showShareSheet = false },
+        )
+    }
+
+    if (showArchiveSheet) {
+        PersonalHomeworkArchiveSheet(
+            items = state.completedPersonalHomeworks,
+            onRestore = { hw -> viewModel.toggleCompleted(hw.id, false) },
+            onCopyToTomorrow = { hw -> viewModel.copyPersonalHomeworkToTomorrow(hw) },
+            onDismiss = { showArchiveSheet = false },
+        )
+    }
+
     state.previewAttachment?.let { preview ->
         ru.granit.diary.ui.components.AttachmentPreviewDialog(
             attachment = preview,
@@ -535,297 +546,3 @@ fun HomeworkScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HomeworkItemCard(
-    homework: Homework,
-    downloadingAttachmentId: String?,
-    personalPhotos: List<PersonalAttachmentEntity> = emptyList(),
-    onCardClick: (() -> Unit)? = null,
-    onAddPhoto: () -> Unit = {},
-    onOpenPhoto: (PersonalAttachmentEntity) -> Unit = {},
-    onDeletePhoto: (PersonalAttachmentEntity) -> Unit = {},
-    onDownloadAttachment: (ru.granit.diary.core.model.entity.Attachment) -> Unit,
-    onToggle: (Boolean) -> Unit,
-    onFocusTimer: (() -> Unit)? = null,
-    onDelete: (() -> Unit)?,
-) {
-    val alpha by animateFloatAsState(
-        targetValue = if (homework.isCompleted) 0.56f else 1f,
-        label = "hwAlpha",
-    )
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        onClick = onCardClick ?: {},
-        enabled = onCardClick != null,
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(alpha),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Checkbox(
-                checked = homework.isCompleted,
-                onCheckedChange = onToggle,
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(top = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = homework.subjectName,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (homework.isPersonal) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.tertiaryContainer)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.homework_personal_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            )
-                        }
-                    }
-                    if (homework.attachments.isNotEmpty()) {
-                        Icon(
-                            imageVector = Icons.Rounded.AttachFile,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                ru.granit.diary.ui.components.LinkableText(
-                    text = homework.text,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        textDecoration = if (homework.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (homework.isPersonal || personalPhotos.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (homework.isPersonal) {
-                            AssistChip(
-                                onClick = onAddPhoto,
-                                label = { Text(stringResource(R.string.ui_foto)) },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                            )
-                        }
-                        personalPhotos.forEach { photo ->
-                            AssistChip(
-                                onClick = { onOpenPhoto(photo) },
-                                label = { Text(photo.displayName, maxLines = 1) },
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = { onDeletePhoto(photo) },
-                                        modifier = Modifier.size(18.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Удалить фото", modifier = Modifier.size(13.dp))
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-                if (homework.attachments.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    homework.attachments.forEach { file ->
-                        val loading = downloadingAttachmentId == file.id
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            onClick = { onDownloadAttachment(file) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AttachFile,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = if (loading) "Загрузка: ${file.title}" else file.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            if (onFocusTimer != null) {
-                IconButton(onClick = onFocusTimer) {
-                    Icon(
-                        imageVector = Icons.Rounded.Timer,
-                        contentDescription = "Режим фокуса",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            if (onDelete != null) {
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = stringResource(R.string.action_delete),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddPersonalHomeworkSheet(
-    subjects: List<SubjectOption>,
-    onDismiss: () -> Unit,
-    onSave: (SubjectOption, LocalDate, String) -> Unit,
-) {
-    val sheetState = rememberBottomSheetState(
-        SheetValue.Hidden,
-        setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    var selectedSubject by remember { mutableStateOf(subjects.first()) }
-    var subjectMenuOpen by remember { mutableStateOf(false) }
-    var selectedDate by remember { mutableStateOf(LocalDate.now().plusDays(1)) }
-    var text by remember { mutableStateOf("") }
-    val speechLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { res ->
-        val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!spoken.isNullOrBlank()) {
-            text = if (text.isBlank()) spoken else "${text.trim()} $spoken"
-        }
-    }
-
-    val quickDates = remember {
-        val today = LocalDate.now()
-        (0..4).map { today.plusDays(it.toLong()) }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.homework_add_title),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            )
-
-            Box {
-                OutlinedButton(
-                    onClick = { subjectMenuOpen = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(selectedSubject.name, modifier = Modifier.weight(1f))
-                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-                }
-                DropdownMenu(
-                    expanded = subjectMenuOpen,
-                    onDismissRequest = { subjectMenuOpen = false },
-                ) {
-                    subjects.forEach { subject ->
-                        DropdownMenuItem(
-                            text = { Text(subject.name) },
-                            onClick = {
-                                selectedSubject = subject
-                                subjectMenuOpen = false
-                            },
-                        )
-                    }
-                }
-            }
-
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(quickDates) { date ->
-                    FilterChip(
-                        selected = date == selectedDate,
-                        onClick = { selectedDate = date },
-                        label = { Text(DateFormatting.weekdayAndDate(date)) },
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text(stringResource(R.string.homework_add_text)) },
-                placeholder = { Text(stringResource(R.string.homework_add_text_hint)) },
-                trailingIcon = {
-                    val ctx = LocalContext.current
-                    IconButton(
-                        onClick = {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Надиктуйте задание")
-                            }
-                            try {
-                                speechLauncher.launch(intent)
-                            } catch (_: Exception) {
-                                Toast.makeText(ctx, "Голосовой ввод недоступен", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                    ) {
-                        Icon(Icons.Rounded.Mic, contentDescription = "Голосовой ввод")
-                    }
-                },
-                minLines = 3,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-            )
-
-            Spacer(Modifier.height(4.dp))
-            Button(
-                onClick = { onSave(selectedSubject, selectedDate, text) },
-                enabled = text.isNotBlank(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
-        }
-    }
-}

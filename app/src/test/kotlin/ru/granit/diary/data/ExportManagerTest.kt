@@ -30,4 +30,22 @@ class ExportManagerTest {
         assertTrue("LOCATION:Каб. 212" in ics)
         assertTrue("END:VCALENDAR" in ics)
     }
+
+    @Test
+    fun `buildIcsContent emits VALARM for important works`() {
+        val controlLesson = Lesson(
+            id = "lesson-99",
+            date = LocalDate.of(2026, 12, 30),
+            number = 1,
+            startTime = LocalTime.of(8, 30),
+            endTime = LocalTime.of(9, 15),
+            subjectId = "alg",
+            subjectName = "Алгебра",
+            topic = "Контрольная работа № 3",
+        )
+        val ics = ExportManager.buildIcsContent(listOf(controlLesson))
+        assertTrue("BEGIN:VALARM" in ics)
+        assertTrue("TRIGGER:-P1D" in ics)
+        assertTrue("END:VALARM" in ics)
+    }
 }

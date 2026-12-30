@@ -309,7 +309,15 @@ class SpbApiClient internal constructor(
                     allFinals += result.data
                 }
                 is DiaryResult.Failure -> {
-                    return result
+                    return if (page > 1 && allFinals.isNotEmpty()) {
+                        DiaryResult.Failure(
+                            DiaryError.Unknown(
+                                "Не удалось загрузить страницу $page из $totalPages архива итоговых оценок",
+                            ),
+                        )
+                    } else {
+                        result
+                    }
                 }
             }
             page++

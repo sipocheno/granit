@@ -82,6 +82,7 @@ import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.granit.diary.R
 import ru.granit.diary.data.DateFormatting
+import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.ui.components.LessonCard
 import ru.granit.diary.ui.components.StatusBanner
 import ru.granit.diary.ui.theme.LocalGradePalette
@@ -506,6 +507,59 @@ fun DiaryScreen(
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    if (pageDate == state.today) {
+                                        val activeLessons = lessons.filter { !it.isCancelled }.sortedBy { it.number }
+                                        val ongoingLesson = activeLessons.firstOrNull {
+                                            !liveNowTime.isBefore(it.startTime) && liveNowTime.isBefore(it.endTime)
+                                        }
+                                        val nextUpcoming = if (ongoingLesson == null) {
+                                            activeLessons.firstOrNull { liveNowTime.isBefore(it.startTime) }
+                                        } else {
+                                            null
+                                        }
+                                        if (ongoingLesson != null) {
+                                            item(key = "live_lesson_countdown", contentType = "countdown") {
+                                                LessonCountdownBanner(
+                                                    lesson = ongoingLesson,
+                                                    nowTime = liveNowTime,
+                                                    isOngoing = true,
+                                                    onClick = { viewModel.openLessonDetails(ongoingLesson) },
+                                                )
+                                            }
+                                        } else if (nextUpcoming != null) {
+                                            val minsToNext = java.time.Duration.between(liveNowTime, nextUpcoming.startTime).toMinutes()
+                                            if (minsToNext in 0..45) {
+                                                item(key = "next_lesson_countdown", contentType = "countdown") {
+                                                    LessonCountdownBanner(
+                                                        lesson = nextUpcoming,
+                                                        nowTime = liveNowTime,
+                                                        isOngoing = false,
+                                                        onClick = { viewModel.openLessonDetails(nextUpcoming) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    val dayNoteKey = "day:${state.activeStudentId.orEmpty()}:${pageDate.toEpochDay()}"
+                                    val dayNoteText = state.lessonNotes[dayNoteKey].orEmpty()
+                                    item(key = "day_note_$dayNoteKey", contentType = "day_note") {
+                                        var showDayNoteDialog by remember(dayNoteKey) { mutableStateOf(false) }
+                                        DayNoteBanner(
+                                            noteText = dayNoteText,
+                                            onClick = { showDayNoteDialog = true },
+                                        )
+                                        if (showDayNoteDialog) {
+                                            DayNoteDialog(
+                                                date = pageDate,
+                                                initialText = dayNoteText,
+                                                onSave = { newText ->
+                                                    viewModel.saveDayNote(pageDate, newText)
+                                                    showDayNoteDialog = false
+                                                },
+                                                onDismiss = { showDayNoteDialog = false },
+                                            )
+                                        }
+                                    }
                                     items(
                                         items = lessons,
                                         key = { it.id },
@@ -514,11 +568,27 @@ fun DiaryScreen(
                                         val isCurrent = pageDate == state.today &&
                                             !liveNowTime.isBefore(lesson.startTime) &&
                                             liveNowTime.isBefore(lesson.endTime)
+                                        val dayEpoch = pageDate.toEpochDay()
+                                        val matchedChange = state.scheduleChanges.firstOrNull { ch ->
+                                            ch.dateEpochDay == dayEpoch &&
+                                                (ch.lessonNumber == lesson.number || ch.subjectId == lesson.subjectId)
+                                        }
+                                        val changeBadge = matchedChange?.let { ch ->
+                                            val desc = ch.description.lowercase()
+                                            when {
+                                                "замен" in desc -> "Замена"
+                                                "кабинет" in desc || "перенес" in desc -> "Перенос кабинета"
+                                                "нов" in desc || "добав" in desc -> "Новый урок"
+                                                "отмен" in desc -> "Отмена"
+                                                else -> "Изменено"
+                                            }
+                                        }
                                         LessonCard(
                                             lesson = lesson,
                                             isCurrentLesson = isCurrent,
                                             nowTime = liveNowTime,
                                             hasNote = !state.lessonNotes[lesson.id].isNullOrBlank(),
+                                            changeBadge = changeBadge,
                                             onClick = { viewModel.openLessonDetails(lesson) },
                                             onToggleHomework = viewModel::toggleHomework,
                                         )

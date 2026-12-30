@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Literata:ital,opsz,wght@0,7..72,500;0,7..72,700;1,7..72,500&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23282828'/%3E%3Cpath d='M18 18h28v7H26v21h-8V18z' fill='%23ebdbb2'/%3E%3Crect x='34' y='34' width='12' height='12' rx='3' fill='%23d65d0e'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231B2432'/%3E%3Cpath d='M18 16h28v8H26v24h-8V16z' fill='%23E8ECF1'/%3E%3Cpath d='M42 16h6v18l-3-2.5-3 2.5V16z' fill='%23D4A14A'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -25,7 +25,7 @@
           </svg>
         </span>
         <span class="brand-name">Гранит</span>
-        <span class="brand-ver mono">v0.1.8</span>
+        <span class="brand-ver mono">v0.1.9</span>
       </a>
 
       <nav class="nav" aria-label="Разделы">
@@ -66,7 +66,7 @@
           <div class="hero-actions">
             <a class="btn-primary" data-apk-link href="https://github.com/sipocheno/granit/releases/latest/download/app-release.apk" rel="noopener">
               <span>Скачать APK</span>
-              <span class="btn-meta mono" id="heroApkSize">v0.1.8</span>
+              <span class="btn-meta mono" id="heroApkSize">v0.1.9</span>
             </a>
             <a class="btn-secondary" href="#simulator">Попробовать калькулятор</a>
           </div>
@@ -276,7 +276,7 @@
             </ul>
           </div>
           <div class="compare-col is-accent">
-            <h3 class="mono">Гранит · v0.1.8</h3>
+            <h3 class="mono">Гранит · v0.1.9</h3>
             <ul>
               <li>Тихий рефреш и шифрованный перенос сессии файлом</li>
               <li>Полный офлайн в двух разделённых базах Room</li>
@@ -369,19 +369,19 @@
       </div>
     </section>
 
-    <!-- ЧТО НОВОГО В 0.1.8 -->
+    <!-- ЧТО НОВОГО В 0.1.9 -->
     <section class="section rule-top" id="whatsnew">
       <div class="wrap">
         <div class="section-head">
-          <h2>Что нового в 0.1.8</h2>
-          <p>Архив годовых оценок за прошлые годы, новая иконка, оценка «1», обновлённые виджеты и аудит надёжности.</p>
+          <h2>Что нового в 0.1.9</h2>
+          <p>Аттестат и динамика по годам, заметки на день и к оценкам, новые виджеты, пресеты иконок и крупный рефакторинг.</p>
         </div>
         <ul class="changelog-list">
-          <li><span class="tag-pill mono">АРХИВ</span> Реальные годовые, экзаменационные и итоговые оценки за все прошлые учебные годы прямо из API портала СПб — со сводкой и бейджами <code>Год</code> / <code>Экз</code> / <code>Итог</code>.</li>
-          <li><span class="tag-pill mono">ОЦЕНКИ</span> Добавлена полноценная поддержка оценки <code>1</code> (в калькуляторе, графиках, распределении и экспорте); все 11 ролей отметок разведены по оттенкам с WCAG AA (≥ 4.5:1).</li>
-          <li><span class="tag-pill mono">ВИДЖЕТЫ</span> Виджет оценок переделан в ленту последних оценок/замечаний/пропусков, в домашке добавлено мгновенное переключение <code>Сегодня ↔ Завтра</code> и прокрутка, шрифты сбалансированы.</li>
-          <li><span class="tag-pill mono">UI</span> Новая гранитная адаптивная иконка с золотой закладкой и monochrome-слоем, вкладка «Учителя» перенесена в расширенный режим, профили звонков показывают реальное время уроков.</li>
-          <li><span class="tag-pill mono">ФИКСЫ</span> Исправлены затирание архивных итогов при синхронизации, гонки переключения годов, обработка <code>CancellationException</code> и выбор официальной итоговой оценки.</li>
+          <li><span class="tag-pill mono">АРХИВ</span> Сводная таблица «Аттестат · Динамика по годам», прогноз «Аттестат с отличием» (красный аттестат / серебряная медаль) и экспорт итогов в PNG-карточку.</li>
+          <li><span class="tag-pill mono">ОЦЕНКИ</span> Массовое редактирование весов долгим тапом (<code>×1 / ×1.5 / ×2 / ×3</code>), личные заметки и причины к оценкам и пропускам, лента динамики итогов в карточке предмета.</li>
+          <li><span class="tag-pill mono">ДОМАШКА</span> Статусы «В процессе» и «Важно ★», повторяющиеся личные задания, архив выполненных личных ДЗ с восстановлением и копированием на завтра, красивая шторка шаринга с выбором предметов.</li>
+          <li><span class="tag-pill mono">ВИДЖЕТЫ</span> Новый компактный виджет «До конца урока», режимы для виджета оценок (<code>Последние</code> / <code>Средний балл</code> / <code>Проблемные</code>), вторая плитка Quick Settings «Добавить ДЗ», динамические App Shortcuts и таймер в «Дневнике».</li>
+          <li><span class="tag-pill mono">ДИЗАЙН</span> 3 пресета иконки приложения (<code>Гранит</code>, <code>Светлая M3</code>, <code>Gruvbox</code>), гибкая настройка видимости вкладок, 3 новых шаблона обоев (<code>AMOLED Gold</code>, <code>Графит</code>, <code>Бумага</code>), TalkBack-описания графиков и 0 предупреждений Lint.</li>
         </ul>
       </div>
     </section>
@@ -418,7 +418,7 @@
       <div class="wrap download-inner">
         <div>
           <p class="hero-kicker mono">Последний релиз</p>
-          <h2 id="dlTitle">Гранит v0.1.8</h2>
+          <h2 id="dlTitle">Гранит v0.1.9</h2>
           <p class="dl-meta mono" id="dlMeta">Android 8.0+ · R8 release build · проверка SHA-256</p>
           <div class="hero-actions">
             <a class="btn-primary" data-apk-link href="https://github.com/sipocheno/granit/releases/latest/download/app-release.apk" rel="noopener">

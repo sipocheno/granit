@@ -26,6 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -122,8 +124,33 @@ fun DiarySearchSheet(
                                         )
                                     }
                                 }
+                                val highlightBg = MaterialTheme.colorScheme.primaryContainer
+                                val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
+                                val q = query.trim()
+                                val annotated = if (q.length >= 2) {
+                                    buildAnnotatedString {
+                                        append(hit.snippet)
+                                        val lowerText = hit.snippet.lowercase()
+                                        val lowerQ = q.lowercase()
+                                        var idx = lowerText.indexOf(lowerQ)
+                                        while (idx >= 0) {
+                                            addStyle(
+                                                SpanStyle(
+                                                    background = highlightBg,
+                                                    color = highlightFg,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                start = idx,
+                                                end = (idx + lowerQ.length).coerceAtMost(hit.snippet.length),
+                                            )
+                                            idx = lowerText.indexOf(lowerQ, startIndex = idx + lowerQ.length)
+                                        }
+                                    }
+                                } else {
+                                    buildAnnotatedString { append(hit.snippet) }
+                                }
                                 Text(
-                                    text = hit.snippet,
+                                    text = annotated,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 3,

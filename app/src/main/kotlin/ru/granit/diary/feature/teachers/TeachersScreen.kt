@@ -324,10 +324,38 @@ private fun TeacherDetailsSheetContent(
         }
 
         if (item.periodTrends.size >= 2) {
-            Text(
-                text = stringResource(R.string.ui_dinamika_po_chetvertyam),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            )
+            val nonNullTrends = item.periodTrends.mapNotNull { it.average }
+            val deltaLabel = if (nonNullTrends.size >= 2) {
+                val diff = nonNullTrends.last() - nonNullTrends.first()
+                when {
+                    diff > 0.08 -> "↑ Рост (+${DateFormatting.formatAverage(diff)})"
+                    diff < -0.08 -> "↓ Спад (${DateFormatting.formatAverage(diff)})"
+                    else -> "→ Стабильно"
+                }
+            } else {
+                null
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.ui_dinamika_po_chetvertyam),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
+                if (deltaLabel != null) {
+                    Text(
+                        text = deltaLabel,
+                        style = MaterialTheme.typography.labelMedium.tabular().copy(fontWeight = FontWeight.SemiBold),
+                        color = when {
+                            deltaLabel.startsWith("↑") -> palette.five.content
+                            deltaLabel.startsWith("↓") -> palette.three.content
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,

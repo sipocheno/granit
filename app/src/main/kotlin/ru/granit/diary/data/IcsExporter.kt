@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import ru.granit.diary.core.model.calculator.ImportantWorkDetector
 import ru.granit.diary.core.model.entity.Lesson
 
 /**
@@ -49,6 +50,14 @@ object IcsExporter {
                 if (descParts.isNotEmpty()) {
                     appendLine("DESCRIPTION:${escapeIcs(descParts.joinToString("\n"))}")
                 }
+                val importantLabel = ImportantWorkDetector.detectForLesson(lesson)
+                if (importantLabel != null) {
+                    appendLine("BEGIN:VALARM")
+                    appendLine("ACTION:DISPLAY")
+                    appendLine("TRIGGER:-P1D")
+                    appendLine("DESCRIPTION:${escapeIcs("$importantLabel: ${lesson.subjectName}")}")
+                    appendLine("END:VALARM")
+                }
                 appendLine("END:VEVENT")
             }
             appendLine("END:VCALENDAR")
@@ -57,7 +66,7 @@ object IcsExporter {
 
     fun exportToFile(context: Context, lessons: List<Lesson>, studentName: String?): ExportedFile {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_schedule_${LocalDate.now()}.ics")
+        val file = File(dir, "granit_schedule_${AppClock.today.value}.ics")
         file.writeText(buildIcsContent(lessons, studentName), Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
         return ExportManager.exportedFromUri(file, uri, "text/calendar", "Расписание (.ics)")

@@ -59,7 +59,7 @@ internal fun widgetGradeColors(
 private val SHORT_DATE_FMT = DateTimeFormatter.ofPattern("dd.MM", Locale.forLanguageTag("ru-RU"))
 
 private fun formatShortGradeDate(date: LocalDate): String {
-    val today = LocalDate.now()
+    val today = ru.granit.diary.data.AppClock.today.value
     return when (date) {
         today -> "сег."
         today.minusDays(1) -> "вч."
@@ -84,7 +84,10 @@ class AverageGradesWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val cfg = WidgetDataReader.loadInstanceConfig(context, id)
-        val snapshot = WidgetDataReader.loadAverageGrades(studentIdOverride = cfg.studentId)
+        val snapshot = WidgetDataReader.loadAverageGrades(
+            studentIdOverride = cfg.studentId,
+            mode = cfg.gradesWidgetMode,
+        )
         val (scheme, darkTheme) = WidgetDataReader.loadGradePaletteConfig(context)
         val scale = cfg.fontScalePercent / 100f
         provideContent {
@@ -131,7 +134,7 @@ class AverageGradesWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Последние",
+                    text = snapshot.periodTitle.ifBlank { "Последние" },
                     style = TextStyle(
                         color = GlanceTheme.colors.primary,
                         fontSize = (14f * scale).sp,
@@ -183,6 +186,7 @@ class AverageGradesWidget : GlanceAppWidget() {
                             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                             putExtra(NotificationHelper.EXTRA_OPEN_SUBJECT_ID, grade.subjectId)
                             putExtra(NotificationHelper.EXTRA_OPEN_SUBJECT_NAME, grade.subjectName)
+                            snapshot.periodId?.let { putExtra(NotificationHelper.EXTRA_OPEN_PERIOD_ID, it) }
                         }
                         Box(
                             modifier = GlanceModifier
@@ -206,10 +210,11 @@ class AverageGradesWidget : GlanceAppWidget() {
                 }
             } else {
                 LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                    items(snapshot.recentGrades, itemId = { it.id.hashCode().toLong() }) { grade ->
+                    items(snapshot.recentGrades, itemId = { stableWidgetItemId(it.id) }) { grade ->
                         RecentGradeRow(
                             context = context,
                             grade = grade,
+                            periodId = snapshot.periodId,
                             scheme = scheme,
                             darkTheme = darkTheme,
                             scale = scale,
@@ -225,6 +230,7 @@ class AverageGradesWidget : GlanceAppWidget() {
     private fun RecentGradeRow(
         context: Context,
         grade: Grade,
+        periodId: String?,
         scheme: GradeColorScheme,
         darkTheme: Boolean,
         scale: Float,
@@ -235,6 +241,7 @@ class AverageGradesWidget : GlanceAppWidget() {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(NotificationHelper.EXTRA_OPEN_SUBJECT_ID, grade.subjectId)
             putExtra(NotificationHelper.EXTRA_OPEN_SUBJECT_NAME, grade.subjectName)
+            periodId?.let { putExtra(NotificationHelper.EXTRA_OPEN_PERIOD_ID, it) }
         }
         Row(
             modifier = GlanceModifier

@@ -51,8 +51,8 @@ data class DayIndicator(
 )
 
 data class DiaryUiState(
-    val selectedDate: LocalDate = LocalDate.now(),
-    val today: LocalDate = LocalDate.now(),
+    val selectedDate: LocalDate = AppClock.today.value,
+    val today: LocalDate = AppClock.today.value,
     val weekDays: Int = 5,
     val showSunday: Boolean = false,
     val autoSwitchMinutes: Int = 17 * 60,
@@ -538,6 +538,13 @@ class DiaryViewModel(
             _previewAttachment.value = preview
         } else {
             Toast.makeText(appContext, "Файл не найден", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun saveDayNote(date: LocalDate, text: String) {
+        val studentId = uiState.value.activeStudentId.orEmpty()
+        viewModelScope.launch {
+            repository.saveLessonNote("day:$studentId:${date.toEpochDay()}", text, null)
         }
     }
 

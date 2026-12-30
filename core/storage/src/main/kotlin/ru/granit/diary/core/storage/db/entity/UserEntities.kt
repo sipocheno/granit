@@ -29,6 +29,8 @@ data class PersonalHomeworkEntity(
     val dateEpochDay: Long,
     val text: String,
     val createdAtEpochMillis: Long,
+    val isInProgress: Boolean = false,
+    val isHighPriority: Boolean = false,
 )
 
 /**

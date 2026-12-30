@@ -34,6 +34,8 @@ data class BackupPersonalHwItem(
     val dateEpochDay: Long,
     val text: String,
     val createdAt: Long,
+    val isInProgress: Boolean = false,
+    val isHighPriority: Boolean = false,
 )
 
 @Serializable

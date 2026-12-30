@@ -62,6 +62,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -398,94 +399,22 @@ fun LessonDetailsSheet(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    AssistChip(
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        },
-                        label = { Text(stringResource(R.string.ui_prikrepit_foto)) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                        },
-                    )
-                    notePhotos.forEach { photo ->
-                        AssistChip(
-                            onClick = { onOpenNotePhoto(photo) },
-                            label = { Text(photo.displayName, maxLines = 1) },
-                            trailingIcon = {
-                                IconButton(
-                                    onClick = { onDeleteNotePhoto(photo) },
-                                    modifier = Modifier.size(20.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Удалить фото", modifier = Modifier.size(14.dp))
-                                }
-                            },
+                LessonNotePhotosRow(
+                    notePhotos = notePhotos,
+                    onAttachClick = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                         )
-                    }
-                }
-                val zone = remember { ZoneId.systemDefault() }
-                val today18 = remember(lesson.id) {
-                    LocalDateTime.of(java.time.LocalDate.now(), LocalTime.of(18, 0))
-                        .atZone(zone).toInstant().toEpochMilli()
-                }
-                val tomorrow8 = remember(lesson.id) {
-                    LocalDateTime.of(java.time.LocalDate.now().plusDays(1), LocalTime.of(8, 0))
-                        .atZone(zone).toInstant().toEpochMilli()
-                }
-                val beforeLesson = remember(lesson.id) {
-                    LocalDateTime.of(lesson.date, lesson.startTime).minusMinutes(30)
-                        .atZone(zone).toInstant().toEpochMilli()
-                }
-                val nowMillis = System.currentTimeMillis()
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    FilterChip(
-                        selected = draftReminder == null,
-                        onClick = { draftReminder = null },
-                        label = { Text(stringResource(R.string.ui_bez_napominaniya)) },
-                    )
-                    if (today18 > nowMillis) {
-                        FilterChip(
-                            selected = draftReminder == today18,
-                            onClick = { draftReminder = today18 },
-                            label = { Text(stringResource(R.string.ui_segodnya_18_00)) },
-                        )
-                    }
-                    if (tomorrow8 > nowMillis) {
-                        FilterChip(
-                            selected = draftReminder == tomorrow8,
-                            onClick = { draftReminder = tomorrow8 },
-                            label = { Text(stringResource(R.string.ui_zavtra_08_00)) },
-                        )
-                    }
-                    if (beforeLesson > nowMillis) {
-                        FilterChip(
-                            selected = draftReminder == beforeLesson,
-                            onClick = { draftReminder = beforeLesson },
-                            label = { Text(stringResource(R.string.ui_za_30_min_do_uroka)) },
-                        )
-                    }
-                    FilterChip(
-                        selected = false,
-                        onClick = { showDatePicker = true },
-                        label = { Text(stringResource(R.string.ui_svoe_vremya)) },
-                    )
-                }
-                draftReminder?.let { millis ->
-                    val dt = Instant.ofEpochMilli(millis).atZone(zone).toLocalDateTime()
-                    Text(
-                        text = "Напомнит: ${DateFormatting.weekdayAndDate(dt.toLocalDate())} в ${DateFormatting.formatTime(dt.toLocalTime())}",
-                        style = MaterialTheme.typography.labelSmall.tabular(),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+                    },
+                    onOpenPhoto = onOpenNotePhoto,
+                    onDeletePhoto = onDeleteNotePhoto,
+                )
+                LessonReminderChips(
+                    lesson = lesson,
+                    draftReminder = draftReminder,
+                    onSelectReminder = { draftReminder = it },
+                    onPickCustomTime = { showDatePicker = true },
+                )
                 if (draftNote.trim() != noteText.trim() || draftReminder != reminderAtEpochMillis) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -558,9 +487,10 @@ fun LessonDetailsSheet(
     }
 
     if (showDatePicker) {
+        val todayForPicker by ru.granit.diary.data.AppClock.today.collectAsStateWithLifecycle()
         val localDateForPicker = draftReminder?.let {
             Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()
-        } ?: java.time.LocalDate.now()
+        } ?: todayForPicker
         val initialUtcMillis = localDateForPicker
             .atStartOfDay(ZoneId.of("UTC"))
             .toInstant()

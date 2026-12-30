@@ -36,7 +36,7 @@ object BackupZipHelper {
         onProgress: (percent: Int) -> Unit = {},
     ): ExportedFile {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_backup_${LocalDate.now()}.zip")
+        val file = File(dir, "granit_backup_${AppClock.today.value}.zip")
         val photos = LocalPhotoStore.listPhotoFiles(context)
         val totalItems = 1 + photos.size
         var done = 0

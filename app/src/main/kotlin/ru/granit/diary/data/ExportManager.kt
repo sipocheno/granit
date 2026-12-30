@@ -22,9 +22,12 @@ enum class WallpaperTheme(val label: String) {
     DARK("Тёмная"),
     LIGHT("Светлая"),
     AMOLED("AMOLED"),
+    AMOLED_GOLD("AMOLED Gold"),
     MATERIAL_YOU("Material You"),
     GRUVBOX_DARK("Gruvbox Dark"),
     GRUVBOX_LIGHT("Gruvbox Light"),
+    MONOSPACE_SLATE("Графит"),
+    WARM_PAPER("Бумага"),
 }
 
 data class WallpaperOptions(
@@ -91,7 +94,7 @@ object ExportManager {
 
     fun exportBackupJson(context: Context, json: String): ExportedFile {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_backup_${LocalDate.now()}.json")
+        val file = File(dir, "granit_backup_${AppClock.today.value}.json")
         file.writeText(json, Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, authority(context), file)
         return exportedFromUri(file, uri, "application/json", "Бэкап «Гранита» (JSON)")
@@ -213,10 +216,10 @@ object ExportManager {
             if (distribution.count1 > 0) append("     1: ${distribution.count1}")
         }
         canvas.drawText(distLine, 96f, 586f, mutedPaint)
-        canvas.drawText("Дневник «Гранит» · ${DateFormatting.weekdayAndDate(LocalDate.now())}", 64f, 672f, labelPaint)
+        canvas.drawText("Дневник «Гранит» · ${DateFormatting.weekdayAndDate(AppClock.today.value)}", 64f, 672f, labelPaint)
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_summary_${LocalDate.now()}.png")
+        val file = File(dir, "granit_summary_${AppClock.today.value}.png")
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
         bitmap.recycle()
         val uri = FileProvider.getUriForFile(context, authority(context), file)

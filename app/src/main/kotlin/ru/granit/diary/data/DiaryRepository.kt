@@ -181,6 +181,15 @@ interface DiaryRepository {
         date: LocalDate,
         text: String,
         existingId: String? = null,
+        isInProgress: Boolean = false,
+        isHighPriority: Boolean = false,
+    )
+
+    suspend fun updatePersonalHomeworkStatus(
+        studentId: String,
+        homework: Homework,
+        isInProgress: Boolean,
+        isHighPriority: Boolean,
     )
     suspend fun deletePersonalHomework(homeworkId: String)
 }
@@ -198,6 +207,30 @@ class DiaryRepositoryImpl(
     private val preferencesStore: UserPreferencesStore,
     private val portalRegistry: PortalRegistry,
 ) : DiaryRepository {
+
+    private val notesRepository = LessonNotesRepository(userDatabase)
+    private val attachmentsRepository = AttachmentsRepository(userDatabase)
+    private val homeworkRepository = HomeworkRepository(database, userDatabase, attachmentsRepository)
+    private val scheduleSyncService = ScheduleSyncService(
+        database = database,
+        userDatabase = userDatabase,
+        isFresh = ::isFresh,
+        recordSuccess = ::recordSyncSuccess,
+        recordError = ::recordSyncError,
+        detectChanges = ::detectScheduleChanges,
+        ttlWeekMs = TTL_WEEK_MS,
+    )
+    private val gradesSyncService = GradesSyncService(
+        database = database,
+        userDatabase = userDatabase,
+        preferencesStore = preferencesStore,
+        isFresh = ::isFresh,
+        recordSuccess = ::recordSyncSuccess,
+        recordError = ::recordSyncError,
+        applyWeights = { grade, overrides, workTypeWeights -> grade.applyWeights(overrides, workTypeWeights) },
+        ttlGradesMs = TTL_GRADES_MS,
+        ttlYearlyFinalsMs = TTL_YEARLY_FINALS_MS,
+    )
 
     override val sessionFlow: Flow<SessionCredentials?> = sessionStorage.sessionFlow
 
@@ -380,20 +413,16 @@ class DiaryRepositoryImpl(
         }
 
     override fun observeLessonNotes(): Flow<Map<String, String>> =
-        userDatabase.lessonNoteDao().observeAll().map { list ->
-            list.associate { it.lessonId to it.text }
-        }
+        notesRepository.observeLessonNotes()
 
     override fun observeLessonNoteEntities(): Flow<Map<String, LessonNoteEntity>> =
-        userDatabase.lessonNoteDao().observeAll().map { list ->
-            list.associateBy { it.lessonId }
-        }
+        notesRepository.observeLessonNoteEntities()
 
     override fun observePersonalAttachments(ownerKind: String, ownerId: String): Flow<List<PersonalAttachmentEntity>> =
-        userDatabase.personalAttachmentDao().observeForOwner(ownerKind, ownerId)
+        attachmentsRepository.observeForOwner(ownerKind, ownerId)
 
     override fun observeAllPersonalAttachments(): Flow<List<PersonalAttachmentEntity>> =
-        userDatabase.personalAttachmentDao().observeAll()
+        attachmentsRepository.observeAll()
 
     override fun observeScheduleChanges(studentId: String): Flow<List<ScheduleChangeEntity>> =
         userDatabase.scheduleChangeDao().observeChanges(studentId)
@@ -458,17 +487,7 @@ class DiaryRepositoryImpl(
             .map { list -> list.map { it.toDomain() } }
 
     override fun observeAllHomework(studentId: String): Flow<List<Homework>> =
-        combine(
-            database.homeworkDao().observeHomeworks(studentId),
-            userDatabase.userHomeworkDao().observePersonalHomeworks(studentId),
-            userDatabase.userHomeworkDao().observeChecks(),
-        ) { portalList, personalList, checks ->
-            val checkMap = checks.associate { it.homeworkId to it.isCompleted }
-            val mappedPortal = portalList.map { it.toDomain(checkMap[it.id] == true) }
-            val mappedPersonal = personalList.map { it.toDomain(checkMap[it.id] == true) }
-            (mappedPortal + mappedPersonal)
-                .sortedWith(compareBy<Homework> { it.date }.thenBy { it.subjectName })
-        }.flowOn(Dispatchers.Default)
+        homeworkRepository.observeAllHomework(studentId)
 
     override fun observeSubjects(studentId: String): Flow<List<SubjectOption>> =
         database.lessonDao().observeSubjects(studentId)
@@ -490,18 +509,11 @@ class DiaryRepositoryImpl(
     override suspend fun getLessonsInRange(studentId: String, from: LocalDate, to: LocalDate): List<Lesson> =
         observeLessonsInRange(studentId, from, to).firstOrNull().orEmpty()
 
-    override suspend fun getHomeworksForDate(studentId: String, date: LocalDate): List<Homework> {
-        val day = date.toEpochDay()
-        val portal = database.homeworkDao().getHomeworksSnapshot(studentId, day, day)
-        val personal = userDatabase.userHomeworkDao().getAllPersonalHomeworks(studentId).filter { it.dateEpochDay == day }
-        val checks = userDatabase.userHomeworkDao().getAllChecks().associate { it.homeworkId to it.isCompleted }
-        val combined = portal.map { it.toDomain(checks[it.id] == true) } +
-            personal.map { it.toDomain(checks[it.id] == true) }
-        return combined.filter { it.isMeaningful }.sortedBy { it.subjectName }
-    }
+    override suspend fun getHomeworksForDate(studentId: String, date: LocalDate): List<Homework> =
+        homeworkRepository.getHomeworksForDate(studentId, date)
 
     override suspend fun getNotesWithReminders(): List<LessonNoteEntity> =
-        userDatabase.lessonNoteDao().getNotesWithReminders()
+        notesRepository.getNotesWithReminders()
 
     override suspend fun saveSession(session: SessionCredentials) {
         sessionStorage.saveSession(session)
@@ -590,165 +602,35 @@ class DiaryRepositoryImpl(
         weekStart: LocalDate,
         force: Boolean,
         detectChanges: Boolean,
-    ): SyncWeekResult {
-        val monday = weekStart.with(DayOfWeek.MONDAY)
-        val sunday = monday.plusDays(6)
-        val key = "week:$studentId:$monday"
-        if (!force && isFresh(key, TTL_WEEK_MS)) {
-            val hasData = database.lessonDao().getLessonsInRange(studentId, monday.toEpochDay(), sunday.toEpochDay()).isNotEmpty()
-            if (hasData) return SyncWeekResult(error = null, skippedAsFresh = true)
-        }
-
-        val previousLessons = if (detectChanges) {
-            database.lessonDao().getLessonsInRange(studentId, monday.toEpochDay(), sunday.toEpochDay())
-                .map { it.toDomain() }
-        } else {
-            emptyList()
-        }
-
-        val result = activeSource().fetchSchedule(studentId, monday, sunday)
-        return when (result) {
-            is DiaryResult.Success -> {
-                val lessons = result.data
-                val changes = if (detectChanges && previousLessons.isNotEmpty()) {
-                    detectScheduleChanges(previousLessons, lessons)
-                } else {
-                    emptyList()
-                }
-                if (changes.isNotEmpty()) {
-                    val now = System.currentTimeMillis()
-                    val providerId = activeProvider().descriptor.id
-                    userDatabase.scheduleChangeDao().insertAll(
-                        changes.map { ch ->
-                            ScheduleChangeEntity(
-                                id = "${providerId}_${studentId}_${ch.date.toEpochDay()}_${ch.lessonNumber}_${ch.description.hashCode()}",
-                                studentId = studentId,
-                                dateEpochDay = ch.date.toEpochDay(),
-                                lessonNumber = ch.lessonNumber,
-                                subjectId = ch.subjectId,
-                                subjectName = ch.subjectName,
-                                description = ch.description,
-                                detectedAtEpochMillis = now,
-                                isRead = false,
-                            )
-                        },
-                    )
-                    userDatabase.scheduleChangeDao().deleteOlderThan(studentId, now - 14L * 24 * 60 * 60_000L)
-                }
-                database.lessonDao().replaceRange(
-                    studentId = studentId,
-                    fromEpochDay = monday.toEpochDay(),
-                    toEpochDay = sunday.toEpochDay(),
-                    items = lessons.map { it.toEntity(studentId) },
-                )
-                val nestedHomework = lessons.mapNotNull { it.homework }
-                if (nestedHomework.isNotEmpty()) {
-                    database.homeworkDao().insertHomeworks(
-                        nestedHomework.map { it.toEntity(studentId) },
-                    )
-                }
-                recordSyncSuccess(key)
-                SyncWeekResult(error = null, changes = changes)
-            }
-            is DiaryResult.Failure -> {
-                recordSyncError(result.error, key)
-                SyncWeekResult(error = result.error)
-            }
-        }
-    }
+    ): SyncWeekResult = scheduleSyncService.syncWeek(
+        provider = activeProvider(),
+        studentId = studentId,
+        weekStart = weekStart,
+        force = force,
+        detectChangesEnabled = detectChanges,
+    )
 
     override suspend fun syncGrades(
         studentId: String,
         period: Period,
         detectNewGrades: Boolean,
         force: Boolean,
-    ): SyncGradesResult {
-        val key = "grades:$studentId:${period.id}"
-        if (!force && isFresh(key, TTL_GRADES_MS)) {
-            return SyncGradesResult(error = null, newGrades = emptyList(), skippedAsFresh = true)
-        }
-        val provider = activeProvider()
-        val source = provider.remoteSource
-        val previousIds = if (detectNewGrades) {
-            database.gradeDao().getGradeIdsForPeriod(studentId, period.id).toSet()
-        } else {
-            emptySet()
-        }
-
-        val result = source.fetchGrades(studentId, period.id, period.startDate, period.endDate)
-        return when (result) {
-            is DiaryResult.Success -> {
-                val incoming = result.data
-                val prefs = preferencesStore.getPreferences()
-                val overrides = userDatabase.gradeWeightDao().getAll().associate { it.gradeId to it.weight }
-                val weightedIncoming = incoming.map { it.applyWeights(overrides, prefs.workTypeWeights) }
-                val newNumeric = if (detectNewGrades && previousIds.isNotEmpty()) {
-                    weightedIncoming.filter { it.id !in previousIds && it.isNumeric }
-                } else {
-                    emptyList()
-                }
-                val newRemarks = if (detectNewGrades && previousIds.isNotEmpty()) {
-                    weightedIncoming.filter { it.id !in previousIds && it.isRemark }
-                } else {
-                    emptyList()
-                }
-                database.gradeDao().deleteInRange(
-                    studentId = studentId,
-                    fromEpochDay = period.startDate.toEpochDay(),
-                    toEpochDay = period.endDate.toEpochDay(),
-                )
-                database.gradeDao().insertAll(
-                    items = incoming.map { it.toEntity(studentId, fallbackPeriodId = period.id) },
-                )
-                if (provider.descriptor.capabilities.supportsFinalGrades && !period.id.startsWith("arch_")) {
-                    val finalsResult = source.fetchFinalGrades(
-                        studentId = studentId,
-                        periodId = period.id,
-                        from = period.startDate,
-                        to = period.endDate,
-                    )
-                    if (finalsResult is DiaryResult.Success) {
-                        database.gradeDao().replaceFinalForPeriod(
-                            studentId = studentId,
-                            periodId = period.id,
-                            items = finalsResult.data.map { it.toEntity(studentId) },
-                        )
-                    }
-                }
-                recordSyncSuccess(key)
-                SyncGradesResult(error = null, newGrades = newNumeric, newRemarks = newRemarks)
-            }
-            is DiaryResult.Failure -> {
-                recordSyncError(result.error, key)
-                SyncGradesResult(error = result.error, newGrades = emptyList())
-            }
-        }
-    }
+    ): SyncGradesResult = gradesSyncService.syncGrades(
+        provider = activeProvider(),
+        studentId = studentId,
+        period = period,
+        detectNewGrades = detectNewGrades,
+        force = force,
+    )
 
     override suspend fun syncYearlyFinalGrades(
         studentId: String,
         force: Boolean,
-    ): DiaryResult<List<FinalGrade>> {
-        val key = "yearly_finals:$studentId"
-        if (!force && isFresh(key, TTL_PERIODS_MS)) {
-            return DiaryResult.Success(emptyList())
-        }
-        val provider = activeProvider()
-        if (!provider.descriptor.capabilities.supportsFinalGrades) {
-            return DiaryResult.Success(emptyList())
-        }
-        val result = provider.remoteSource.fetchYearlyFinalGrades(studentId)
-        if (result is DiaryResult.Success) {
-            database.gradeDao().replaceYearlyFinalGrades(
-                studentId = studentId,
-                items = result.data.map { it.toEntity(studentId) },
-            )
-            recordSyncSuccess(key)
-        } else if (result is DiaryResult.Failure) {
-            recordSyncError(result.error, key)
-        }
-        return result
-    }
+    ): DiaryResult<List<FinalGrade>> = gradesSyncService.syncYearlyFinalGrades(
+        provider = activeProvider(),
+        studentId = studentId,
+        force = force,
+    )
 
     override suspend fun syncHomework(
         studentId: String,
@@ -808,7 +690,7 @@ class DiaryRepositoryImpl(
         val periods = periodsResult.getOrNull().orEmpty().filter { it.type != PeriodType.VACATION }
         val periodsError = periodsResult.errorOrNull()
 
-        val monday = DateFormatting.mondayOf(LocalDate.now())
+        val monday = DateFormatting.mondayOf(AppClock.today.value)
         val weekError = syncWeek(studentId, monday, force = force).error
         syncWeek(studentId, monday.plusWeeks(1), force = force)
         syncWeek(studentId, monday.minusWeeks(1), force = force)
@@ -844,15 +726,8 @@ class DiaryRepositoryImpl(
         userDatabase.scheduleChangeDao().markAllRead(studentId)
     }
 
-    override suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean) {
-        userDatabase.userHomeworkDao().upsertCheck(
-            HomeworkCheckEntity(
-                homeworkId = homeworkId,
-                isCompleted = isCompleted,
-                updatedAtEpochMillis = System.currentTimeMillis(),
-            ),
-        )
-    }
+    override suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean) =
+        homeworkRepository.toggleCompleted(homeworkId, isCompleted)
 
     override suspend fun setGradeWeightOverride(gradeId: String, weight: Double) {
         val safeWeight = weight.coerceIn(0.5, 5.0)
@@ -865,56 +740,27 @@ class DiaryRepositoryImpl(
         )
     }
 
-    override suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long?) {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty() && reminderAtEpochMillis == null) {
-            userDatabase.lessonNoteDao().delete(lessonId)
-        } else {
-            userDatabase.lessonNoteDao().upsert(
-                LessonNoteEntity(
-                    lessonId = lessonId,
-                    text = trimmed,
-                    updatedAtEpochMillis = System.currentTimeMillis(),
-                    reminderAtEpochMillis = reminderAtEpochMillis,
-                ),
-            )
-        }
-    }
+    override suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long?) =
+        notesRepository.saveLessonNote(lessonId, text, reminderAtEpochMillis)
 
-    override suspend fun importLessonNotes(notes: List<LessonNoteEntity>) {
-        if (notes.isNotEmpty()) {
-            userDatabase.lessonNoteDao().upsertAll(notes)
-        }
-    }
+    override suspend fun importLessonNotes(notes: List<LessonNoteEntity>) =
+        notesRepository.importLessonNotes(notes)
 
     override suspend fun addPersonalAttachment(
         ownerKind: String,
         ownerId: String,
         localPath: String,
         displayName: String,
-    ) {
-        userDatabase.personalAttachmentDao().upsert(
-            PersonalAttachmentEntity(
-                id = "patt-${UUID.randomUUID()}",
-                ownerKind = ownerKind,
-                ownerId = ownerId,
-                localPath = localPath,
-                displayName = displayName,
-                createdAtEpochMillis = System.currentTimeMillis(),
-            ),
-        )
-    }
+    ) = attachmentsRepository.add(ownerKind, ownerId, localPath, displayName)
 
-    override suspend fun restorePersonalAttachment(entity: PersonalAttachmentEntity) {
-        userDatabase.personalAttachmentDao().upsert(entity)
-    }
+    override suspend fun restorePersonalAttachment(entity: PersonalAttachmentEntity) =
+        attachmentsRepository.restore(entity)
 
     override suspend fun getAttachmentsForOwner(ownerKind: String, ownerId: String): List<PersonalAttachmentEntity> =
-        userDatabase.personalAttachmentDao().getForOwner(ownerKind, ownerId)
+        attachmentsRepository.getForOwner(ownerKind, ownerId)
 
-    override suspend fun deletePersonalAttachment(id: String) {
-        userDatabase.personalAttachmentDao().delete(id)
-    }
+    override suspend fun deletePersonalAttachment(id: String) =
+        attachmentsRepository.delete(id)
 
     override suspend fun setBellProfileForDate(date: LocalDate, profileId: String?, studentId: String?) {
         val sid = studentId ?: getSession()?.selectedStudentId.orEmpty()
@@ -925,9 +771,8 @@ class DiaryRepositoryImpl(
         }
     }
 
-    override suspend fun movePersonalHomeworkToDate(homeworkId: String, newDate: LocalDate) {
-        userDatabase.userHomeworkDao().movePersonalHomeworkDate(homeworkId, newDate.toEpochDay())
-    }
+    override suspend fun movePersonalHomeworkToDate(homeworkId: String, newDate: LocalDate) =
+        homeworkRepository.movePersonalToDate(homeworkId, newDate)
 
     override suspend fun buildDiagnosticReport(studentId: String?): String {
         val meta = database.syncMetaDao().getMeta(GLOBAL_META_KEY)
@@ -983,7 +828,7 @@ class DiaryRepositoryImpl(
         previous: List<Lesson>,
         incoming: List<Lesson>,
     ): List<ScheduleChange> {
-        val today = LocalDate.now()
+        val today = AppClock.today.value
         val relevantRange = today..today.plusDays(6)
         val prevMap = previous.filter { it.date in relevantRange }.associateBy { it.date to it.number }
         val nextMap = incoming.filter { it.date in relevantRange }.associateBy { it.date to it.number }
@@ -1031,25 +876,21 @@ class DiaryRepositoryImpl(
         date: LocalDate,
         text: String,
         existingId: String?,
-    ) {
-        val id = existingId?.takeIf { it.isNotBlank() } ?: "personal-${UUID.randomUUID()}"
-        userDatabase.userHomeworkDao().upsertPersonalHomework(
-            PersonalHomeworkEntity(
-                id = id,
-                studentId = studentId,
-                subjectId = subjectId,
-                subjectName = subjectName,
-                dateEpochDay = date.toEpochDay(),
-                text = text.trim(),
-                createdAtEpochMillis = System.currentTimeMillis(),
-            ),
-        )
-    }
+        isInProgress: Boolean,
+        isHighPriority: Boolean,
+    ) = homeworkRepository.addPersonal(
+        studentId, subjectId, subjectName, date, text, existingId, isInProgress, isHighPriority,
+    )
 
-    override suspend fun deletePersonalHomework(homeworkId: String) {
-        userDatabase.userHomeworkDao().deletePersonalHomework(homeworkId)
-        userDatabase.personalAttachmentDao().deleteForOwner("homework", homeworkId)
-    }
+    override suspend fun updatePersonalHomeworkStatus(
+        studentId: String,
+        homework: Homework,
+        isInProgress: Boolean,
+        isHighPriority: Boolean,
+    ) = homeworkRepository.updatePersonalStatus(studentId, homework, isInProgress, isHighPriority)
+
+    override suspend fun deletePersonalHomework(homeworkId: String) =
+        homeworkRepository.deletePersonal(homeworkId)
 
     private suspend fun isFresh(key: String, ttlMillis: Long): Boolean {
         val meta = database.syncMetaDao().getMeta(key) ?: return false
@@ -1127,6 +968,7 @@ class DiaryRepositoryImpl(
         const val TTL_HOMEWORK_MS = 10 * 60_000L
         const val TTL_TEACHERS_MS = 6 * 60 * 60_000L
         const val TTL_PERIODS_MS = 6 * 60 * 60_000L
+        const val TTL_YEARLY_FINALS_MS = 12 * 60 * 60_000L
     }
 }
 

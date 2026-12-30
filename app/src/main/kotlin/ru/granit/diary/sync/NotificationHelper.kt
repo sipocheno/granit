@@ -23,6 +23,16 @@ import ru.granit.diary.widget.NextLessonSnapshot
 
 class NotificationHelper(private val context: Context) {
 
+    private val liveTimerNotifier by lazy {
+        LiveTimerNotifier(
+            context = context,
+            ensureChannels = ::ensureChannels,
+            canPostNotifications = ::canPostNotifications,
+            tabPendingIntent = ::tabPendingIntent,
+            safeNotify = ::safeNotify,
+        )
+    }
+
     fun ensureChannels() {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channels = listOf(
@@ -302,99 +312,22 @@ class NotificationHelper(private val context: Context) {
         safeNotify(notifId, n)
     }
 
-    fun canPostPromotedNotifications(): Boolean {
-        if (Build.VERSION.SDK_INT < 36) return false
-        return try {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val method = manager.javaClass.getMethod("canPostPromotedNotifications")
-            method.invoke(manager) as? Boolean ?: false
-        } catch (_: ReflectiveOperationException) {
-            false
-        }
-    }
-
-    private fun applyLiveProgressStyle(
-        builder: NotificationCompat.Builder,
-        progressPercent: Int,
-        accentColorArgb: Int,
-    ) {
-        val safeProgress = progressPercent.coerceIn(0, 100)
-        if (Build.VERSION.SDK_INT >= 36) {
-            val style = NotificationCompat.ProgressStyle()
-                .setStyledByProgress(true)
-                .setProgress(safeProgress)
-            if (safeProgress > 0) {
-                style.addProgressSegment(
-                    NotificationCompat.ProgressStyle.Segment(safeProgress)
-                        .setColor(accentColorArgb),
-                )
-            }
-            if (safeProgress < 100) {
-                style.addProgressSegment(
-                    NotificationCompat.ProgressStyle.Segment(100 - safeProgress)
-                        .setColor(0xFFE2E8F0.toInt()),
-                )
-            }
-            builder.setStyle(style)
-            try {
-                val method = builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-                method.invoke(builder, true)
-            } catch (_: ReflectiveOperationException) {
-            }
-        } else {
-            builder.setProgress(100, safeProgress, false)
-        }
-    }
+    fun canPostPromotedNotifications(): Boolean = liveTimerNotifier.canPostPromotedNotifications()
 
     fun updateLessonTimerNotification(
         snapshot: NextLessonSnapshot,
         progressPercent: Int?,
         accentColorArgb: Int = 0xFF2563EB.toInt(),
-    ) {
-        if (!canPostNotifications()) return
-        ensureChannels()
-        val builder = NotificationCompat.Builder(context, CHANNEL_LESSON_TIMER_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(snapshot.title)
-            .setContentText(listOf(snapshot.subtitle, snapshot.statusText).filter { it.isNotBlank() }.joinToString(" · "))
-            .setColor(accentColorArgb)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setContentIntent(tabPendingIntent(NOTIFICATION_ID_LESSON_TIMER, TAB_DIARY))
-
-        if (progressPercent != null) {
-            applyLiveProgressStyle(builder, progressPercent, accentColorArgb)
-        }
-        safeNotify(NOTIFICATION_ID_LESSON_TIMER, builder.build())
-    }
+    ) = liveTimerNotifier.updateLessonTimerNotification(snapshot, progressPercent, accentColorArgb)
 
     fun updatePomodoroNotification(
         subjectName: String,
         remainingText: String,
         progressPercent: Int,
         accentColorArgb: Int = 0xFF16A34A.toInt(),
-    ) {
-        if (!canPostNotifications()) return
-        ensureChannels()
-        val builder = NotificationCompat.Builder(context, CHANNEL_LESSON_TIMER_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Помодоро · $subjectName")
-            .setContentText("Осталось $remainingText")
-            .setColor(accentColorArgb)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setContentIntent(tabPendingIntent(NOTIFICATION_ID_POMODORO, TAB_HOMEWORK))
-        applyLiveProgressStyle(builder, progressPercent, accentColorArgb)
-        safeNotify(NOTIFICATION_ID_POMODORO, builder.build())
-    }
+    ) = liveTimerNotifier.updatePomodoroNotification(subjectName, remainingText, progressPercent, accentColorArgb)
 
-    fun cancelPomodoroNotification() {
-        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_POMODORO)
-    }
+    fun cancelPomodoroNotification() = liveTimerNotifier.cancelPomodoroNotification()
 
     private fun safeNotify(id: Int, notification: android.app.Notification) {
         if (!canPostNotifications()) return
@@ -404,9 +337,7 @@ class NotificationHelper(private val context: Context) {
         }
     }
 
-    fun cancelLessonTimerNotification() {
-        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_LESSON_TIMER)
-    }
+    fun cancelLessonTimerNotification() = liveTimerNotifier.cancelLessonTimerNotification()
 
     private fun tabPendingIntent(requestCode: Int, tab: String): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -489,6 +420,7 @@ class NotificationHelper(private val context: Context) {
         const val ACTION_SEARCH = "search"
         const val EXTRA_OPEN_SUBJECT_ID = "extra_open_subject_id"
         const val EXTRA_OPEN_SUBJECT_NAME = "extra_open_subject_name"
+        const val EXTRA_OPEN_PERIOD_ID = "extra_open_period_id"
         const val TAB_DIARY = "diary"
         const val TAB_GRADES = "grades"
         const val TAB_HOMEWORK = "homework"
