@@ -100,19 +100,36 @@ class SpbApiClient internal constructor(
     override suspend fun fetchPeriods(studentId: String): DiaryResult<List<Period>> {
         val groupId = resolveGroupId(studentId)
         if (!groupId.isNullOrBlank()) {
-            val result = executeJsonGet(
-                path = SpbEndpoints.PERIODS,
-                params = listOf(
-                    "p_group_ids[]" to groupId,
-                    "p_page" to "1",
-                ),
-                parser = SpbMappers::parsePeriodsJson,
-            )
-            if (result is DiaryResult.Success && result.data.isNotEmpty()) {
-                return result
+            val allPeriods = mutableListOf<Period>()
+            var page = 1
+            var totalPages = 1
+            while (page <= totalPages && page <= MAX_PERIOD_PAGES) {
+                var pageTotal = 1
+                val result = executeJsonGet(
+                    path = SpbEndpoints.PERIODS,
+                    params = listOf(
+                        "p_group_ids[]" to groupId,
+                        "p_page" to page.toString(),
+                    ),
+                    parser = { raw ->
+                        pageTotal = SpbMappers.extractTotalPages(raw)
+                        SpbMappers.parsePeriodsJson(raw)
+                    },
+                )
+                when (result) {
+                    is DiaryResult.Success -> {
+                        allPeriods += result.data
+                        totalPages = pageTotal
+                    }
+                    is DiaryResult.Failure -> {
+                        if (result.error is DiaryError.SessionExpired) return result
+                        break
+                    }
+                }
+                page++
             }
-            if (result is DiaryResult.Failure && result.error is DiaryError.SessionExpired) {
-                return result
+            if (allPeriods.isNotEmpty()) {
+                return DiaryResult.Success(allPeriods.distinctBy { it.id })
             }
         }
         return DiaryResult.Success(buildFallbackPeriods(LocalDate.now()))
@@ -447,6 +464,8 @@ class SpbApiClient internal constructor(
     }
 
     companion object {
+        private const val MAX_PERIOD_PAGES = 5
+
         fun defaultHttpClient(): HttpClient = HttpClient(OkHttp) {
             followRedirects = false
             expectSuccess = false

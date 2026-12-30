@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "c650108ffcdf0e5ab3fa332306536dc7",
+    "identityHash": "36b55bd4046d9c5aaa25663e55b970bf",
     "entities": [
       {
         "tableName": "homework_checks",
@@ -315,7 +315,7 @@
       },
       {
         "tableName": "bell_profile_dates",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`dateEpochDay` INTEGER NOT NULL, `profileId` TEXT NOT NULL, PRIMARY KEY(`dateEpochDay`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`dateEpochDay` INTEGER NOT NULL, `profileId` TEXT NOT NULL, `studentId` TEXT NOT NULL, PRIMARY KEY(`studentId`, `dateEpochDay`))",
         "fields": [
           {
             "fieldPath": "dateEpochDay",
@@ -328,11 +328,18 @@
             "columnName": "profileId",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "studentId",
+            "columnName": "studentId",
+            "affinity": "TEXT",
+            "notNull": true
           }
         ],
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
+            "studentId",
             "dateEpochDay"
           ]
         }
@@ -340,7 +347,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c650108ffcdf0e5ab3fa332306536dc7')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '36b55bd4046d9c5aaa25663e55b970bf')"
     ]
   }
 }

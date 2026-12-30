@@ -22,6 +22,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.EventNote
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
@@ -69,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -99,19 +103,29 @@ fun DiaryScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshOnResume()
     }
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    LaunchedEffect(state.undoNotice) {
+        val notice = state.undoNotice ?: return@LaunchedEffect
+        val res = snackbarHostState.showSnackbar(
+            message = notice,
+            actionLabel = "Отменить",
+            duration = androidx.compose.material3.SnackbarDuration.Short,
+        )
+        if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+            viewModel.undoDelete()
+        } else {
+            viewModel.consumeUndoNotice()
+        }
+    }
     LaunchedEffect(state.updateStatusMessage) {
         val msg = state.updateStatusMessage ?: return@LaunchedEffect
         android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
         viewModel.consumeUpdateStatusMessage()
     }
-    val liveNowTime by produceState(initialValue = LocalTime.now()) {
-        while (true) {
-            delay(30_000L)
-            value = LocalTime.now()
-        }
-    }
-    val pageDates = remember(state.showSunday) {
-        val today = LocalDate.now()
+    val liveNowTime by ru.granit.diary.data.AppClock.nowTime.collectAsStateWithLifecycle()
+    val liveToday by ru.granit.diary.data.AppClock.today.collectAsStateWithLifecycle()
+    val pageDates = remember(state.showSunday, liveToday) {
+        val today = liveToday
         val start = if (!state.showSunday && today.dayOfWeek == java.time.DayOfWeek.SUNDAY) {
             today.plusDays(1)
         } else {
@@ -169,8 +183,11 @@ fun DiaryScreen(
     }
 
     var isChangesSheetOpen by remember { mutableStateOf(false) }
+    var isImportantWorksOpen by remember { mutableStateOf(false) }
+    var isWeekGridOpen by remember { mutableStateOf(false) }
 
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -181,6 +198,9 @@ fun DiaryScreen(
                         Text(
                             text = DateFormatting.monthTitle(visibleDate),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = stringResource(
@@ -189,6 +209,9 @@ fun DiaryScreen(
                             ),
                             style = MaterialTheme.typography.labelSmall.tabular(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -199,7 +222,15 @@ fun DiaryScreen(
                             ?: state.students.first()
                         Box {
                             TextButton(onClick = { studentMenuOpen = true }) {
-                                Text(activeStudent.shortName.ifBlank { activeStudent.fullName.substringBefore(" ") }, maxLines = 1)
+                                val firstName = activeStudent.shortName
+                                    .ifBlank { activeStudent.fullName }
+                                    .substringBefore(" ")
+                                Text(
+                                    text = firstName,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                                 Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
                             DropdownMenu(
@@ -255,36 +286,70 @@ fun DiaryScreen(
                         }
                     }
                     val dayLessonsForShare = state.lessonsByDate[visibleDate].orEmpty()
-                    if (dayLessonsForShare.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                val text = buildString {
-                                    appendLine("Расписание на ${DateFormatting.weekdayAndDate(visibleDate)}:")
-                                    dayLessonsForShare.sortedBy { it.number }.forEach { l ->
-                                        val time = "${DateFormatting.formatTime(l.startTime)}–${DateFormatting.formatTime(l.endTime)}"
-                                        val room = l.room?.let { " (каб. $it)" }.orEmpty()
-                                        val hw = l.homework?.takeIf { it.isMeaningful }?.let { " — ДЗ: ${it.text}" }.orEmpty()
-                                        appendLine("${l.number}. $time · ${l.subjectName}$room$hw")
-                                    }
-                                }.trim()
-                                val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(android.content.Intent.EXTRA_TEXT, text)
-                                }
-                                try {
-                                    context.startActivity(android.content.Intent.createChooser(share, "Поделиться расписанием"))
-                                } catch (_: Exception) {
-                                }
-                            },
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = "Поделиться расписанием")
+                    var overflowOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { overflowOpen = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Ещё действия",
+                            )
                         }
-                    }
-                    IconButton(onClick = viewModel::openSearch) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Поиск",
-                        )
+                        DropdownMenu(
+                            expanded = overflowOpen,
+                            onDismissRequest = { overflowOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.shortcut_search_long)) },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                onClick = {
+                                    overflowOpen = false
+                                    viewModel.openSearch()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.ui_kontrolnye_i_vazhnye_raboty)) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.EventNote, contentDescription = null) },
+                                onClick = {
+                                    overflowOpen = false
+                                    viewModel.loadUpcomingImportantWorks()
+                                    isImportantWorksOpen = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.ui_setka_nedeli_pn_sb)) },
+                                leadingIcon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null) },
+                                onClick = {
+                                    overflowOpen = false
+                                    isWeekGridOpen = true
+                                },
+                            )
+                            if (dayLessonsForShare.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.ui_podelitsya_raspisaniem)) },
+                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        val text = buildString {
+                                            appendLine("Расписание на ${DateFormatting.weekdayAndDate(visibleDate)}:")
+                                            dayLessonsForShare.sortedBy { it.number }.forEach { l ->
+                                                val time = "${DateFormatting.formatTime(l.startTime)}–${DateFormatting.formatTime(l.endTime)}"
+                                                val room = l.room?.let { " (каб. $it)" }.orEmpty()
+                                                val hw = l.homework?.takeIf { it.isMeaningful }?.let { " — ДЗ: ${it.text}" }.orEmpty()
+                                                appendLine("${l.number}. $time · ${l.subjectName}$room$hw")
+                                            }
+                                        }.trim()
+                                        val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                                        }
+                                        try {
+                                            context.startActivity(android.content.Intent.createChooser(share, "Поделиться расписанием"))
+                                        } catch (_: Exception) {
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(
@@ -331,6 +396,7 @@ fun DiaryScreen(
                 error = state.syncError,
                 lastSyncEpochMillis = state.lastSyncEpochMillis,
                 onReLogin = onOpenAuth,
+                sessionExpiredHint = state.sessionExpiredHint,
             )
 
             state.availableUpdate?.let { update ->
@@ -359,13 +425,13 @@ fun DiaryScreen(
                             val progress = state.updateDownloadProgress
                             if (progress == null) {
                                 TextButton(onClick = viewModel::skipUpdate) {
-                                    Text("Пропустить")
+                                    Text(stringResource(R.string.ui_propustit))
                                 }
                                 TextButton(onClick = viewModel::dismissUpdate) {
-                                    Text("Позже")
+                                    Text(stringResource(R.string.ui_pozzhe))
                                 }
                                 TextButton(onClick = viewModel::downloadAndInstallUpdate) {
-                                    Text("Обновить", fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.ui_obnovit), fontWeight = FontWeight.Bold)
                                 }
                             } else {
                                 Text(
@@ -374,7 +440,7 @@ fun DiaryScreen(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                                 TextButton(onClick = viewModel::cancelUpdateDownload) {
-                                    Text("Отмена")
+                                    Text(stringResource(R.string.action_cancel))
                                 }
                             }
                         }
@@ -382,6 +448,13 @@ fun DiaryScreen(
                             LinearProgressIndicator(
                                 progress = { progress / 100f },
                                 modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (!update.hasSha256) {
+                            Text(
+                                text = stringResource(R.string.ui_vnimanie_sha_256_otsutstvuet_v_reliz),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
                             )
                         }
                     }
@@ -417,7 +490,7 @@ fun DiaryScreen(
                                 .weight(1f)
                                 .fillMaxHeight(),
                         ) { page ->
-                            val pageDate = pageDates.getOrNull(page) ?: LocalDate.now()
+                            val pageDate = pageDates.getOrNull(page) ?: liveToday
                             val lessons = state.lessonsByDate[pageDate].orEmpty()
 
                             if (lessons.isEmpty()) {
@@ -539,7 +612,7 @@ fun DiaryScreen(
                                         OutlinedTextField(
                                             value = wideDraftNote,
                                             onValueChange = { wideDraftNote = it },
-                                            label = { Text("Личная заметка") },
+                                            label = { Text(stringResource(R.string.ui_lichnaya_zametka)) },
                                             minLines = 2,
                                             maxLines = 5,
                                             shape = RoundedCornerShape(12.dp),
@@ -619,66 +692,49 @@ fun DiaryScreen(
         )
     }
 
-    if (isChangesSheetOpen) {
-        val changesSheetState = rememberBottomSheetState(
-            SheetValue.Hidden,
-            setOf(SheetValue.Hidden, SheetValue.Expanded),
+    if (isImportantWorksOpen) {
+        ImportantWorksSheet(
+            items = state.upcomingImportantWorks,
+            onSelectDate = { date ->
+                isImportantWorksOpen = false
+                viewModel.selectDate(date)
+            },
+            onScheduleDayBeforeReminder = viewModel::scheduleDayBeforeReminder,
+            onDismiss = { isImportantWorksOpen = false },
         )
-        ModalBottomSheet(
-            onDismissRequest = { isChangesSheetOpen = false },
-            sheetState = changesSheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.diary_changes_title),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                )
-                if (state.scheduleChanges.isEmpty()) {
-                    ru.granit.diary.ui.components.EmptyStateCard(
-                        title = stringResource(R.string.diary_changes_empty),
-                    )
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        items(state.scheduleChanges, key = { it.id }, contentType = { "schedule_change" }) { change ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    isChangesSheetOpen = false
-                                    viewModel.selectDate(LocalDate.ofEpochDay(change.dateEpochDay))
-                                },
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = "${DateFormatting.weekdayAndDate(LocalDate.ofEpochDay(change.dateEpochDay))} · ${change.lessonNumber}-й урок",
-                                        style = MaterialTheme.typography.labelSmall.tabular(),
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Text(
-                                        text = change.description,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+    }
+
+    if (isWeekGridOpen) {
+        val monday = DateFormatting.mondayOf(visibleDate)
+        val weekMap = remember(state.lessonsByDate, monday) {
+            (0 until 6).associate { offset ->
+                val d = monday.plusDays(offset.toLong())
+                d to state.lessonsByDate[d].orEmpty()
             }
         }
+        val changedKeys = remember(state.scheduleChanges) {
+            state.scheduleChanges.map { it.dateEpochDay to it.lessonNumber }.toSet()
+        }
+        PermanentScheduleSheet(
+            weekLessonsByDate = weekMap,
+            changedLessonKeys = changedKeys,
+            onSelectDate = { date ->
+                isWeekGridOpen = false
+                viewModel.selectDate(date)
+            },
+            onDismiss = { isWeekGridOpen = false },
+        )
+    }
+
+    if (isChangesSheetOpen) {
+        ScheduleChangesSheet(
+            changes = state.scheduleChanges,
+            onSelectDate = { date ->
+                isChangesSheetOpen = false
+                viewModel.selectDate(date)
+            },
+            onDismiss = { isChangesSheetOpen = false },
+        )
     }
 
     state.previewAttachment?.let { preview ->
@@ -689,54 +745,6 @@ fun DiaryScreen(
     }
 
     WhatsNewDialogIfUpgraded()
-}
-
-@Composable
-private fun WhatsNewDialogIfUpgraded() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val currentVersion = ru.granit.diary.BuildConfig.VERSION_NAME
-    var visible by remember {
-        val sp = context.getSharedPreferences("granit_whats_new", android.content.Context.MODE_PRIVATE)
-        val lastSeen = sp.getString("last_seen_version", null)
-        if (lastSeen == null) {
-            sp.edit { putString("last_seen_version", currentVersion) }
-            mutableStateOf(false)
-        } else {
-            mutableStateOf(lastSeen != currentVersion)
-        }
-    }
-    if (!visible) return
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = {
-            context.getSharedPreferences("granit_whats_new", android.content.Context.MODE_PRIVATE)
-                .edit { putString("last_seen_version", currentVersion) }
-            visible = false
-        },
-        title = { Text("Что нового в v$currentVersion") },
-        text = {
-            Text(
-                text = buildString {
-                    appendLine("• Автопроверка и установка обновлений с проверкой SHA-256")
-                    appendLine("• Экспорт и восстановление сессии с паролем (AES-256-GCM)")
-                    appendLine("• Сохранение состояния вкладок и NavigationRail на планшетах")
-                    appendLine("• Расписание в PDF, подсветка контрольных и кнопка «В календарь»")
-                    appendLine("• Обмен конфигом звонков/весов, заметки в Markdown и ZIP-бэкап с фото")
-                    appendLine("• Поиск в ДЗ и оценках, undo удаления, шаринг дня и прогресс в виджете")
-                    appendLine("• Темы обоев Gruvbox, тихие часы на уроках и тестовое уведомление")
-                }.trim(),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    context.getSharedPreferences("granit_whats_new", android.content.Context.MODE_PRIVATE)
-                        .edit { putString("last_seen_version", currentVersion) }
-                    visible = false
-                },
-            ) { Text("Понятно") }
-        },
-    )
 }
 
 @Composable

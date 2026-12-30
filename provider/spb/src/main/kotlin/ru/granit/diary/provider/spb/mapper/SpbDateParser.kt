@@ -4,6 +4,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import ru.granit.diary.core.model.contract.ParseDiagnostics
 
 /**
  * Парсинг дат, времени и дефолтного расписания звонков для ответов портала СПб.
@@ -22,6 +23,10 @@ internal object SpbDateParser {
         return runCatching { LocalDate.parse(cleaned, DMY_FORMAT) }.getOrNull()
             ?: runCatching { LocalDate.parse(cleaned, ISO_FORMAT) }.getOrNull()
             ?: runCatching { LocalDate.parse(cleaned, DMY_SHORT_FORMAT) }.getOrNull()
+            ?: run {
+                ParseDiagnostics.report("SpbDateParser", "date", "UnparseableDateFormat")
+                null
+            }
     }
 
     fun parseTime(raw: String?): LocalTime? {
@@ -38,6 +43,10 @@ internal object SpbDateParser {
         }
         return runCatching { LocalTime.parse(timePart.take(5), TIME_HM) }.getOrNull()
             ?: runCatching { LocalTime.parse(timePart.take(8), TIME_HMS) }.getOrNull()
+            ?: run {
+                ParseDiagnostics.report("SpbDateParser", "time", "UnparseableTimeFormat")
+                null
+            }
     }
 
     fun defaultStartTime(lessonNumber: Int): LocalTime = when (lessonNumber) {

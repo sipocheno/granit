@@ -3,6 +3,7 @@ package ru.granit.diary.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -12,6 +13,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -32,6 +34,15 @@ import ru.granit.diary.MainActivity
  * Компактный виджет рабочего стола «Ближайший урок» (Jetpack Glance Material 3).
  */
 class NextLessonWidget : GlanceAppWidget() {
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(120.dp, 60.dp),   // 2×1
+            DpSize(140.dp, 120.dp),  // 2×2
+            DpSize(250.dp, 60.dp),   // 4×1
+            DpSize(250.dp, 120.dp),  // 4×2
+        ),
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val cfg = WidgetDataReader.loadInstanceConfig(context, id)
@@ -68,6 +79,10 @@ class NextLessonWidget : GlanceAppWidget() {
     ) {
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (!snapshot.subjectId.isNullOrBlank() && !snapshot.subjectName.isNullOrBlank()) {
+                putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_SUBJECT_ID, snapshot.subjectId)
+                putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_SUBJECT_NAME, snapshot.subjectName)
+            }
         }
 
         Column(

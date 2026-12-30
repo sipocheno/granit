@@ -36,6 +36,7 @@ fun StatusBanner(
     lastSyncEpochMillis: Long?,
     onReLogin: () -> Unit,
     modifier: Modifier = Modifier,
+    sessionExpiredHint: String? = null,
 ) {
     AnimatedVisibility(visible = error != null, modifier = modifier) {
         if (error == null) return@AnimatedVisibility
@@ -57,7 +58,7 @@ fun StatusBanner(
         }
 
         val message = when (error) {
-            DiaryError.SessionExpired -> stringResource(R.string.status_session_expired)
+            DiaryError.SessionExpired -> sessionExpiredHint ?: stringResource(R.string.status_session_expired)
             DiaryError.NetworkUnavailable -> {
                 val base = stringResource(R.string.status_offline)
                 if (lastSyncEpochMillis != null) {

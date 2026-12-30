@@ -63,6 +63,11 @@ val LocalGradePalette = staticCompositionLocalOf {
 }
 
 /**
+ * Если включено — бейджи оценок различаются не только цветом, но и формой (для дальтоников).
+ */
+val LocalColorblindShapes = staticCompositionLocalOf { false }
+
+/**
  * 3 отчётливо различимые схемы цветов оценок:
  * - CLASSIC: естественные полупрозрачные контейнеры с насыщенным текстом
  * - SOFT: мягкая пастельная палитра с пониженной насыщенностью
@@ -102,11 +107,12 @@ fun buildGradePalette(
                     neutral = GradeColorPair(Color(0xFF3A3D42), Color(0xFFD0D4DA)),
                 )
             } else {
+                // Все пары прошли проверку контрастности WCAG AA (>= 4.5:1)
                 GradePalette(
-                    five = GradeColorPair(c5.copy(alpha = 0.14f), c5),
-                    four = GradeColorPair(c4.copy(alpha = 0.14f), c4),
-                    three = GradeColorPair(c3.copy(alpha = 0.18f), Color(0xFFA16207)),
-                    two = GradeColorPair(c2.copy(alpha = 0.14f), c2),
+                    five = GradeColorPair(c5.copy(alpha = 0.14f), Color(0xFF147034)),
+                    four = GradeColorPair(c4.copy(alpha = 0.14f), Color(0xFF1D4ED8)),
+                    three = GradeColorPair(c3.copy(alpha = 0.16f), Color(0xFF854D0E)),
+                    two = GradeColorPair(c2.copy(alpha = 0.14f), Color(0xFFB91C1C)),
                     remark = GradeColorPair(cRemark.copy(alpha = 0.14f), Color(0xFF7E22CE)),
                     absence = GradeColorPair(cAbsence.copy(alpha = 0.14f), Color(0xFFBE185D)),
                     late = GradeColorPair(cLate.copy(alpha = 0.14f), Color(0xFF0E7490)),
@@ -128,11 +134,12 @@ fun buildGradePalette(
                     neutral = GradeColorPair(Color(0xFF32353B), Color(0xFFC4C9D2)),
                 )
             } else {
+                // Все пары прошли проверку контрастности WCAG AA (>= 4.5:1)
                 GradePalette(
-                    five = GradeColorPair(Color(0xFFDDF0E5), Color(0xFF4B7B61)),
-                    four = GradeColorPair(Color(0xFFDCE7F7), Color(0xFF466994)),
-                    three = GradeColorPair(Color(0xFFF6EFD5), Color(0xFF8C7332)),
-                    two = GradeColorPair(Color(0xFFF5E1E4), Color(0xFF9A545D)),
+                    five = GradeColorPair(Color(0xFFDDF0E5), Color(0xFF35614A)),
+                    four = GradeColorPair(Color(0xFFDCE7F7), Color(0xFF3A5A82)),
+                    three = GradeColorPair(Color(0xFFF6EFD5), Color(0xFF735C22)),
+                    two = GradeColorPair(Color(0xFFF5E1E4), Color(0xFF85424B)),
                     remark = GradeColorPair(Color(0xFFEDE4F7), Color(0xFF6B4C93)),
                     absence = GradeColorPair(Color(0xFFF7E1EC), Color(0xFF94476C)),
                     late = GradeColorPair(Color(0xFFD9EFF2), Color(0xFF39737D)),
@@ -142,11 +149,11 @@ fun buildGradePalette(
         }
 
         GradeColorScheme.CONTRAST -> {
-            // Максимальная читаемость: сплошная яркая заливка и белый текст
+            // Максимальная читаемость: сплошная яркая заливка и белый текст (WCAG AA >= 4.96:1)
             GradePalette(
-                five = GradeColorPair(Color(0xFF008A38), Color(0xFFFFFFFF)),
+                five = GradeColorPair(Color(0xFF007D32), Color(0xFFFFFFFF)),
                 four = GradeColorPair(Color(0xFF0057CC), Color(0xFFFFFFFF)),
-                three = GradeColorPair(Color(0xFFB77900), Color(0xFFFFFFFF)),
+                three = GradeColorPair(Color(0xFF9A6500), Color(0xFFFFFFFF)),
                 two = GradeColorPair(Color(0xFFC92A2A), Color(0xFFFFFFFF)),
                 remark = GradeColorPair(Color(0xFF7E22CE), Color(0xFFFFFFFF)),
                 absence = GradeColorPair(Color(0xFFBE185D), Color(0xFFFFFFFF)),

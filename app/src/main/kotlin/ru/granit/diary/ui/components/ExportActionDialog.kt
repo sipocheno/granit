@@ -48,7 +48,7 @@ fun ExportActionDialog(
                 )
                 if (exported.isImage && onSetWallpaper != null) {
                     Text(
-                        text = "Установить как обои:",
+                        text = stringResource(R.string.ui_ustanovit_kak_oboi),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -58,17 +58,17 @@ fun ExportActionDialog(
                     ) {
                         AssistChip(
                             onClick = { onSetWallpaper(WallpaperManager.FLAG_LOCK) },
-                            label = { Text("Блокировка") },
+                            label = { Text(stringResource(R.string.ui_blokirovka)) },
                         )
                         AssistChip(
                             onClick = { onSetWallpaper(WallpaperManager.FLAG_SYSTEM) },
-                            label = { Text("Рабочий стол") },
+                            label = { Text(stringResource(R.string.ui_rabochiy_stol)) },
                         )
                         AssistChip(
                             onClick = {
                                 onSetWallpaper(WallpaperManager.FLAG_LOCK or WallpaperManager.FLAG_SYSTEM)
                             },
-                            label = { Text("Оба экрана") },
+                            label = { Text(stringResource(R.string.ui_oba_ekrana)) },
                         )
                     }
                 }
@@ -85,7 +85,7 @@ fun ExportActionDialog(
                     Text(stringResource(R.string.action_cancel))
                 }
                 TextButton(onClick = onShare) {
-                    Text("Поделиться")
+                    Text(stringResource(R.string.ui_podelitsya))
                 }
             }
         },

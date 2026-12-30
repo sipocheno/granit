@@ -45,10 +45,11 @@ object LessonAlarmScheduler : KoinComponent {
             }
         }.filter { it.isAfter(now) }.sorted()
 
+        val midnightBoundary = LocalDateTime.of(today.plusDays(1), LocalTime.of(0, 0, 5))
         val nextTriggerDateTime = if (boundaries.isNotEmpty()) {
             LocalDateTime.of(today, boundaries.first()).plusSeconds(2)
         } else {
-            LocalDateTime.of(today.plusDays(1), LocalTime.of(7, 30))
+            midnightBoundary
         }
         val triggerMillis = nextTriggerDateTime
             .atZone(ZoneId.systemDefault())
@@ -78,7 +79,11 @@ object LessonAlarmScheduler : KoinComponent {
         val snap = WidgetDataReader.loadNextLesson()
         val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
         if (snap.isInProgress || progress != null) {
-            notificationHelper.updateLessonTimerNotification(snap, progress)
+            notificationHelper.updateLessonTimerNotification(
+                snapshot = snap,
+                progressPercent = progress,
+                accentColorArgb = prefs.lessonTimerAccentArgb,
+            )
         } else {
             notificationHelper.cancelLessonTimerNotification()
         }
@@ -161,28 +166,35 @@ class BootCompletedReceiver : BroadcastReceiver(), KoinComponent {
     private val preferencesStore: UserPreferencesStore by inject()
 
     override fun onReceive(context: Context, intent: Intent?) {
-        val action = intent?.action
-        if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val action = intent?.action ?: return
+        val isBootOrUpdate = action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED
+        val isWidgetRefreshEvent = action == Intent.ACTION_DATE_CHANGED ||
+            action == Intent.ACTION_TIME_CHANGED ||
+            action == Intent.ACTION_TIMEZONE_CHANGED
+        if (!isBootOrUpdate && !isWidgetRefreshEvent) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val prefs = preferencesStore.getPreferences()
-                SyncScheduler.schedule(context, prefs.notificationsEnabled, prefs.syncIntervalMinutes)
-                EveningDigestScheduler.schedule(context, prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
-                LessonAlarmScheduler.scheduleNext(context)
-                val now = System.currentTimeMillis()
-                repository.getNotesWithReminders()
-                    .forEach { note ->
-                        val triggerAt = note.reminderAtEpochMillis ?: return@forEach
-                        if (triggerAt > now) {
-                            LessonNoteReminderScheduler.schedule(
-                                context = context,
-                                lessonId = note.lessonId,
-                                text = note.text,
-                                triggerAtMillis = triggerAt,
-                            )
+                WidgetUpdater.refreshAll(context.applicationContext)
+                LessonAlarmScheduler.scheduleNext(context.applicationContext)
+                if (isBootOrUpdate) {
+                    val prefs = preferencesStore.getPreferences()
+                    SyncScheduler.schedule(context, prefs.notificationsEnabled, prefs.syncIntervalMinutes)
+                    EveningDigestScheduler.schedule(context, prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
+                    val now = System.currentTimeMillis()
+                    repository.getNotesWithReminders()
+                        .forEach { note ->
+                            val triggerAt = note.reminderAtEpochMillis ?: return@forEach
+                            if (triggerAt > now) {
+                                LessonNoteReminderScheduler.schedule(
+                                    context = context,
+                                    lessonId = note.lessonId,
+                                    text = note.text,
+                                    triggerAtMillis = triggerAt,
+                                )
+                            }
                         }
-                    }
+                }
             } finally {
                 pending.finish()
             }

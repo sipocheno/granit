@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
-import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
@@ -18,7 +17,7 @@ import ru.granit.diary.core.model.calculator.GradeDistribution
  * Экспорт сводки оценок за период в печатный A4 PDF (`595×842` pt).
  */
 object GradesPdfExporter {
-    fun exportToUri(
+    fun exportToFile(
         context: Context,
         studentName: String?,
         periodTitle: String,
@@ -26,7 +25,7 @@ object GradesPdfExporter {
         roundingThreshold: Double,
         distribution: GradeDistribution,
         rows: List<PdfSubjectRow>,
-    ): Uri {
+    ): ExportedFile {
         val pageWidth = 595
         val pageHeight = 842
         val margin = 36f
@@ -132,6 +131,7 @@ object GradesPdfExporter {
         val file = File(dir, "granit_grades_${LocalDate.now()}.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
-        return FileProvider.getUriForFile(context, ExportManager.authority(context), file)
+        val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
+        return ExportManager.exportedFromUri(file, uri, "application/pdf", "Сводка оценок (PDF)")
     }
 }

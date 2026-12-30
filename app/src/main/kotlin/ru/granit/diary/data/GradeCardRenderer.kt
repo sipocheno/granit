@@ -8,7 +8,6 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import java.io.File
@@ -19,14 +18,14 @@ import java.time.LocalDate
  * Рендерер карточки оценок за период (PNG) для отправки в мессенджеры.
  */
 object GradeCardRenderer {
-    fun renderToUri(
+    fun renderToFile(
         context: Context,
         studentName: String?,
         periodTitle: String,
         overallAverage: Double?,
         rows: List<PdfSubjectRow>,
         darkTheme: Boolean = true,
-    ): Uri {
+    ): ExportedFile {
         val width = 1080
         val rowHeight = 56
         val height = (340 + rows.size.coerceAtLeast(1) * rowHeight + 120).coerceAtLeast(720)
@@ -91,6 +90,7 @@ object GradeCardRenderer {
         val file = File(dir, "granit_grades_${themeTag}_${LocalDate.now()}.png")
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
         bitmap.recycle()
-        return FileProvider.getUriForFile(context, ExportManager.authority(context), file)
+        val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
+        return ExportManager.exportedFromUri(file, uri, "image/png", "Карточка оценок")
     }
 }

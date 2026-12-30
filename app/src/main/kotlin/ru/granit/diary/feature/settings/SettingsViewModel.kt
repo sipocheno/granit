@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
 import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
@@ -24,6 +27,7 @@ import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.calculator.GradeCalculator
 import ru.granit.diary.core.model.calculator.WorkTypeWeights
 import ru.granit.diary.core.model.contract.DiaryError
+import ru.granit.diary.core.model.contract.PortalDescriptor
 import ru.granit.diary.core.model.entity.BellPresets
 import ru.granit.diary.core.model.entity.BellSlot
 import ru.granit.diary.core.model.entity.Student
@@ -78,6 +82,9 @@ data class SettingsUiState(
     val currentVersionName: String = BuildConfig.VERSION_NAME,
     val photoStorageCount: Int = 0,
     val photoStorageBytes: Long = 0L,
+    val backupZipProgress: Int? = null,
+    val lastCrashPreview: String? = null,
+    val activePortal: PortalDescriptor? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -93,7 +100,21 @@ class SettingsViewModel(
     private val _statusMessage = MutableStateFlow<String?>(null)
     private val _pendingExport = MutableStateFlow<ExportedFile?>(null)
     private val _exportingKey = MutableStateFlow<String?>(null)
+    private val _backupZipProgress = MutableStateFlow<Int?>(null)
     private val _photoStats = MutableStateFlow(LocalPhotoStore.storageSummary(appContext))
+    private val _lastCrashPreview = MutableStateFlow<String?>(null)
+    private val _activePortal = MutableStateFlow<PortalDescriptor?>(null)
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            _lastCrashPreview.value = CrashReporter.readLastCrash(appContext)
+        }
+        viewModelScope.launch {
+            repository.sessionFlow.collect {
+                _activePortal.value = repository.activePortalDescriptor()
+            }
+        }
+    }
 
     private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
     private val workTypesFlow = studentIdFlow.flatMapLatest { sid ->
@@ -113,11 +134,11 @@ class SettingsViewModel(
         combine(
             repository.observeSyncStatus(),
             combine(_cacheCleared, _loggedOut) { c, l -> c to l },
-            combine(_statusMessage, _pendingExport, _exportingKey, _photoStats) { m, exp, ek, ps ->
-                Quad(m, exp, ek, ps)
+            combine(_statusMessage, _pendingExport, _exportingKey, _photoStats, _backupZipProgress) { m, exp, ek, ps, zp ->
+                Quint(m, exp, ek, ps, zp)
             },
-            updateManager.state,
-        ) { sync, (c, l), q, upd ->
+            combine(updateManager.state, _lastCrashPreview, _activePortal) { u, cr, portal -> Triple(u, cr, portal) },
+        ) { sync, (c, l), q, (upd, crash, portal) ->
             SettingsSignals(
                 sessionExpired = sync.lastError is DiaryError.SessionExpired,
                 cacheCleared = c,
@@ -126,9 +147,12 @@ class SettingsViewModel(
                 pendingExport = q.second,
                 exportingKey = q.third,
                 photoStats = q.fourth,
+                backupZipProgress = q.fifth,
                 isCheckingUpdate = upd.isChecking,
                 availableUpdate = upd.availableUpdate,
                 updateDownloadProgress = upd.downloadProgress,
+                lastCrashPreview = crash,
+                activePortal = portal,
             )
         },
     ) { prefs, session, (students, subjects, bellDates), discoveredTypes, signals ->
@@ -152,6 +176,9 @@ class SettingsViewModel(
             updateDownloadProgress = signals.updateDownloadProgress,
             photoStorageCount = signals.photoStats.first,
             photoStorageBytes = signals.photoStats.second,
+            backupZipProgress = signals.backupZipProgress,
+            lastCrashPreview = signals.lastCrashPreview,
+            activePortal = signals.activePortal,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -174,6 +201,12 @@ class SettingsViewModel(
         viewModelScope.launch {
             preferencesStore.setGradeColorScheme(scheme)
             WidgetUpdater.refreshAll(appContext)
+        }
+    }
+
+    fun setColorblindShapes(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.setColorblindShapesEnabled(enabled)
         }
     }
 
@@ -332,6 +365,20 @@ class SettingsViewModel(
         }
     }
 
+    fun setLessonTimerAccentArgb(argb: Int) {
+        viewModelScope.launch {
+            preferencesStore.setLessonTimerAccentArgb(argb)
+            val prefs = preferencesStore.getPreferences()
+            if (prefs.liveLessonTimerEnabled) {
+                val snap = WidgetDataReader.loadNextLesson()
+                val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
+                if (snap.isInProgress || progress != null) {
+                    NotificationHelper(appContext).updateLessonTimerNotification(snap, progress, argb)
+                }
+            }
+        }
+    }
+
     fun setLiveLessonTimer(enabled: Boolean) {
         viewModelScope.launch {
             preferencesStore.setLiveLessonTimerEnabled(enabled)
@@ -340,7 +387,8 @@ class SettingsViewModel(
                 val snap = WidgetDataReader.loadNextLesson()
                 val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
                 if (snap.isInProgress || progress != null) {
-                    helper.updateLessonTimerNotification(snap, progress)
+                    val accent = preferencesStore.getPreferences().lessonTimerAccentArgb
+                    helper.updateLessonTimerNotification(snap, progress, accent)
                 } else {
                     helper.cancelLessonTimerNotification()
                     _statusMessage.value = "Таймер включён — появится во время урока"
@@ -372,10 +420,14 @@ class SettingsViewModel(
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
             _exportingKey.value = "zip"
+            _backupZipProgress.value = 0
             val exported = withContext(Dispatchers.IO) {
                 val json = repository.exportBackupJson(studentId)
-                BackupZipHelper.exportZip(appContext, json)
+                BackupZipHelper.exportZip(appContext, json) { pct ->
+                    _backupZipProgress.value = pct
+                }
             }
+            _backupZipProgress.value = null
             _exportingKey.value = null
             _pendingExport.value = exported
         }
@@ -384,13 +436,19 @@ class SettingsViewModel(
     fun importBackupZipFromUri(uri: Uri) {
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
+            _exportingKey.value = "zip_import"
+            _backupZipProgress.value = 0
             val (jsonText, photosRestored) = withContext(Dispatchers.IO) {
                 try {
-                    BackupZipHelper.extractZip(appContext, uri)
+                    BackupZipHelper.extractZip(appContext, uri) { pct ->
+                        _backupZipProgress.value = pct
+                    }
                 } catch (_: Exception) {
                     null to 0
                 }
             }
+            _backupZipProgress.value = null
+            _exportingKey.value = null
             if (jsonText.isNullOrBlank()) {
                 _statusMessage.value = "Архив не содержит backup.json или повреждён"
                 return@launch
@@ -404,6 +462,27 @@ class SettingsViewModel(
                 onFailure = { "Файл бэкапа повреждён или имеет неверный формат" },
             )
             WidgetUpdater.refreshAll(appContext)
+        }
+    }
+
+    fun importNotesMarkdownFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                NotesMarkdownExporter.readFromUri(appContext, uri)
+            }
+            res.fold(
+                onSuccess = { notes ->
+                    if (notes.isEmpty()) {
+                        _statusMessage.value = "В файле Markdown не найдено заметок"
+                    } else {
+                        repository.importLessonNotes(notes)
+                        _statusMessage.value = "Импортировано заметок: ${notes.size}"
+                    }
+                },
+                onFailure = {
+                    _statusMessage.value = "Не удалось прочитать файл заметок Markdown"
+                },
+            )
         }
     }
 
@@ -454,7 +533,7 @@ class SettingsViewModel(
                         PdfSubjectRow(subjName, s.average, s.projectedFinal, gText)
                     }
                     .sortedBy { it.subjectName }
-                val uri = ExportManager.exportGradesPdf(
+                ExportManager.exportGradesPdf(
                     context = appContext,
                     studentName = student.shortName,
                     periodTitle = active.fullTitle,
@@ -463,8 +542,6 @@ class SettingsViewModel(
                     distribution = summary.distribution,
                     rows = rows,
                 )
-                val file = File(File(appContext.cacheDir, "exports"), "granit_grades_${LocalDate.now()}.pdf")
-                ExportManager.exportedFromUri(file, uri, "application/pdf", "Сводка оценок (PDF)")
             }
             _exportingKey.value = null
             if (exported == null) {
@@ -501,7 +578,7 @@ class SettingsViewModel(
                         PdfSubjectRow(subjName, s.average, s.projectedFinal, "")
                     }
                     .sortedBy { it.subjectName }
-                val uri = ExportManager.exportGradeCardPng(
+                ExportManager.exportGradeCardPng(
                     context = appContext,
                     studentName = student.shortName,
                     periodTitle = active.fullTitle,
@@ -509,9 +586,6 @@ class SettingsViewModel(
                     rows = rows,
                     darkTheme = darkTheme,
                 )
-                val tag = if (darkTheme) "dark" else "light"
-                val file = File(File(appContext.cacheDir, "exports"), "granit_grades_${tag}_${LocalDate.now()}.png")
-                ExportManager.exportedFromUri(file, uri, "image/png", "Карточка оценок")
             }
             _exportingKey.value = null
             if (exported == null) {
@@ -534,17 +608,13 @@ class SettingsViewModel(
             val exported = withContext(Dispatchers.IO) {
                 val (byDate, weekLabel) = loadWeekLessonsForExport(studentId, options.useNextWeek)
                     ?: return@withContext null
-                val today = LocalDate.now()
-                val uri = ExportManager.exportScheduleImagePng(
+                ExportManager.exportScheduleImagePng(
                     context = appContext,
                     lessonsByDate = byDate,
                     studentName = student.shortName,
                     weekLabel = weekLabel,
                     options = options,
                 )
-                val suffix = if (options.orientation == ScheduleImageOrientation.VERTICAL) "vertical" else "horizontal"
-                val file = File(File(appContext.cacheDir, "exports"), "granit_schedule_${suffix}_${options.theme.name.lowercase()}_$today.png")
-                ExportManager.exportedFromUri(file, uri, "image/png", "Обои расписания (${options.orientation.label})")
             }
             _exportingKey.value = null
             if (exported == null) {
@@ -764,9 +834,7 @@ class SettingsViewModel(
             val exported = withContext(Dispatchers.IO) {
                 val (byDate, weekLabel) = loadWeekLessonsForExport(studentId, useNextWeek = false)
                     ?: return@withContext null
-                val uri = SchedulePdfExporter.exportToUri(appContext, byDate, student.shortName, weekLabel)
-                val file = File(File(appContext.cacheDir, "exports"), "granit_schedule_${LocalDate.now()}.pdf")
-                ExportManager.exportedFromUri(file, uri, "application/pdf", "Расписание (PDF)")
+                SchedulePdfExporter.exportToFile(appContext, byDate, student.shortName, weekLabel)
             }
             _exportingKey.value = null
             if (exported == null) {
@@ -792,35 +860,66 @@ class SettingsViewModel(
             val res = withContext(Dispatchers.IO) {
                 ConfigExchangeHelper.readFromUri(appContext, uri)
             }
-            res.fold(
-                onSuccess = { cfg ->
-                    if (cfg.roundingThreshold.isFinite()) {
-                        preferencesStore.setRoundingThreshold(cfg.roundingThreshold.coerceIn(4.01, 4.99))
-                    }
-                    preferencesStore.resetWorkTypeWeights()
-                    cfg.workTypeWeights.forEach { (k, v) ->
-                        if (v.isFinite() && v > 0.0) {
-                            preferencesStore.setWorkTypeWeight(k, v)
-                        }
-                    }
-                    if (cfg.bellProfiles.isNotEmpty()) {
-                        preferencesStore.saveBellProfiles(cfg.bellProfiles)
-                    }
-                    if (cfg.customBells.isNotEmpty()) {
-                        preferencesStore.setCustomBells(cfg.customBells)
-                    }
-                    preferencesStore.setCustomBellsEnabled(cfg.customBellsEnabled)
-                    preferencesStore.setCustomBellDurations(cfg.customBellDurationMinutes, cfg.customBreakDurationMinutes)
-                    preferencesStore.setSaturdayProfileId(cfg.saturdayProfileId)
-                    WidgetUpdater.refreshAll(appContext)
-                    LessonAlarmScheduler.scheduleNext(appContext)
-                    _statusMessage.value = "Настройки звонков и весов импортированы"
-                },
-                onFailure = {
-                    _statusMessage.value = "Не удалось прочитать файл настроек школы"
-                },
-            )
+            applyImportedSchoolConfig(res)
         }
+    }
+
+    suspend fun generateSchoolConfigQr(): Result<android.graphics.Bitmap> =
+        withContext(Dispatchers.Default) {
+            val prefs = preferencesStore.getPreferences()
+            ru.granit.diary.data.ConfigQrHelper.renderQrBitmap(prefs)
+        }
+
+    fun importSchoolConfigFromQrUri(uri: Uri) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                ru.granit.diary.data.ConfigQrHelper.decodeFromUri(appContext, uri)
+            }
+            applyImportedSchoolConfig(res, errorText = "QR-код с настройками школы не распознан")
+        }
+    }
+
+    fun importSchoolConfigFromQrBitmap(bitmap: android.graphics.Bitmap) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.Default) {
+                ru.granit.diary.data.ConfigQrHelper.decodeFromBitmap(bitmap)
+            }
+            applyImportedSchoolConfig(res, errorText = "QR-код с настройками школы не распознан")
+        }
+    }
+
+    private suspend fun applyImportedSchoolConfig(
+        res: Result<ru.granit.diary.data.SharedSchoolConfig>,
+        errorText: String = "Не удалось прочитать файл настроек школы",
+    ) {
+        res.fold(
+            onSuccess = { cfg ->
+                if (cfg.roundingThreshold.isFinite()) {
+                    preferencesStore.setRoundingThreshold(cfg.roundingThreshold.coerceIn(4.01, 4.99))
+                }
+                preferencesStore.resetWorkTypeWeights()
+                cfg.workTypeWeights.forEach { (k, v) ->
+                    if (v.isFinite() && v > 0.0) {
+                        preferencesStore.setWorkTypeWeight(k, v)
+                    }
+                }
+                if (cfg.bellProfiles.isNotEmpty()) {
+                    preferencesStore.saveBellProfiles(cfg.bellProfiles)
+                }
+                if (cfg.customBells.isNotEmpty()) {
+                    preferencesStore.setCustomBells(cfg.customBells)
+                }
+                preferencesStore.setCustomBellsEnabled(cfg.customBellsEnabled)
+                preferencesStore.setCustomBellDurations(cfg.customBellDurationMinutes, cfg.customBreakDurationMinutes)
+                preferencesStore.setSaturdayProfileId(cfg.saturdayProfileId)
+                WidgetUpdater.refreshAll(appContext)
+                LessonAlarmScheduler.scheduleNext(appContext)
+                _statusMessage.value = "Настройки звонков и весов импортированы"
+            },
+            onFailure = {
+                _statusMessage.value = errorText
+            },
+        )
     }
 
     fun exportNotesMarkdown() {
@@ -841,9 +940,7 @@ class SettingsViewModel(
                 val monday = DateFormatting.mondayOf(LocalDate.now())
                 val lessons = repository.getLessonsInRange(studentId, monday.minusWeeks(1), monday.plusWeeks(2).plusDays(6))
                 if (lessons.isEmpty()) return@withContext null
-                val uri = ExportManager.exportScheduleToIcs(appContext, lessons, student.shortName)
-                val file = File(File(appContext.cacheDir, "exports"), "granit_schedule_${LocalDate.now()}.ics")
-                ExportManager.exportedFromUri(file, uri, "text/calendar", "Расписание (.ics)")
+                ExportManager.exportScheduleToIcs(appContext, lessons, student.shortName)
             }
             if (exported == null) {
                 _statusMessage.value = "Нет уроков для экспорта"
@@ -858,9 +955,7 @@ class SettingsViewModel(
             val studentId = uiState.value.activeStudent?.id ?: return@launch
             val exported = withContext(Dispatchers.IO) {
                 val json = repository.exportBackupJson(studentId)
-                val uri = ExportManager.exportBackupJson(appContext, json)
-                val file = File(File(appContext.cacheDir, "exports"), "granit_backup_${LocalDate.now()}.json")
-                ExportManager.exportedFromUri(file, uri, "application/json", "Бэкап «Гранита» (JSON)")
+                ExportManager.exportBackupJson(appContext, json)
             }
             _pendingExport.value = exported
         }
@@ -953,6 +1048,14 @@ class SettingsViewModel(
         }
     }
 
+    fun clearCrashLog() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { CrashReporter.clearLastCrash(appContext) }
+            _lastCrashPreview.value = null
+            _statusMessage.value = "Журнал сбоев очищен"
+        }
+    }
+
     fun consumeStatusMessage() {
         _statusMessage.value = null
         updateManager.consumeStatusMessage()
@@ -972,7 +1075,24 @@ class SettingsViewModel(
     fun logout() {
         viewModelScope.launch {
             repository.clearSessionAndCache()
+            clearWebViewData()
             _loggedOut.value = true
+        }
+    }
+
+    private fun clearWebViewData() {
+        try {
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.removeAllCookies(null)
+            cookieManager.flush()
+            WebStorage.getInstance().deleteAllData()
+            WebView(appContext).apply {
+                clearCache(true)
+                clearHistory()
+                destroy()
+            }
+        } catch (_: Exception) {
+            // На некоторых устройствах без WebViewProvider игнорируем ошибку очистки
         }
     }
 
@@ -981,7 +1101,7 @@ class SettingsViewModel(
     }
 }
 
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+private data class Quint<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 
 private data class SettingsSignals(
     val sessionExpired: Boolean,
@@ -991,7 +1111,10 @@ private data class SettingsSignals(
     val pendingExport: ExportedFile?,
     val exportingKey: String?,
     val photoStats: Pair<Int, Long>,
+    val backupZipProgress: Int?,
     val isCheckingUpdate: Boolean,
     val availableUpdate: AppUpdateInfo?,
     val updateDownloadProgress: Int?,
+    val lastCrashPreview: String?,
+    val activePortal: PortalDescriptor?,
 )

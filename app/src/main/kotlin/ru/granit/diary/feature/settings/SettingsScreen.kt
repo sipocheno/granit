@@ -35,8 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import ru.granit.diary.data.ScheduleImageOrientation
 import ru.granit.diary.data.WallpaperOptions
 import ru.granit.diary.data.WallpaperTheme
@@ -116,6 +116,8 @@ fun SettingsScreen(
     var showExportSessionDialog by remember { mutableStateOf(false) }
     var pendingImportSessionUri by remember { mutableStateOf<Uri?>(null) }
     var showCustomThresholdDialog by remember { mutableStateOf(false) }
+    var showCrashPreviewDialog by remember { mutableStateOf(false) }
+    var showSchoolConfigQrDialog by remember { mutableStateOf(false) }
     val primaryArgb = MaterialTheme.colorScheme.primary.toArgb()
 
     val ringtoneLauncher = rememberLauncherForActivityResult(
@@ -155,6 +157,30 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.importSchoolConfigFromUri(uri)
+        }
+    }
+
+    val importNotesMarkdownLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importNotesMarkdownFromUri(uri)
+        }
+    }
+
+    val importQrImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importSchoolConfigFromQrUri(uri)
+        }
+    }
+
+    val scanQrCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview(),
+    ) { bitmap ->
+        if (bitmap != null) {
+            viewModel.importSchoolConfigFromQrBitmap(bitmap)
         }
     }
 
@@ -258,7 +284,7 @@ fun SettingsScreen(
                                 onClick = { viewModel.setThemeMode(mode) },
                                 shape = SegmentedButtonDefaults.itemShape(idx, ThemeMode.entries.size),
                             ) {
-                                Text(mode.label, maxLines = 1)
+                                Text(mode.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -301,6 +327,12 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    SwitchRow(
+                        title = "Различимые формы оценок",
+                        subtitle = "5 — круг, 4 — скруглённый квадрат, 3 — со срезом, 2 — острые углы (для дальтоников)",
+                        checked = prefs.colorblindShapesEnabled,
+                        onCheckedChange = viewModel::setColorblindShapes,
+                    )
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
@@ -421,7 +453,7 @@ fun SettingsScreen(
                         FilterChip(
                             selected = listOf(4.50, 4.60, 4.65).none { kotlin.math.abs(prefs.roundingThreshold - it) < 0.005 },
                             onClick = { showCustomThresholdDialog = true },
-                            label = { Text("Другой…") },
+                            label = { Text(stringResource(R.string.ui_drugoy)) },
                         )
                     }
                     val sliderState = rememberSliderState(
@@ -503,7 +535,7 @@ fun SettingsScreen(
                 item(key = "bells") {
                     SettingsGroupCard(title = stringResource(R.string.settings_section_bells)) {
                         Text(
-                            text = "Профиль звонков на сегодня",
+                            text = stringResource(R.string.ui_profil_zvonkov_na_segodnya),
                             style = MaterialTheme.typography.labelLarge,
                         )
                         FlowRow(
@@ -513,7 +545,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = false,
                                 onClick = { viewModel.setBellProfileForToday(null) },
-                                label = { Text("Сбросить") },
+                                label = { Text(stringResource(R.string.action_reset)) },
                             )
                             prefs.bellProfiles.forEach { profile ->
                                 FilterChip(
@@ -524,7 +556,7 @@ fun SettingsScreen(
                             }
                         }
                         Text(
-                            text = "Профиль для субботы",
+                            text = stringResource(R.string.ui_profil_dlya_subboty),
                             style = MaterialTheme.typography.labelLarge,
                         )
                         FlowRow(
@@ -534,7 +566,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = prefs.saturdayProfileId == null,
                                 onClick = { viewModel.setSaturdayProfileId(null) },
-                                label = { Text("Обычный") },
+                                label = { Text(stringResource(R.string.ui_obychnyy)) },
                             )
                             prefs.bellProfiles.forEach { profile ->
                                 FilterChip(
@@ -549,7 +581,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Icon(Icons.Rounded.DateRange, contentDescription = null)
-                            Text("  Назначить профиль на дату из календаря…", modifier = Modifier.weight(1f))
+                            Text(stringResource(R.string.ui_naznachit_profil_na_datu_iz_kalendar), modifier = Modifier.weight(1f))
                         }
                         if (state.bellProfileDates.isNotEmpty()) {
                             FlowRow(
@@ -584,17 +616,17 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = prefs.customBellsEnabled && prefs.customBells == BellPresets.STANDARD,
                                 onClick = { viewModel.applyBellPreset(BellPresets.STANDARD) },
-                                label = { Text("Обычные (45 мин)") },
+                                label = { Text(stringResource(R.string.ui_obychnye_45_min)) },
                             )
                             FilterChip(
                                 selected = prefs.customBellsEnabled && prefs.customBells == BellPresets.SHORTENED,
                                 onClick = { viewModel.applyBellPreset(BellPresets.SHORTENED) },
-                                label = { Text("Сокращённые (35 мин)") },
+                                label = { Text(stringResource(R.string.ui_sokraschennye_35_min)) },
                             )
                             FilterChip(
                                 selected = prefs.customBellsEnabled && prefs.customBells == BellPresets.SECOND_SHIFT,
                                 onClick = { viewModel.applyBellPreset(BellPresets.SECOND_SHIFT) },
-                                label = { Text("Вторая смена") },
+                                label = { Text(stringResource(R.string.ui_vtoraya_smena)) },
                             )
                         }
                         if (prefs.customBellsEnabled) {
@@ -603,7 +635,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Длительность урока", style = MaterialTheme.typography.bodyMedium)
+                                Text(stringResource(R.string.ui_dlitelnost_uroka), style = MaterialTheme.typography.bodyMedium)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { viewModel.setBellDurations(prefs.customBellDurationMinutes - 5, prefs.customBreakDurationMinutes) }) {
                                         Icon(Icons.Rounded.Remove, contentDescription = "Короче на 5 мин")
@@ -619,7 +651,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Перемена", style = MaterialTheme.typography.bodyMedium)
+                                Text(stringResource(R.string.ui_peremena), style = MaterialTheme.typography.bodyMedium)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { viewModel.setBellDurations(prefs.customBellDurationMinutes, prefs.customBreakDurationMinutes - 5) }) {
                                         Icon(Icons.Rounded.Remove, contentDescription = "Короче на 5 мин")
@@ -706,7 +738,7 @@ fun SettingsScreen(
                             )
                         }
                         if (prefs.notifyNewGrades) {
-                            Text("Порог уведомлений об оценках", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.ui_porog_uvedomleniy_ob_otsenkah), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -782,14 +814,14 @@ fun SettingsScreen(
                         onClick = viewModel::sendTestNotification,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Отправить тестовое уведомление", modifier = Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.ui_otpravit_testovoe_uvedomlenie), modifier = Modifier.fillMaxWidth())
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Надёжная работа в фоне",
+                            text = stringResource(R.string.ui_nadezhnaya_rabota_v_fone),
                             style = MaterialTheme.typography.labelLarge,
                         )
                         val manufacturer = Build.MANUFACTURER.lowercase()
@@ -814,7 +846,7 @@ fun SettingsScreen(
                             onClick = viewModel::openBatteryOptimizationSettings,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Открыть настройки приложения и батареи", modifier = Modifier.fillMaxWidth())
+                            Text(stringResource(R.string.ui_otkryt_nastroyki_prilozheniya_i_bata), modifier = Modifier.fillMaxWidth())
                         }
                     }
 
@@ -826,6 +858,41 @@ fun SettingsScreen(
                         checked = prefs.liveLessonTimerEnabled,
                         onCheckedChange = viewModel::setLiveLessonTimer,
                     )
+                    if (prefs.liveLessonTimerEnabled) {
+                        val timerContext = androidx.compose.ui.platform.LocalContext.current
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(
+                                "Синий" to 0xFF2563EB.toInt(),
+                                "Зелёный" to 0xFF16A34A.toInt(),
+                                "Оранжевый" to 0xFFD65D0E.toInt(),
+                                "Фиолетовый" to 0xFF7E22CE.toInt(),
+                            ).forEach { (label, argb) ->
+                                FilterChip(
+                                    selected = prefs.lessonTimerAccentArgb == argb,
+                                    onClick = { viewModel.setLessonTimerAccentArgb(argb) },
+                                    label = { Text(label, maxLines = 1) },
+                                )
+                            }
+                        }
+                        if (Build.VERSION.SDK_INT >= 36) {
+                            val promoted = remember(timerContext) {
+                                ru.granit.diary.sync.NotificationHelper(timerContext.applicationContext)
+                                    .canPostPromotedNotifications()
+                            }
+                            Text(
+                                text = if (promoted) {
+                                    "Live Updates / Promoted Notifications доступны"
+                                } else {
+                                    "Разрешите Live Updates в настройках уведомлений системы"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
@@ -965,6 +1032,12 @@ fun SettingsScreen(
                         loading = false,
                         onClick = viewModel::exportNotesMarkdown,
                     )
+                    TextButton(
+                        onClick = { importNotesMarkdownLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*")) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.ui_importirovat_zametki_markdown), modifier = Modifier.fillMaxWidth())
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     ExportActionRow(
                         label = "Поделиться конфигом звонков и весов",
@@ -975,7 +1048,13 @@ fun SettingsScreen(
                         onClick = { importSchoolConfigLauncher.launch(arrayOf("application/json", "*/*")) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Импортировать конфиг звонков и весов", modifier = Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.ui_importirovat_konfig_zvonkov_i_vesov), modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(
+                        onClick = { showSchoolConfigQrDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("QR-код конфига звонков и весов", modifier = Modifier.fillMaxWidth())
                     }
                     ExportActionRow(
                         label = stringResource(R.string.settings_export_backup),
@@ -996,9 +1075,25 @@ fun SettingsScreen(
                     )
                     TextButton(
                         onClick = { importBackupZipLauncher.launch(arrayOf("application/zip", "*/*")) },
+                        enabled = state.exportingKey != "zip_import",
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Импорт бэкапа с фото (ZIP)", modifier = Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.ui_import_bekapa_s_foto_zip), modifier = Modifier.fillMaxWidth())
+                    }
+                    state.backupZipProgress?.let { zipPct ->
+                        LinearProgressIndicator(
+                            progress = { zipPct / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = if (state.exportingKey == "zip_import") {
+                                "Распаковка архива: $zipPct%"
+                            } else {
+                                "Упаковка архива: $zipPct%"
+                            },
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     val photoSize = DateFormatting.formatFileSize(state.photoStorageBytes) ?: "0 Б"
                     Row(
@@ -1013,7 +1108,7 @@ fun SettingsScreen(
                         )
                         if (state.photoStorageCount > 0) {
                             TextButton(onClick = viewModel::cleanupOrphanedPhotos) {
-                                Text("Очистить лишние")
+                                Text(stringResource(R.string.ui_ochistit_lishnie))
                             }
                         }
                     }
@@ -1022,178 +1117,39 @@ fun SettingsScreen(
 
             // 7. Аккаунт и данные
             if (selectedSection == "all" || selectedSection == "account") item(key = "account") {
-                SettingsGroupCard(title = stringResource(R.string.settings_section_account)) {
-                    state.activeStudent?.let { student ->
-                        Column {
-                            Text(
-                                text = student.shortName,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                            Text(
-                                text = "${student.className} · ${student.schoolName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    val statusLabel = when {
-                        state.isDemoMode -> stringResource(R.string.settings_session_demo)
-                        state.sessionExpired -> stringResource(R.string.settings_session_expired)
-                        else -> stringResource(R.string.settings_session_active)
-                    }
-                    Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (state.sessionExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    TextButton(onClick = onOpenReLogin, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.settings_refresh_esia), modifier = Modifier.fillMaxWidth())
-                    }
-                    TextButton(onClick = onOpenSwitchStudent, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.settings_switch_student), modifier = Modifier.fillMaxWidth())
-                    }
-                    if (!state.isDemoMode) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Text(
-                            text = "Обновление поверх сохраняет вход на портал. При полной переустановке система удаляет ключи — для переноса можно сохранить зашифрованную сессию с паролем.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(
-                            onClick = { showExportSessionDialog = true },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Экспортировать сессию (с паролем)", modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                    TextButton(
-                        onClick = { importSessionLauncher.launch(arrayOf("*/*")) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Восстановить сессию (из файла)", modifier = Modifier.fillMaxWidth())
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    TextButton(onClick = viewModel::copyDiagnosticReport, modifier = Modifier.fillMaxWidth()) {
-                        Text("Скопировать диагностический отчёт", modifier = Modifier.fillMaxWidth())
-                    }
-                    TextButton(onClick = viewModel::reportIssueOnGithub, modifier = Modifier.fillMaxWidth()) {
-                        Text("Сообщить об ошибке (GitHub)", modifier = Modifier.fillMaxWidth())
-                    }
-                    TextButton(onClick = viewModel::clearCache, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.settings_clear_cache), modifier = Modifier.fillMaxWidth())
-                    }
-                    TextButton(onClick = viewModel::logout, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(R.string.settings_logout),
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
+                AccountSection(
+                    activeStudent = state.activeStudent,
+                    activePortal = state.activePortal,
+                    isDemoMode = state.isDemoMode,
+                    sessionExpired = state.sessionExpired,
+                    hasLastCrash = !state.lastCrashPreview.isNullOrBlank(),
+                    onOpenReLogin = onOpenReLogin,
+                    onOpenSwitchStudent = onOpenSwitchStudent,
+                    onExportSession = { showExportSessionDialog = true },
+                    onImportSession = { importSessionLauncher.launch(arrayOf("*/*")) },
+                    onCopyDiagnostics = viewModel::copyDiagnosticReport,
+                    onPreviewCrash = { showCrashPreviewDialog = true },
+                    onClearCrash = viewModel::clearCrashLog,
+                    onReportGithub = viewModel::reportIssueOnGithub,
+                    onClearCache = viewModel::clearCache,
+                    onLogout = viewModel::logout,
+                )
             }
 
             // 8. Обновления приложения
             if (selectedSection == "all" || selectedSection == "updates") item(key = "updates") {
-                SettingsGroupCard(title = "Обновления") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Текущая версия", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = "v${state.currentVersionName}",
-                            style = MaterialTheme.typography.labelLarge.tabular().copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    SwitchRow(
-                        title = "Проверять автоматически",
-                        subtitle = "Тихая проверка новых релизов на GitHub раз в 12 часов",
-                        checked = prefs.autoCheckUpdatesEnabled,
-                        onCheckedChange = viewModel::setAutoCheckUpdates,
-                    )
-                    ExportActionRow(
-                        label = "Проверить обновления",
-                        loading = state.isCheckingUpdate,
-                        onClick = viewModel::checkForUpdates,
-                    )
-                    state.availableUpdate?.let { update ->
-                        val sizeText = DateFormatting.formatFileSize(update.apkSizeBytes)
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = buildString {
-                                        append("Доступна версия v${update.versionName}")
-                                        if (sizeText != null) append(" · $sizeText")
-                                    },
-                                    style = MaterialTheme.typography.titleSmall.tabular().copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                                if (update.releaseNotes.isNotBlank()) {
-                                    Text(
-                                        text = update.releaseNotes,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                                        maxLines = 6,
-                                    )
-                                }
-                                val progress = state.updateDownloadProgress
-                                if (progress != null) {
-                                    LinearProgressIndicator(
-                                        progress = { progress / 100f },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "Скачивание app-release.apk: $progress%",
-                                            style = MaterialTheme.typography.labelSmall.tabular(),
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        )
-                                        TextButton(onClick = viewModel::cancelUpdateDownload) {
-                                            Text("Отмена")
-                                        }
-                                    }
-                                } else {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        TextButton(
-                                            onClick = viewModel::skipAvailableUpdate,
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Text("Пропустить")
-                                        }
-                                        TextButton(
-                                            onClick = viewModel::downloadAndInstallUpdate,
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Text(
-                                                text = "Скачать и установить",
-                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                UpdatesSection(
+                    currentVersionName = state.currentVersionName,
+                    autoCheckEnabled = prefs.autoCheckUpdatesEnabled,
+                    isChecking = state.isCheckingUpdate,
+                    availableUpdate = state.availableUpdate,
+                    downloadProgress = state.updateDownloadProgress,
+                    onSetAutoCheck = viewModel::setAutoCheckUpdates,
+                    onCheckNow = viewModel::checkForUpdates,
+                    onCancelDownload = viewModel::cancelUpdateDownload,
+                    onSkipUpdate = viewModel::skipAvailableUpdate,
+                    onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
+                )
             }
         }
     }
@@ -1250,6 +1206,49 @@ fun SettingsScreen(
         )
     }
 
+    if (showCrashPreviewDialog && !state.lastCrashPreview.isNullOrBlank()) {
+        AlertDialog(
+            onDismissRequest = { showCrashPreviewDialog = false },
+            title = { Text(stringResource(R.string.ui_posledniy_sboy)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = state.lastCrashPreview.orEmpty().take(4_000),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCrashPreviewDialog = false
+                        viewModel.reportIssueOnGithub()
+                    },
+                ) {
+                    Text(stringResource(R.string.ui_otpravit_na_github))
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            showCrashPreviewDialog = false
+                            viewModel.clearCrashLog()
+                        },
+                    ) {
+                        Text(stringResource(R.string.ui_ochistit), color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { showCrashPreviewDialog = false }) {
+                        Text(stringResource(R.string.action_close))
+                    }
+                }
+            },
+        )
+    }
+
     if (showWallpaperDialog) {
         WallpaperConstructorDialog(
             accentColorArgb = primaryArgb,
@@ -1273,7 +1272,7 @@ fun SettingsScreen(
                             pendingBellDate = Instant.ofEpochMilli(millis).atZone(ZoneId.of("UTC")).toLocalDate()
                         }
                     },
-                ) { Text("Далее") }
+                ) { Text(stringResource(R.string.ui_dalee)) }
             },
             dismissButton = {
                 TextButton(onClick = { showBellDatePicker = false }) {
@@ -1309,7 +1308,7 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Сбросить (как обычно)", modifier = Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.ui_sbrosit_kak_obychno), modifier = Modifier.fillMaxWidth())
                     }
                 }
             },
@@ -1362,6 +1361,15 @@ fun SettingsScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
+        )
+    }
+
+    if (showSchoolConfigQrDialog) {
+        SchoolConfigQrDialog(
+            generateQr = viewModel::generateSchoolConfigQr,
+            onScanCamera = { scanQrCameraLauncher.launch(null) },
+            onPickImage = { importQrImageLauncher.launch(arrayOf("image/*")) },
+            onDismiss = { showSchoolConfigQrDialog = false },
         )
     }
 }

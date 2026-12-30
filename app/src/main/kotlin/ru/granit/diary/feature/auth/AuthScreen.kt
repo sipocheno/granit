@@ -13,10 +13,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -140,23 +140,21 @@ fun AuthScreen(
     }
 
     pendingRestoreUri?.let { uri ->
-        var password by remember { mutableStateOf("") }
+        val passwordState = rememberTextFieldState()
+        val password = passwordState.text.toString()
         AlertDialog(
             onDismissRequest = { pendingRestoreUri = null },
-            title = { Text("Восстановление сессии") },
+            title = { Text(stringResource(R.string.ui_vosstanovlenie_sessii)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Введите пароль, указанный при экспорте файла .granit-session.",
+                        text = stringResource(R.string.ui_vvedite_parol_ukazannyy_pri_eksporte),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Пароль") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                    OutlinedSecureTextField(
+                        state = passwordState,
+                        label = { Text(stringResource(R.string.ui_parol)) },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -170,7 +168,7 @@ fun AuthScreen(
                         viewModel.restoreSessionFromUri(uri, pwd)
                     },
                     enabled = password.length >= 4,
-                ) { Text("Восстановить") }
+                ) { Text(stringResource(R.string.ui_vosstanovit)) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingRestoreUri = null }) {
@@ -243,8 +241,11 @@ private fun WelcomeContent(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(12.dp))
+                val activePortal = portals.firstOrNull { it.id == selectedPortalId }
                 Text(
-                    text = stringResource(R.string.auth_subtitle),
+                    text = activePortal?.let {
+                        "Быстрый доступ к оценкам, расписанию и домашним заданиям портала «${it.displayName}» — без посредников и лишних серверов."
+                    } ?: stringResource(R.string.auth_subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -363,7 +364,7 @@ private fun WelcomeContent(
                     enabled = !isLoading,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Восстановить сессию из файла")
+                    Text(stringResource(R.string.ui_vosstanovit_sessiyu_iz_fayla))
                 }
 
                 if (ru.granit.diary.di.DemoSourceProvider.isAvailable) {
@@ -451,7 +452,7 @@ private fun PortalWebViewContent(
                                 loadError = null
                                 webViewRef?.reload() ?: onBack()
                             },
-                        ) { Text("Повторить") }
+                        ) { Text(stringResource(R.string.ui_povtorit)) }
                     }
                 }
             }

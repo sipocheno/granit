@@ -4,14 +4,17 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -50,6 +53,14 @@ internal fun widgetGradeColors(
  * Виджет рабочего стола «Оценки» — общий средний балл и последние оценки.
  */
 class AverageGradesWidget : GlanceAppWidget() {
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(120.dp, 110.dp),  // 2×2
+            DpSize(250.dp, 70.dp),   // 4×1
+            DpSize(250.dp, 120.dp),  // 4×2
+        ),
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val cfg = WidgetDataReader.loadInstanceConfig(context, id)
@@ -112,16 +123,23 @@ class AverageGradesWidget : GlanceAppWidget() {
                 maxLines = 1,
             )
             if (snapshot.recentGrades.isNotEmpty()) {
+                val maxBadges = if (LocalSize.current.width >= 220.dp) 8 else 4
                 Spacer(GlanceModifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    snapshot.recentGrades.forEachIndexed { idx, grade ->
+                    snapshot.recentGrades.take(maxBadges).forEachIndexed { idx, grade ->
                         if (idx > 0) Spacer(GlanceModifier.width(4.dp))
                         val (badgeBg, badgeFg) = widgetGradeColors(grade.rawValue, grade.value, scheme, darkTheme)
+                        val gradeIntent = Intent(context, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            putExtra(NotificationHelper.EXTRA_OPEN_SUBJECT_ID, grade.subjectId)
+                            putExtra(NotificationHelper.EXTRA_OPEN_SUBJECT_NAME, grade.subjectName)
+                        }
                         Box(
                             modifier = GlanceModifier
                                 .size(22.dp)
                                 .cornerRadius(6.dp)
-                                .background(ColorProvider(badgeBg)),
+                                .background(ColorProvider(badgeBg))
+                                .clickable(actionStartActivity(gradeIntent)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(

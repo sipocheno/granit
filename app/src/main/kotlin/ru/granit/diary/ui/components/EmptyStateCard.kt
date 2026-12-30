@@ -26,9 +26,9 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun EmptyStateCard(
     title: String,
+    modifier: Modifier = Modifier,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null,
 ) {
     Surface(

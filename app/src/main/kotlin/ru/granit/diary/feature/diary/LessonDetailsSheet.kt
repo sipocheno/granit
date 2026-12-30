@@ -367,14 +367,14 @@ fun LessonDetailsSheet(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "Личная заметка",
+                        text = stringResource(R.string.ui_lichnaya_zametka),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     )
                 }
                 OutlinedTextField(
                     value = draftNote,
                     onValueChange = { draftNote = it },
-                    placeholder = { Text("Например: принести форму, циркуль или доклад") },
+                    placeholder = { Text(stringResource(R.string.ui_naprimer_prinesti_formu_tsirkul_ili)) },
                     trailingIcon = {
                         IconButton(
                             onClick = {
@@ -408,7 +408,7 @@ fun LessonDetailsSheet(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                             )
                         },
-                        label = { Text("Прикрепить фото") },
+                        label = { Text(stringResource(R.string.ui_prikrepit_foto)) },
                         leadingIcon = {
                             Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
@@ -449,33 +449,33 @@ fun LessonDetailsSheet(
                     FilterChip(
                         selected = draftReminder == null,
                         onClick = { draftReminder = null },
-                        label = { Text("Без напоминания") },
+                        label = { Text(stringResource(R.string.ui_bez_napominaniya)) },
                     )
                     if (today18 > nowMillis) {
                         FilterChip(
                             selected = draftReminder == today18,
                             onClick = { draftReminder = today18 },
-                            label = { Text("Сегодня 18:00") },
+                            label = { Text(stringResource(R.string.ui_segodnya_18_00)) },
                         )
                     }
                     if (tomorrow8 > nowMillis) {
                         FilterChip(
                             selected = draftReminder == tomorrow8,
                             onClick = { draftReminder = tomorrow8 },
-                            label = { Text("Завтра 08:00") },
+                            label = { Text(stringResource(R.string.ui_zavtra_08_00)) },
                         )
                     }
                     if (beforeLesson > nowMillis) {
                         FilterChip(
                             selected = draftReminder == beforeLesson,
                             onClick = { draftReminder = beforeLesson },
-                            label = { Text("За 30 мин до урока") },
+                            label = { Text(stringResource(R.string.ui_za_30_min_do_uroka)) },
                         )
                     }
                     FilterChip(
                         selected = false,
                         onClick = { showDatePicker = true },
-                        label = { Text("Своё время…") },
+                        label = { Text(stringResource(R.string.ui_svoe_vremya)) },
                     )
                 }
                 draftReminder?.let { millis ->
@@ -537,7 +537,7 @@ fun LessonDetailsSheet(
                     modifier = Modifier.height(50.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) {
-                    Text("В календарь", maxLines = 1)
+                    Text(stringResource(R.string.ui_v_kalendar), maxLines = 1)
                 }
                 Button(
                     onClick = {
@@ -579,7 +579,7 @@ fun LessonDetailsSheet(
                             showTimePicker = true
                         }
                     },
-                ) { Text("Далее") }
+                ) { Text(stringResource(R.string.ui_dalee)) }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
@@ -595,7 +595,7 @@ fun LessonDetailsSheet(
         val timeState = rememberTimePickerState(initialHour = 18, initialMinute = 0, is24Hour = true)
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
-            title = { Text("Время напоминания") },
+            title = { Text(stringResource(R.string.ui_vremya_napominaniya)) },
             text = { TimePicker(state = timeState) },
             confirmButton = {
                 TextButton(

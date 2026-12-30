@@ -3,449 +3,443 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Гранит — электронный дневник для Android</title>
-  <meta name="description" content="Нативное offline-first Android-приложение электронного дневника. Расписание, оценки, калькулятор среднего балла, домашние задания, обои и виджеты без посредников.">
+  <title>Гранит — нормальный дневник для Android</title>
+  <meta name="description" content="Нативный offline-first Android-дневник для дневников Санкт-Петербурга: расписание без сети, калькулятор оценок, домашка с фото и Помодоро, обои, QR-конфиг и 4 виджета. Без серверов и рекламы.">
   <meta name="theme-color" content="#fbf1c7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1d2021" media="(prefers-color-scheme: dark)">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Literata:ital,opsz,wght@0,7..72,500;0,7..72,700;1,7..72,500&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23282828'/%3E%3Cpath d='M18 18h28v7H26v21h-8V18z' fill='%23ebdbb2'/%3E%3Crect x='34' y='34' width='12' height='12' rx='3' fill='%23d65d0e'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="container topbar-inner">
+    <div class="wrap topbar-inner">
       <a class="brand" href="#top">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
-            <rect x="2" y="2" width="20" height="20" rx="6" fill="#282828"/>
-            <path d="M7.5 7.2h9v2.4h-6.4v7.2H7.5V7.2Z" fill="#ebdbb2"/>
-            <rect x="13" y="13" width="3.5" height="3.5" rx="0.9" fill="#d65d0e"/>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+            <rect x="2" y="2" width="20" height="20" rx="5.5" fill="var(--ink)"/>
+            <path d="M7.5 7.2h9v2.4h-6.4v7.2H7.5V7.2Z" fill="var(--paper)"/>
+            <rect x="13" y="13" width="3.5" height="3.5" rx="0.8" fill="var(--accent)"/>
           </svg>
         </span>
         <span class="brand-name">Гранит</span>
+        <span class="brand-ver mono">v0.1.7</span>
       </a>
 
-      <nav class="nav" aria-label="Навигация">
-        <a href="#features">Возможности</a>
-        <a href="#calculator">Калькулятор</a>
-        <a href="#architecture">Устройство</a>
+      <nav class="nav" aria-label="Разделы">
+        <a href="#why">Зачем</a>
+        <a href="#simulator">Калькулятор</a>
+        <a href="#whatsnew">Что нового</a>
         <a href="#faq">Вопросы</a>
-        <a href="#download">Скачать</a>
       </nav>
 
       <div class="topbar-actions">
-        <button id="themeToggle" class="icon-btn" type="button" aria-label="Переключить тему" title="Светлая / тёмная тема">
-          <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <circle cx="12" cy="12" r="4.2"/>
-            <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+        <button id="themeToggle" class="theme-btn" type="button" aria-label="Светлая или тёмная тема" title="Переключить тему">
+          <svg class="ic-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2.5v2M12 19.5v2M4.8 4.8l1.5 1.5M17.7 17.7l1.5 1.5M2.5 12h2M19.5 12h2M4.8 19.2l1.5-1.5M17.7 6.3l1.5-1.5"/>
           </svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="ic-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M20.2 14.3A8.5 8.5 0 0 1 9.7 3.8a8.5 8.5 0 1 0 10.5 10.5Z"/>
           </svg>
         </button>
-        <a class="btn btn-small btn-outline" href="https://github.com/sipocheno/granit" target="_blank" rel="noopener">GitHub</a>
+        <a class="link-quiet" href="https://github.com/sipocheno/granit" target="_blank" rel="noopener">Исходники ↗</a>
       </div>
     </div>
   </header>
 
   <main id="top">
+    <!-- HERO -->
     <section class="hero">
-      <div class="container hero-grid">
+      <div class="wrap hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow">Android 8.0+ · Открытый код (AGPL-3.0) · Без серверов</p>
-          <h1>Школьный дневник,<br>который открывается сразу.</h1>
-          <p class="lead">
-            «Гранит» — нативное приложение для <code>dnevnik2.petersburgedu.ru</code> с полноценным офлайном.
-            Расписание, оценки, калькулятор четверти, домашка, обои и виджеты хранятся только на телефоне
-            и работают даже в метро.
+          <p class="hero-kicker mono">dnevnik2.petersburgedu.ru · Android 8–17 · AGPL-3.0</p>
+          <h1>Школьный дневник,<br>который <em>не тормозит</em><br>в метро.</h1>
+          <p class="hero-lead">
+            Вместо вечно падающего сайта в браузере — быстрое нативное приложение. Расписание, оценки,
+            домашка, калькулятор четверти и виджеты хранятся прямо на телефоне, обновляются в фоне
+            и не отправляют ваши данные ни на какие чужие серверы.
           </p>
 
-          <div class="hero-cta">
-            <a class="btn btn-primary" data-apk-link href="https://github.com/sipocheno/granit/releases/latest/download/app-release.apk" rel="noopener">
+          <div class="hero-actions">
+            <a class="btn-primary" data-apk-link href="https://github.com/sipocheno/granit/releases/latest/download/app-release.apk" rel="noopener">
               <span>Скачать APK</span>
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M5 20h14"/>
-              </svg>
+              <span class="btn-meta mono" id="heroApkSize">v0.1.7</span>
             </a>
-            <a class="btn btn-ghost" href="#features">Что умеет</a>
+            <a class="btn-secondary" href="#simulator">Попробовать калькулятор</a>
           </div>
-          <p class="release-meta mono" id="releaseMeta">Прямая ссылка на последний <code>app-release.apk</code></p>
 
-          <dl class="hero-facts">
-            <div>
-              <dt>0</dt>
-              <dd>сторонних серверов и аналитики</dd>
-            </div>
-            <div>
-              <dt>Tink</dt>
-              <dd>шифрование сессии в Keystore</dd>
-            </div>
-            <div>
-              <dt>4</dt>
-              <dd>настраиваемых виджета Glance</dd>
-            </div>
-          </dl>
+          <div class="hero-notes">
+            <span><strong>Без рекламы и трекеров</strong> — прямой запрос с телефона к порталу</span>
+            <span><strong>Tink + Keystore</strong> — куки зашифрованы в аппаратном хранилище</span>
+            <span><strong>Автообновления с SHA-256</strong> — проверяет целостность файла перед установкой</span>
+          </div>
         </div>
 
-        <div class="hero-demo">
-          <div class="demo-controls" aria-label="Схема цветов оценок">
-            <span class="demo-controls-label">Схема оценок</span>
-            <div class="seg" role="group">
+        <div class="hero-device-col">
+          <div class="device-controls">
+            <div class="scheme-row" role="group" aria-label="Схема цветов оценок">
               <button type="button" data-scheme="classic" class="is-active">Классическая</button>
               <button type="button" data-scheme="soft">Пастельная</button>
               <button type="button" data-scheme="contrast">Контрастная</button>
             </div>
+            <label class="shapes-toggle">
+              <input type="checkbox" id="shapesToggle">
+              <span>Формы для дальтоников</span>
+            </label>
           </div>
 
-          <div class="phone" id="phoneDemo" data-scheme="classic">
-            <div class="phone-bar">
-              <span class="mono">09:42</span>
-              <span class="phone-notch" aria-hidden="true"></span>
-              <span class="phone-signal mono">LTE</span>
+          <div class="phone-frame" id="phoneDemo" data-scheme="classic" data-shapes="off">
+            <div class="phone-status mono">
+              <span>09:58</span>
+              <span class="phone-pill"></span>
+              <span>офлайн · 84%</span>
             </div>
 
-            <div class="phone-screen" id="tabDiary">
-              <div class="app-head">
+            <!-- Вкладка: Дневник -->
+            <div class="phone-body" id="screenDiary">
+              <div class="app-header">
                 <div>
-                  <div class="app-title">Вторник</div>
-                  <div class="app-sub mono">14-я учебная неделя · 29 дек</div>
+                  <div class="app-month">Декабрь</div>
+                  <div class="app-week mono">18-я учебная неделя</div>
                 </div>
-                <span class="offline-pill mono">офлайн</span>
+                <span class="student-chip">Алексей ▾</span>
               </div>
 
-              <div class="day-strip">
-                <span>Пн<br><b>28</b></span>
-                <span class="active">Вт<br><b>29</b></span>
-                <span>Ср<br><b>30</b></span>
-                <span>Чт<br><b>31</b></span>
-                <span>Пт<br><b>1</b></span>
+              <div class="week-strip mono">
+                <div><span>Пн</span><b>28</b><i></i></div>
+                <div><span>Вт</span><b>29</b><i></i></div>
+                <div class="is-today"><span>Ср</span><b>30</b><i></i></div>
+                <div><span>Чт</span><b>31</b><i></i></div>
+                <div><span>Пт</span><b>1</b><i></i></div>
+                <div><span>Сб</span><b>2</b><i></i></div>
               </div>
 
-              <div class="lesson-list">
-                <div class="lesson-row">
-                  <div class="lesson-time mono"><b>09:00</b><span>09:45</span></div>
-                  <div class="lesson-body">
-                    <div class="lesson-name">Алгебра</div>
-                    <div class="lesson-meta">каб. 304 · № 412, 415 (а, б)</div>
-                  </div>
-                  <div class="lesson-marks"><span class="mark m5">5</span></div>
+              <article class="lesson-row">
+                <div class="lesson-time mono"><b>1</b><span>09:00</span><span>09:45</span></div>
+                <div class="lesson-info">
+                  <div class="lesson-name">Алгебра <span class="room mono">304</span></div>
+                  <p>№ 412 (а, б), № 415. Повторить формулы корней.</p>
                 </div>
-                <div class="lesson-row is-now">
-                  <div class="lesson-time mono"><b>09:55</b><span>10:40</span></div>
-                  <div class="lesson-body">
-                    <div class="lesson-name">Физика <span class="now-tag">Сейчас</span></div>
-                    <div class="lesson-meta">каб. 212 · Лабораторная работа № 6</div>
-                  </div>
-                  <div class="lesson-marks"><span class="mark m4">4</span></div>
+                <span class="grade-chip g5">5</span>
+              </article>
+
+              <article class="lesson-row is-now">
+                <div class="lesson-time mono"><b>2</b><span>09:55</span><span>10:40</span></div>
+                <div class="lesson-info">
+                  <div class="lesson-name">Физика <span class="now-tag">сейчас</span></div>
+                  <p><span class="test-tag">Тест</span> § 28–29, задачи 14.3 и 14.7</p>
+                  <div class="progress-rail"><span style="width:38%"></span></div>
                 </div>
-                <div class="lesson-row">
-                  <div class="lesson-time mono"><b>10:55</b><span>11:40</span></div>
-                  <div class="lesson-body">
-                    <div class="lesson-name">Русский язык</div>
-                    <div class="lesson-meta">каб. 118 · Упр. 204, словарь</div>
-                  </div>
-                  <div class="lesson-marks"><span class="mark mz">зач</span></div>
+                <span class="grade-chip g4">4</span>
+              </article>
+
+              <article class="lesson-row">
+                <div class="lesson-time mono"><b>3</b><span>10:55</span><span>11:40</span></div>
+                <div class="lesson-info">
+                  <div class="lesson-name">Русский язык <span class="room mono">118</span></div>
+                  <p>Упражнение 248, разобрать причастия.</p>
                 </div>
-                <div class="lesson-row">
-                  <div class="lesson-time mono"><b>11:55</b><span>12:40</span></div>
-                  <div class="lesson-body">
-                    <div class="lesson-name">История</div>
-                    <div class="lesson-meta">каб. 205 · § 19 пересказ</div>
-                  </div>
-                  <div class="lesson-marks"><span class="mark mn">н</span></div>
+                <span class="grade-chip g3">3</span>
+              </article>
+
+              <article class="lesson-row">
+                <div class="lesson-time mono"><b>4</b><span>11:55</span><span>12:40</span></div>
+                <div class="lesson-info">
+                  <div class="lesson-name">История <span class="room mono">207</span></div>
+                  <p>Замечание на уроке — опоздание на 6 минут.</p>
                 </div>
-                <div class="lesson-row">
-                  <div class="lesson-time mono"><b>13:00</b><span>13:45</span></div>
-                  <div class="lesson-body">
-                    <div class="lesson-name">Информатика</div>
-                    <div class="lesson-meta">каб. 401 · Задачник, стр. 84</div>
-                  </div>
-                  <div class="lesson-marks"><span class="mark mr">!</span></div>
-                </div>
-              </div>
+                <span class="grade-chip gr">!</span>
+              </article>
             </div>
 
-            <div class="phone-screen" id="tabGrades" hidden>
-              <div class="app-head">
+            <!-- Вкладка: Оценки -->
+            <div class="phone-body" id="screenGrades" hidden>
+              <div class="app-header">
                 <div>
-                  <div class="app-title">Алгебра</div>
-                  <div class="app-sub mono">2 четверть · порог <span id="thresholdReadout">4.50</span></div>
+                  <div class="app-month">Оценки</div>
+                  <div class="app-week mono">2 четверть · архив 2025/26</div>
                 </div>
-                <button class="reset-link" id="simReset" type="button">Сброс</button>
+                <span class="avg-hero mono">4,48</span>
               </div>
-
-              <div class="calc-card">
-                <div class="calc-top">
-                  <div>
-                    <div class="calc-label">Средний балл</div>
-                    <div class="calc-avg mono" id="simAvg">4.40</div>
-                  </div>
-                  <div class="calc-proj" id="simProj">Прогноз: 4</div>
-                </div>
-                <div class="calc-hint" id="simHint">До 5 не хватает 1 пятёрки</div>
+              <div class="dist-bar" aria-hidden="true">
+                <span class="d5" style="width:54%"></span>
+                <span class="d4" style="width:39%"></span>
+                <span class="d3" style="width:7%"></span>
               </div>
-
-              <div class="sim-section">
-                <div class="sim-label">Оценки (нажмите, чтобы исключить)</div>
-                <div class="sim-chips" id="simRealGrades"></div>
-              </div>
-
-              <div class="sim-section">
-                <div class="sim-label">Добавить виртуальную оценку</div>
-                <div class="sim-add-row">
-                  <button type="button" class="add-grade m5" data-add="5">+5</button>
-                  <button type="button" class="add-grade m4" data-add="4">+4</button>
-                  <button type="button" class="add-grade m3" data-add="3">+3</button>
-                  <button type="button" class="add-grade m2" data-add="2">+2</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="phone-screen" id="tabHw" hidden>
-              <div class="app-head">
+              <div class="subj-row">
                 <div>
-                  <div class="app-title">Домашка</div>
-                  <div class="app-sub mono" id="hwCounter">Осталось: 3 задания</div>
+                  <div class="lesson-name">Алгебра</div>
+                  <div class="mini-marks">
+                    <span class="grade-chip g4">4</span>
+                    <span class="grade-chip g5">5</span>
+                    <span class="grade-chip g5">5</span>
+                    <span class="grade-chip g4">4</span>
+                    <span class="grade-chip g5">5</span>
+                  </div>
                 </div>
+                <span class="avg-pill mono g5">4,60</span>
               </div>
-
-              <div class="hw-list" id="hwList">
-                <label class="hw-item">
-                  <input type="checkbox" checked>
-                  <span class="hw-box" aria-hidden="true"></span>
-                  <span class="hw-text"><b>Алгебра</b><br>№ 412, 415 (а, б) — решить в тетради</span>
-                </label>
-                <label class="hw-item">
-                  <input type="checkbox">
-                  <span class="hw-box" aria-hidden="true"></span>
-                  <span class="hw-text"><b>Физика</b><br>Принести отчёт по лабораторной работе № 6</span>
-                </label>
-                <label class="hw-item">
-                  <input type="checkbox">
-                  <span class="hw-box" aria-hidden="true"></span>
-                  <span class="hw-text"><b>Литература</b><br>Выучить монолог (с. 114–116)</span>
-                </label>
-                <label class="hw-item">
-                  <input type="checkbox">
-                  <span class="hw-box" aria-hidden="true"></span>
-                  <span class="hw-text"><b>Информатика</b> <em class="personal-tag">личное</em><br>Перепроверить презентацию к проекту</span>
-                </label>
+              <div class="subj-row">
+                <div>
+                  <div class="lesson-name">Английский язык</div>
+                  <div class="mini-marks">
+                    <span class="grade-chip g4">4</span>
+                    <span class="grade-chip g5">5</span>
+                    <span class="grade-chip g4">4</span>
+                    <span class="grade-chip g5">5</span>
+                    <span class="grade-chip g4">4</span>
+                  </div>
+                </div>
+                <span class="avg-pill mono g4">4,40</span>
+              </div>
+              <div class="subj-row">
+                <div>
+                  <div class="lesson-name">Физика</div>
+                  <div class="mini-marks">
+                    <span class="grade-chip g5">5</span>
+                    <span class="grade-chip g3">3</span>
+                    <span class="grade-chip g2">2</span>
+                    <span class="grade-chip g5">5</span>
+                    <span class="grade-chip ga">н</span>
+                  </div>
+                </div>
+                <span class="avg-pill mono g3">3,75</span>
               </div>
             </div>
 
-            <div class="phone-nav" role="tablist" aria-label="Демо вкладок">
-              <button type="button" role="tab" data-tab="tabDiary" class="is-active">Дневник</button>
-              <button type="button" role="tab" data-tab="tabGrades">Оценки</button>
-              <button type="button" role="tab" data-tab="tabHw">Домашка</button>
+            <!-- Вкладка: Домашка -->
+            <div class="phone-body" id="screenHw" hidden>
+              <div class="app-header">
+                <div>
+                  <div class="app-month">Домашка</div>
+                  <div class="app-week mono" id="hwCounter">Осталось: 2 задания</div>
+                </div>
+                <span class="student-chip">+ личное</span>
+              </div>
+              <ul class="hw-list" id="hwList">
+                <li>
+                  <label>
+                    <input type="checkbox" checked>
+                    <span class="hw-box"></span>
+                    <span class="hw-text"><b>Алгебра</b><small>№ 412 (а, б), № 415</small></span>
+                  </label>
+                </li>
+                <li>
+                  <label>
+                    <input type="checkbox">
+                    <span class="hw-box"></span>
+                    <span class="hw-text"><b>Физика</b><small>§ 28–29, задачи 14.3 и 14.7 · 25 мин</small></span>
+                  </label>
+                </li>
+                <li>
+                  <label>
+                    <input type="checkbox">
+                    <span class="hw-box"></span>
+                    <span class="hw-text"><b>Русский язык</b><small>Упражнение 248 (причастия)</small></span>
+                  </label>
+                </li>
+              </ul>
+              <p class="hw-tip mono">Отметка ставится даже с рабочего стола через виджет.</p>
             </div>
+
+            <nav class="phone-tabs" aria-label="Экраны макета">
+              <button type="button" data-tab="screenDiary" class="is-active">Дневник</button>
+              <button type="button" data-tab="screenGrades">Оценки</button>
+              <button type="button" data-tab="screenHw">Домашка</button>
+            </nav>
           </div>
-          <p class="demo-caption">Интерактивное демо прямо в браузере — попробуйте переключить вкладки и пощёлкать оценки.</p>
+          <p class="device-caption">Интерактивный макет: переключите вкладки, палитру и формы бейджей — всё это работает внутри «Гранита».</p>
         </div>
       </div>
     </section>
 
-    <section class="band" id="features">
-      <div class="container">
+    <!-- БРАУЗЕР VS ГРАНИТ -->
+    <section class="section rule-top" id="why">
+      <div class="wrap">
         <div class="section-head">
-          <h2>Сделано для реального учебного дня</h2>
-          <p>Не витрина из лишних функций, а то, чем действительно пользуются каждый день на перемене и вечером.</p>
+          <h2>Почему не просто открыть сайт?</h2>
+          <p>Несколько раздражающих мелочей, из-за которых и появился «Гранит».</p>
         </div>
 
-        <div class="editorial-grid">
-          <article class="card card-wide">
-            <span class="card-kicker mono">01 / Расписание и дневник</span>
-            <h3>Сразу видно, что сейчас, что потом и что поменялось</h3>
-            <p>
-              Лента дней с плавным свайпом, детали урока в шторке с темой, оценками, ДЗ и вложениями.
-              Появилась замена или перенос кабинета — это попадёт в журнал изменений с колокольчиком сверху.
-              К любому уроку можно добавить личную заметку, надиктовать её голосом, прикрепить фото доски и поставить напоминание.
-            </p>
-          </article>
+        <div class="compare-table">
+          <div class="compare-col is-muted">
+            <h3 class="mono">Браузерный портал</h3>
+            <ul>
+              <li>Снова и снова просит вход через Госуслуги</li>
+              <li>Не открывается в метро и при сбое сети</li>
+              <li>Непонятно, сколько пятёрок нужно до «5» в четверти</li>
+              <li>Мелкая таблица, неудобно смотреть на телефоне</li>
+              <li>Не предупреждает о заменах и контрольных</li>
+            </ul>
+          </div>
+          <div class="compare-col is-accent">
+            <h3 class="mono">Гранит · v0.1.7</h3>
+            <ul>
+              <li>Тихий рефреш и шифрованный перенос сессии файлом</li>
+              <li>Полный офлайн в двух разделённых базах Room</li>
+              <li>Калькулятор с весами ×1…×3 и прогнозом отличника</li>
+              <li>Material 3, Gruvbox-обои, адаптивные виджеты и планшеты</li>
+              <li>Уведомления с тихими часами на уроках и шторка контрольных</li>
+            </ul>
+          </div>
+        </div>
 
-          <article class="card">
-            <span class="card-kicker mono">02 / Оценки</span>
-            <h3>Честная математика с учётом весов</h3>
-            <p>
-              Предметы, лента, пропуски и отдельный фильтр для зачётов (<code>зач</code>, <code>незач</code>, <code>осв</code>).
-              Сразу видно прогноз на «отличника» или «хорошиста» и предметы на границе порога округления.
-            </p>
+        <div class="features-grid">
+          <article class="feat">
+            <span class="feat-num mono">01</span>
+            <h3>Контрольные и сетка недели</h3>
+            <p>Автоматически находит контрольные, тесты и зачёты на 30 дней вперёд по темам и ДЗ и ставит напоминание за день. Рядом — офлайн-сетка Пн–Сб с отметками замен.</p>
           </article>
-
-          <article class="card">
-            <span class="card-kicker mono">03 / Домашка</span>
-            <h3>Не только список, но и рабочий инструмент</h3>
-            <p>
-              Фильтры по актуальным, просроченным и выполненным. Личные задания с фото и голосовым вводом,
-              свайпы прямо по карточкам, встроенный таймер Помодоро и просмотр PDF с масштабированием.
-            </p>
+          <article class="feat">
+            <span class="feat-num mono">02</span>
+            <h3>Для семей с несколькими детьми</h3>
+            <p>Раздельные профили звонков по датам для разных школ и смен, быстрое переключение ученика прямо из шапки и имя ребёнка в уведомлениях.</p>
           </article>
-
-          <article class="card">
-            <span class="card-kicker mono">04 / Уведомления</span>
-            <h3>По делу, без шума ночью</h3>
-            <p>
-              Утренний брифинг до первого урока, вечерняя сводка, тихие часы, экспоненциальный backoff при сбоях портала
-              и отдельные звуки/приоритеты для профильных предметов.
-            </p>
+          <article class="feat">
+            <span class="feat-num mono">03</span>
+            <h3>Помодоро и Live Updates</h3>
+            <p>Фокус-таймер для домашки и прогресс текущего урока прямо в постоянном уведомлении с поддержкой Android 16+ Promoted Notifications и выбором цвета.</p>
           </article>
-
-          <article class="card card-wide">
-            <span class="card-kicker mono">05 / Обои, экспорт и виджеты</span>
-            <h3>Расписание на экране блокировки и рабочем столе</h3>
-            <p>
-              Полноэкранный конструктор обоев с перетаскиванием и масштабированием: светлая, тёмная, AMOLED и Material You темы,
-              текущая или следующая неделя, кабинеты, учителя и подсветка сегодняшнего дня.
-              Плюс 4 Glance-виджета с настройкой прозрачности, размера шрифта и выбранного ученика, плитка в шторке,
-              табель в PDF, карточки оценок для мессенджеров и бэкап всех пользовательских данных в JSON.
-            </p>
+          <article class="feat">
+            <span class="feat-num mono">04</span>
+            <h3>Обмен настройками по QR</h3>
+            <p>Передайте однокласснику звонки, коэффициенты работ и порог округления одним QR-кодом — без личных данных, через GZIP прямо на экране.</p>
+          </article>
+          <article class="feat">
+            <span class="feat-num mono">05</span>
+            <h3>Обои, PDF и архив лет</h3>
+            <p>Конструктор обоев расписания (суббота добавляется сама, если есть уроки), печатный PDF недели, карточки оценок, экспорт `.ics`, заметки Markdown и архивные годы.</p>
+          </article>
+          <article class="feat">
+            <span class="feat-num mono">06</span>
+            <h3>Виджеты на любой сетке</h3>
+            <p>Четыре Jetpack Glance-виджета под 2×2, 4×1 и 4×2 с точными ссылками в нужный урок или предмет, галочками ДЗ и обновлением в полночь.</p>
           </article>
         </div>
       </div>
     </section>
 
-    <section class="band band-tint" id="calculator">
-      <div class="container split">
+    <!-- ИНТЕРАКТИВНЫЙ КАЛЬКУЛЯТОР -->
+    <section class="section rule-top" id="simulator">
+      <div class="wrap sim-grid">
         <div>
-          <h2>Проверить «что если…» быстрее, чем считать в уме</h2>
-          <p>
-            Для каждого типа работ (контрольная, тест, ответ у доски, домашняя) можно задать свой коэффициент:
-            <code>×1</code>, <code>×1.5</code>, <code>×2</code> или <code>×3</code> — или переопределить вес у одной конкретной оценки.
-            Галочки ДЗ, личные задания, заметки и веса живут в отдельной базе данных и никогда не перезаписываются синхронизацией с порталом.
+          <h2>Сколько нужно до пятёрки?</h2>
+          <p class="sim-desc">
+            В «Граните» этот же алгоритм считает каждую строку предмета. Нажмите на реальную оценку,
+            чтобы временно исключить её, или добавьте виртуальную — с нужным весом и порогом округления.
           </p>
-          <ul class="clean-list">
-            <li>Порог округления настраивается от <code>4.50</code> до <code>4.85</code></li>
-            <li>Выбор профиля звонков на конкретную дату из календаря и для субботы</li>
-            <li>Адаптивная двухпанельная разметка на планшетах и складных экранах</li>
-            <li>Переход к нужному уроку прямо из результатов локального поиска</li>
-          </ul>
-        </div>
-
-        <div class="marks-showcase" id="marksShowcase">
-          <div class="showcase-head">
-            <span class="mono">Локальные бейджи оценок</span>
-            <span class="showcase-note">единая палитра в приложении и виджетах</span>
-          </div>
-          <div class="badge-grid">
-            <div class="badge-item"><span class="mark m5 big">5</span><small>Отлично</small></div>
-            <div class="badge-item"><span class="mark m4 big">4</span><small>Хорошо</small></div>
-            <div class="badge-item"><span class="mark m3 big">3</span><small>Удовл.</small></div>
-            <div class="badge-item"><span class="mark m2 big">2</span><small>Неудовл.</small></div>
-            <div class="badge-item"><span class="mark mr big">!</span><small>Замечание</small></div>
-            <div class="badge-item"><span class="mark mn big">н</span><small>Пропуск</small></div>
-            <div class="badge-item"><span class="mark ml big">о</span><small>Опоздание</small></div>
-            <div class="badge-item"><span class="mark mz big">зач</span><small>Зачёт</small></div>
-          </div>
-          <div class="threshold-bar">
-            <span class="mono">Порог в демо-калькуляторе:</span>
-            <div class="seg seg-compact">
-              <button type="button" data-threshold="4.50" class="is-active">4.50</button>
-              <button type="button" data-threshold="4.60">4.60</button>
-              <button type="button" data-threshold="4.65">4.65</button>
+          <div class="threshold-box">
+            <span class="mono">Порог округления: <strong id="thresholdReadout">4,50</strong></span>
+            <div class="scheme-row" role="group" aria-label="Порог">
+              <button type="button" data-threshold="4.50" class="is-active">4,50</button>
+              <button type="button" data-threshold="4.60">4,60</button>
+              <button type="button" data-threshold="4.65">4,65</button>
+              <button type="button" data-threshold="4.75">4,75</button>
             </div>
           </div>
+          <p class="sim-note mono" id="simHint">Нажмите кнопку оценки справа, чтобы проверить прогноз.</p>
+        </div>
+
+        <div class="sim-card">
+          <div class="sim-top">
+            <div>
+              <div class="sim-label mono">Средний балл</div>
+              <div class="sim-avg mono" id="simAvg">4,33</div>
+            </div>
+            <div class="sim-proj-wrap">
+              <div class="sim-label mono">Прогноз</div>
+              <div class="sim-proj mono" id="simProj">4</div>
+            </div>
+          </div>
+
+          <div class="sim-grades" id="simRealGrades"></div>
+
+          <div class="sim-add-row">
+            <span class="mono">Добавить:</span>
+            <button type="button" data-add="5" data-weight="1">+5</button>
+            <button type="button" data-add="5" data-weight="2">+5 ×2</button>
+            <button type="button" data-add="4" data-weight="1">+4</button>
+            <button type="button" data-add="3" data-weight="1">+3</button>
+            <button type="button" id="simReset" class="btn-reset">Сбросить</button>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="band" id="architecture">
-      <div class="container">
+    <!-- ЧТО НОВОГО В 0.1.7 -->
+    <section class="section rule-top" id="whatsnew">
+      <div class="wrap">
         <div class="section-head">
-          <h2>Чистая архитектура с запасом на другие порталы</h2>
-          <p>Вся специфика <code>dnevnik2.petersburgedu.ru</code> изолирована в отдельном модуле, а ядро и UI общаются через единый контракт.</p>
+          <h2>Что нового в 0.1.7</h2>
+          <p>Крупный апдейт качества, доступности и скорости перед широким релизом.</p>
         </div>
-
-        <div class="arch-list">
-          <div class="arch-row">
-            <code class="arch-mod">:core:model</code>
-            <p>Чистый Kotlin без Android: сущности, контракты <code>PortalProvider</code> / <code>PortalRegistry</code>, калькуляторы оценок и аналитики, русские склонения.</p>
-          </div>
-          <div class="arch-row">
-            <code class="arch-mod">:core:storage</code>
-            <p>Две разделённые БД Room (<code>granit_diary.db</code> для индексированного кэша и <code>granit_user.db</code> для личных данных), DataStore и шифрование Tink + Android Keystore.</p>
-          </div>
-          <div class="arch-row">
-            <code class="arch-mod">:provider:spb</code>
-            <p>Ktor + OkHttp клиент петербургского портала, потокобезопасная ротация <code>Set-Cookie</code>, парсеры DTO, загрузчик вложений и демо-источник.</p>
-          </div>
-          <div class="arch-row">
-            <code class="arch-mod">:app</code>
-            <p>Jetpack Compose Material 3, Navigation 3 с container transform анимациями, Koin, WorkManager, Jetpack Glance виджеты и плитка Quick Settings.</p>
-          </div>
-          <div class="arch-row">
-            <code class="arch-mod">:baselineprofile</code>
-            <p>Macrobenchmark-модуль с генерацией Baseline Profile и замером холодного старта.</p>
-          </div>
-        </div>
-
-        <div class="privacy-note">
-          <h3>О приватности и обновлениях</h3>
-          <p>
-            «Гранит» не отправляет оценки, расписание или куки ни на какие сторонние серверы.
-            Вход идёт напрямую через официальный экран ЕСИА, а сессия шифруется локальным ключом в Android Keystore.
-            Приложение умеет само проверять свежие релизы на GitHub, а при полной переустановке вход можно перенести
-            через зашифрованный паролем файл (<code>AES-256-GCM</code>). Код открыт под лицензией <strong>GNU AGPL-3.0</strong>.
-          </p>
-        </div>
+        <ul class="changelog-list">
+          <li><span class="tag-pill mono">UI</span> Короткий онбординг при первом запуске и все 3 палитры оценок, доведённые до контрастности <strong>WCAG AA (≥ 4.96:1)</strong>, плюс опция различимых форм для дальтоников.</li>
+          <li><span class="tag-pill mono">НОВОЕ</span> QR-обмен конфигом звонков и весов, импорт заметок из Markdown, архивные учебные годы и прошлые четверти в «Оценках».</li>
+          <li><span class="tag-pill mono">ДНЕВНИК</span> Шторка контрольных работ на 30 дней с напоминанием за день, офлайн-сетка недели Пн–Сб, единые часы <code>AppClock</code> и отмена удаления для заметок и фото.</li>
+          <li><span class="tag-pill mono">СИСТЕМА</span> Помодоро и таймер урока с Live Updates на Android 16+ и выбором цвета, адаптивные Glance-виджеты с точными ссылками в урок/предмет и разделённые по <code>studentId</code> звонки.</li>
+          <li><span class="tag-pill mono">СКОРОСТЬ</span> Настоящий 29-тысячный Baseline Profile, снятый с реального Android 17, убраны лишние аллокации из <code>onDraw</code> и усилена защита от Zip Bomb / GZIP-бомб.</li>
+        </ul>
       </div>
     </section>
 
-    <section class="band band-tint" id="faq">
-      <div class="container">
+    <!-- FAQ -->
+    <section class="section rule-top" id="faq">
+      <div class="wrap faq-wrap">
         <div class="section-head">
           <h2>Частые вопросы</h2>
-          <p>Короткие ответы о приватности, обновлениях и работе на разных телефонах.</p>
         </div>
-
         <div class="faq-list">
-          <details class="faq-item">
-            <summary>Безопасно ли входить через Госуслуги?</summary>
-            <p>Вход происходит напрямую на официальной странице ЕСИА внутри системного WebView. Приложение не видит пароль, не отправляет данные на сторонние серверы и шифрует сессию ключом Android Keystore через Google Tink.</p>
+          <details>
+            <summary>Это безопасно? Куда уходит логин от Госуслуг?</summary>
+            <p>Никуда. Вы входите на официальную страницу портала прямо внутри системного WebView. Приложение забирает только локальные куки сессии, шифрует их ключом Android Keystore через Google Tink и ходит напрямую на <code>dnevnik2.petersburgedu.ru</code>. Собственного бэкенда, аналитики и телеметрии нет.</p>
           </details>
-          <details class="faq-item">
-            <summary>Почему при полной переустановке нужно входить заново?</summary>
-            <p>При обычном обновлении поверх (в том числе через встроенный обновлятор) вход сохраняется. При полном удалении Android стирает локальное хранилище и ключи Keystore, а облачный бэкап намеренно отключён. Чтобы не входить заново, можно сохранить зашифрованный файл сессии с паролем в «Настройках».</p>
+          <details>
+            <summary>Сохранятся ли мои галочки, заметки и фото при обновлении?</summary>
+            <p>Да. Все пользовательские данные живут в отдельной базе <code>granit_user.db</code>, не затираются при сбросе кэша и включаются в JSON/ZIP-бэкап. При полной переустановке вход можно перенести через зашифрованный файл <code>.granit-session</code> (PBKDF2 × 210 000 + AES-256-GCM).</p>
           </details>
-          <details class="faq-item">
-            <summary>Не приходят уведомления на Xiaomi, Samsung или Huawei</summary>
-            <p>Эти прошивки агрессивно усыпляют фоновые задачи. Откройте «Настройки → Уведомления → Надёжная работа в фоне» — там есть подсказка для вашей модели, переход к настройкам батареи и кнопка тестового уведомления.</p>
+          <details>
+            <summary>Работают ли другие регионы кроме Санкт-Петербурга?</summary>
+            <p>Сейчас реализован провайдер Санкт-Петербурга, но архитектура изначально мультипортальная: API и авторизация вынесены в отдельный модуль <code>:provider:spb</code> с общим набором контрактных тестов <code>:provider:contract-test</code>.</p>
           </details>
-          <details class="faq-item">
-            <summary>Поддерживаются ли несколько детей?</summary>
-            <p>Да. Если к аккаунту привязаны несколько учеников, переключаться можно прямо из шапки «Дневника», из «Настроек» и отдельно в каждом виджете рабочего стола.</p>
+          <details>
+            <summary>Почему APK нет в Google Play?</summary>
+            <p>Приложение полностью бесплатное, с открытым кодом под лицензией AGPL-3.0 и распространяется напрямую через GitHub Releases со встроенной проверкой контрольной суммы SHA-256.</p>
           </details>
-        </div>
-
-        <div class="changelog-block" id="changelogSection" hidden>
-          <h3>История последних релизов</h3>
-          <div class="changelog-list" id="changelogList"></div>
         </div>
       </div>
     </section>
 
-    <section class="band band-download" id="download">
-      <div class="container download-box">
+    <!-- DOWNLOAD -->
+    <section class="section rule-top download-band" id="download">
+      <div class="wrap download-inner">
         <div>
-          <h2>Попробовать на своём телефоне</h2>
-          <p>Нужен Android 8.0 или выше. Кнопка ниже скачивает самый свежий <code>app-release.apk</code>, собранный в GitHub Actions после тестов и <code>lintDebug</code>.</p>
-          <p class="download-meta mono" id="downloadMeta">Прямое скачивание последнего релиза</p>
-        </div>
-        <div class="download-actions">
-          <a class="btn btn-primary" data-apk-link href="https://github.com/sipocheno/granit/releases/latest/download/app-release.apk" rel="noopener">Скачать app-release.apk</a>
-          <a class="btn btn-outline" href="https://github.com/sipocheno/granit/releases" target="_blank" rel="noopener">Все релизы</a>
+          <p class="hero-kicker mono">Последний релиз</p>
+          <h2 id="dlTitle">Гранит v0.1.7</h2>
+          <p class="dl-meta mono" id="dlMeta">Android 8.0+ · R8 release build · проверка SHA-256</p>
+          <div class="hero-actions">
+            <a class="btn-primary" data-apk-link href="https://github.com/sipocheno/granit/releases/latest/download/app-release.apk" rel="noopener">
+              <span>Скачать app-release.apk</span>
+            </a>
+            <a class="btn-secondary" href="https://github.com/sipocheno/granit/releases/latest" target="_blank" rel="noopener">Страница релиза</a>
+          </div>
+          <p class="checksum-line mono" id="checksumLine">Контрольная сумма доступна рядом с файлом <code>app-release.apk.sha256</code>.</p>
         </div>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <div class="container footer-inner">
-      <span>«Гранит» — неофициальный клиент дневника. Лицензия AGPL-3.0.</span>
-      <span class="mono">ru.granit.diary</span>
+    <div class="wrap footer-inner mono">
+      <span>«Гранит» · открытый код под GNU AGPL-3.0</span>
+      <span>Неофициальный клиент · без рекламы и посредников</span>
+      <a href="https://github.com/sipocheno/granit" target="_blank" rel="noopener">github.com/sipocheno/granit</a>
     </div>
   </footer>
 
-  <script src="app.js"></script>
+  <script src="app.js" defer></script>
 </body>
 </html>

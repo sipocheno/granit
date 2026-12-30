@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -24,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ru.granit.diary.R
 
@@ -38,11 +39,11 @@ internal fun CustomThresholdDialog(
     val parsed = input.replace(',', '.').toDoubleOrNull()?.takeIf { it in 4.01..4.99 }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Свой порог округления") },
+        title = { Text(stringResource(R.string.ui_svoy_porog_okrugleniya)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Введите значение от 4,01 до 4,99 (например, 4,55 или 4,67).",
+                    text = stringResource(R.string.ui_vvedite_znachenie_ot_4_01_do_4_99_na),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -50,7 +51,7 @@ internal fun CustomThresholdDialog(
                     value = input,
                     onValueChange = { input = it },
                     singleLine = true,
-                    label = { Text("Порог") },
+                    label = { Text(stringResource(R.string.ui_porog)) },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -79,8 +80,10 @@ internal fun SessionPasswordDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var password by remember { mutableStateOf("") }
-    var confirmation by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
+    val confirmationState = rememberTextFieldState()
+    val password = passwordState.text.toString()
+    val confirmation = confirmationState.text.toString()
     val mismatch = requireConfirmation && confirmation.isNotEmpty() && password != confirmation
     val isValid = password.length >= 4 && (!requireConfirmation || password == confirmation)
     val strengthLabel = when {
@@ -99,29 +102,23 @@ internal fun SessionPasswordDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Пароль") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                OutlinedSecureTextField(
+                    state = passwordState,
+                    label = { Text(stringResource(R.string.ui_parol)) },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (requireConfirmation) {
-                    OutlinedTextField(
-                        value = confirmation,
-                        onValueChange = { confirmation = it },
-                        label = { Text("Повторите пароль") },
-                        singleLine = true,
+                    OutlinedSecureTextField(
+                        state = confirmationState,
+                        label = { Text(stringResource(R.string.ui_povtorite_parol)) },
                         isError = mismatch,
-                        visualTransformation = PasswordVisualTransformation(),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (mismatch) {
                         Text(
-                            text = "Пароли не совпадают",
+                            text = stringResource(R.string.ui_paroli_ne_sovpadayut),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
                         )

@@ -93,9 +93,14 @@ data class ScheduleChangeEntity(
 
 /**
  * Привязка конкретного профиля звонков к дате (сокращённый день, экзамены и т.д.).
+ * Разделена по `studentId` для семей с детьми в разных школах или сменах.
  */
-@Entity(tableName = "bell_profile_dates")
+@Entity(
+    tableName = "bell_profile_dates",
+    primaryKeys = ["studentId", "dateEpochDay"],
+)
 data class BellProfileDateEntity(
-    @PrimaryKey val dateEpochDay: Long,
+    val dateEpochDay: Long,
     val profileId: String,
+    val studentId: String = "",
 )

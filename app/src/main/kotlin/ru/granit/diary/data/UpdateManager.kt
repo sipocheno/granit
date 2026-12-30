@@ -100,15 +100,19 @@ class UpdateManager(
                 }
                 _state.update { it.copy(downloadProgress = null) }
                 res.fold(
-                    onSuccess = { uri ->
+                    onSuccess = { downloaded ->
                         val launched = try {
-                            UpdateChecker.launchInstaller(appContext, uri)
+                            UpdateChecker.launchInstaller(appContext, downloaded.uri)
                         } catch (_: Exception) {
                             false
                         }
                         if (!launched) {
                             _state.update {
                                 it.copy(statusMessage = "Разрешите установку из этого источника и повторите")
+                            }
+                        } else if (!downloaded.sha256Verified) {
+                            _state.update {
+                                it.copy(statusMessage = "Внимание: контрольная сумма SHA-256 отсутствует в релизе")
                             }
                         }
                     },

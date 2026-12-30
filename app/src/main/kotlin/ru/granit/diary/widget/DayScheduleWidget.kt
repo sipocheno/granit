@@ -3,14 +3,17 @@ package ru.granit.diary.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -37,6 +40,14 @@ import ru.granit.diary.data.DateFormatting
  * После окончания последнего урока автоматически показывает расписание на завтра.
  */
 class DayScheduleWidget : GlanceAppWidget() {
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(140.dp, 120.dp),  // 2×2
+            DpSize(250.dp, 120.dp),  // 4×2
+            DpSize(250.dp, 220.dp),  // 4×3+
+        ),
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val cfg = WidgetDataReader.loadInstanceConfig(context, id)
@@ -98,11 +109,23 @@ class DayScheduleWidget : GlanceAppWidget() {
                     ),
                 )
             } else {
-                snapshot.lessons.take(6).forEach { lesson ->
+                val heightDp = LocalSize.current.height.value
+                val maxRows = when {
+                    heightDp >= 220f -> 8
+                    heightDp >= 140f -> 6
+                    else -> 4
+                }
+                snapshot.lessons.take(maxRows).forEach { lesson ->
+                    val lessonIntent = Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_SUBJECT_ID, lesson.subjectId)
+                        putExtra(ru.granit.diary.sync.NotificationHelper.EXTRA_OPEN_SUBJECT_NAME, lesson.subjectName)
+                    }
                     Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .padding(vertical = 2.dp),
+                            .padding(vertical = 2.dp)
+                            .clickable(actionStartActivity(lessonIntent)),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(

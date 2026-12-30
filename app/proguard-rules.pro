@@ -1,18 +1,9 @@
 # ProGuard / R8 rules for :app (Granit)
 
-# Kotlinx Serialization
+# Kotlinx Serialization (consumer rules библиотеки покрывают json.**)
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.AnnotationsKt
--keepclassmembers class kotlinx.serialization.json.** {
-    *** Companion;
-}
--keepclasseswithmembers class kotlinx.serialization.json.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
 -keep,includedescriptorclasses class ru.granit.diary.**$$serializer { *; }
--keepclassmembers class ru.granit.diary.** {
-    *** Companion;
-}
 -keepclasseswithmembers class ru.granit.diary.** {
     kotlinx.serialization.KSerializer serializer(...);
 }

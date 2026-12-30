@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,6 +23,8 @@ import org.koin.android.ext.android.inject
 import ru.granit.diary.core.model.contract.SessionStorage
 import ru.granit.diary.core.storage.prefs.UserPreferences
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.AppClock
+import ru.granit.diary.feature.onboarding.OnboardingScreen
 import ru.granit.diary.navigation.DiaryRoute
 import ru.granit.diary.navigation.GradesRoute
 import ru.granit.diary.navigation.GranitNavHost
@@ -60,28 +63,58 @@ class MainActivity : ComponentActivity() {
                 themeMode = prefs.themeMode,
                 dynamicColor = prefs.dynamicColorEnabled,
                 gradeColorScheme = prefs.gradeColorScheme,
+                colorblindShapes = prefs.colorblindShapesEnabled,
             ) {
+                val uiScope = rememberCoroutineScope()
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    if (sessionState === SentinelLoadingSession) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator()
+                    when {
+                        sessionState === SentinelLoadingSession -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator()
+                            }
                         }
-                    } else {
-                        GranitNavHost(
-                            isAuthorized = sessionState?.isAuthorized == true,
-                            initialTab = initialTab,
-                            pendingDeepLink = deepLink,
-                            onConsumeDeepLink = { pendingDeepLink.value = null },
-                            pendingAction = action,
-                            onConsumeAction = { pendingAction.value = null },
-                        )
+                        !prefs.onboardingCompleted -> {
+                            OnboardingScreen(
+                                preferences = prefs,
+                                onSelectGradeScheme = { scheme ->
+                                    uiScope.launch { preferencesStore.setGradeColorScheme(scheme) }
+                                },
+                                onSetColorblindShapes = { enabled ->
+                                    uiScope.launch { preferencesStore.setColorblindShapesEnabled(enabled) }
+                                },
+                                onSetWeekDays = { days ->
+                                    uiScope.launch { preferencesStore.setWeekDays(days) }
+                                },
+                                onSetRoundingThreshold = { threshold ->
+                                    uiScope.launch { preferencesStore.setRoundingThreshold(threshold) }
+                                },
+                                onComplete = {
+                                    uiScope.launch { preferencesStore.setOnboardingCompleted(true) }
+                                },
+                            )
+                        }
+                        else -> {
+                            GranitNavHost(
+                                isAuthorized = sessionState?.isAuthorized == true,
+                                initialTab = initialTab,
+                                pendingDeepLink = deepLink,
+                                onConsumeDeepLink = { pendingDeepLink.value = null },
+                                pendingAction = action,
+                                onConsumeAction = { pendingAction.value = null },
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppClock.refreshNow()
     }
 
     override fun onNewIntent(intent: Intent) {

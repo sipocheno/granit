@@ -140,9 +140,9 @@ fun EqualWidthWeekStrip(
     selectedDate: LocalDate,
     today: LocalDate,
     onSelectDate: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
     primaryDotDates: Set<LocalDate> = emptySet(),
     secondaryDotDates: Set<LocalDate> = emptySet(),
-    modifier: Modifier = Modifier,
 ) {
     val palette = LocalGradePalette.current
     Row(

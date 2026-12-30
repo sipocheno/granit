@@ -226,7 +226,7 @@ fun HomeworkScreen(
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::updateSearchQuery,
-                    placeholder = { Text("Поиск по предмету или тексту ДЗ") },
+                    placeholder = { Text(stringResource(R.string.ui_poisk_po_predmetu_ili_tekstu_dz)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -235,7 +235,7 @@ fun HomeworkScreen(
                 )
             }
             if (state.dayStripDates.isNotEmpty()) {
-                val today = remember { LocalDate.now() }
+                val today by ru.granit.diary.data.AppClock.today.collectAsStateWithLifecycle()
                 ru.granit.diary.ui.components.HorizontalDayStrip(
                     dates = state.dayStripDates,
                     selectedDate = state.selectedDate,
@@ -627,7 +627,7 @@ private fun HomeworkItemCard(
                         if (homework.isPersonal) {
                             AssistChip(
                                 onClick = onAddPhoto,
-                                label = { Text("Фото") },
+                                label = { Text(stringResource(R.string.ui_foto)) },
                                 leadingIcon = {
                                     Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
                                 },
@@ -828,82 +828,4 @@ private fun AddPersonalHomeworkSheet(
             }
         }
     }
-}
-
-@Composable
-private fun PomodoroDialog(
-    homework: Homework,
-    onComplete: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var totalSeconds by remember(homework.id) { mutableIntStateOf(25 * 60) }
-    var remainingSeconds by remember(homework.id) { mutableIntStateOf(25 * 60) }
-    var running by remember(homework.id) { mutableStateOf(false) }
-
-    LaunchedEffect(running) {
-        while (running && remainingSeconds > 0) {
-            delay(1000L)
-            remainingSeconds -= 1
-            if (remainingSeconds == 0) {
-                running = false
-                onComplete()
-            }
-        }
-    }
-
-    val mm = (remainingSeconds / 60).toString().padStart(2, '0')
-    val ss = (remainingSeconds % 60).toString().padStart(2, '0')
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Фокус: ${homework.subjectName}") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = "$mm:$ss",
-                    style = MaterialTheme.typography.displayMedium.tabular().copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = homework.text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15, 25, 40).forEach { mins ->
-                        FilterChip(
-                            selected = totalSeconds == mins * 60,
-                            onClick = {
-                                running = false
-                                totalSeconds = mins * 60
-                                remainingSeconds = mins * 60
-                            },
-                            label = { Text("$mins мин") },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { running = !running }) {
-                Text(if (running) "Пауза" else "Старт")
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-                TextButton(onClick = onComplete) {
-                    Text("Готово")
-                }
-            }
-        },
-    )
 }

@@ -3,16 +3,19 @@ package ru.granit.diary.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
@@ -46,6 +49,14 @@ private val HW_DONE_KEY = ActionParameters.Key<Boolean>("homework_done")
  * Виджет «Домашка на завтра» с возможностью ставить галочку выполнения прямо с рабочего стола.
  */
 class HomeworkWidget : GlanceAppWidget() {
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(140.dp, 120.dp),  // 2×2
+            DpSize(250.dp, 120.dp),  // 4×2
+            DpSize(250.dp, 220.dp),  // 4×3+
+        ),
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val cfg = WidgetDataReader.loadInstanceConfig(context, id)
@@ -136,7 +147,8 @@ class HomeworkWidget : GlanceAppWidget() {
                     )
                 }
             } else {
-                snapshot.items.take(5).forEach { hw ->
+                val maxRows = if (LocalSize.current.height >= 200.dp) 6 else 3
+                snapshot.items.take(maxRows).forEach { hw ->
                     HomeworkWidgetRow(hw = hw, scale = scale)
                     Spacer(GlanceModifier.height(4.dp))
                 }

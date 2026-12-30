@@ -1,7 +1,6 @@
 package ru.granit.diary.data
 
 import android.content.Context
-import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.time.LocalDate
@@ -56,11 +55,12 @@ object IcsExporter {
         }
     }
 
-    fun exportToUri(context: Context, lessons: List<Lesson>, studentName: String?): Uri {
+    fun exportToFile(context: Context, lessons: List<Lesson>, studentName: String?): ExportedFile {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "granit_schedule_${LocalDate.now()}.ics")
         file.writeText(buildIcsContent(lessons, studentName), Charsets.UTF_8)
-        return FileProvider.getUriForFile(context, ExportManager.authority(context), file)
+        val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
+        return ExportManager.exportedFromUri(file, uri, "text/calendar", "Расписание (.ics)")
     }
 
     private fun escapeIcs(raw: String): String = raw

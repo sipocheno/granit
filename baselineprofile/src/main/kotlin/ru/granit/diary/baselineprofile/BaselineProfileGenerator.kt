@@ -28,10 +28,15 @@ class BaselineProfileGenerator {
             pressHome()
             startActivityAndWait()
 
+            // Если показан онбординг при первом запуске — пропускаем его.
+            device.findObject(By.text("Пропустить"))?.click()
+            device.waitForIdle()
+
             // Если показан экран входа в debug-сборке, переходим в демо-режим.
             device.findObject(By.text("Демо-режим"))?.click()
             device.waitForIdle()
-            device.findObject(By.textContains("9А"))?.click()
+            device.findObject(By.textContains("Алексей"))?.click()
+                ?: device.findObject(By.textContains("9 «Б»"))?.click()
             device.wait(Until.hasObject(By.text("Дневник")), 5_000)
 
             // Прогреваем основные вкладки нижней навигации.

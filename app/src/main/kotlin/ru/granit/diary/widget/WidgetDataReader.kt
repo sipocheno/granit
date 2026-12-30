@@ -27,6 +27,8 @@ data class NextLessonSnapshot(
     val subtitle: String,
     val statusText: String,
     val isInProgress: Boolean,
+    val subjectId: String? = null,
+    val subjectName: String? = null,
 )
 
 data class DayScheduleSnapshot(
@@ -97,6 +99,8 @@ object WidgetDataReader : KoinComponent {
                 subtitle = ongoing.room?.let { "каб. $it" } ?: "${ongoing.number} урок",
                 statusText = "Идёт · до конца ${RussianPlural.minutes(minsLeft)}",
                 isInProgress = true,
+                subjectId = ongoing.subjectId,
+                subjectName = ongoing.subjectName,
             )
         }
 
@@ -112,6 +116,8 @@ object WidgetDataReader : KoinComponent {
                     "В ${DateFormatting.formatTime(upcoming.startTime)}"
                 },
                 isInProgress = false,
+                subjectId = upcoming.subjectId,
+                subjectName = upcoming.subjectName,
             )
         }
 

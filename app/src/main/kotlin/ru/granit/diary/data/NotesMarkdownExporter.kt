@@ -1,6 +1,7 @@
 package ru.granit.diary.data
 
 import android.content.Context
+import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.time.LocalDate
@@ -40,5 +41,52 @@ object NotesMarkdownExporter {
         file.writeText(buildMarkdown(notes), Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
         return ExportManager.exportedFromUri(file, uri, "text/markdown", "Заметки (Markdown)")
+    }
+
+    /**
+     * Разбирает Markdown, сформированный [buildMarkdown], обратно в список заметок.
+     */
+    fun parseMarkdown(rawMarkdown: String, nowEpochMillis: Long = System.currentTimeMillis()): List<LessonNoteEntity> {
+        val result = mutableListOf<LessonNoteEntity>()
+        var currentLessonId: String? = null
+        val buffer = mutableListOf<String>()
+
+        fun flush() {
+            val id = currentLessonId?.trim()?.takeIf { it.isNotBlank() } ?: return
+            val cleaned = buffer
+                .dropLastWhile { it.isBlank() || it.trim() == "---" }
+                .filterNot { it.trimStart().startsWith("> Напоминание:") }
+                .joinToString("\n")
+                .trim()
+            if (cleaned.isNotBlank()) {
+                result += LessonNoteEntity(
+                    lessonId = id,
+                    text = cleaned,
+                    updatedAtEpochMillis = nowEpochMillis,
+                    reminderAtEpochMillis = null,
+                )
+            }
+            buffer.clear()
+            currentLessonId = null
+        }
+
+        rawMarkdown.lineSequence().forEach { line ->
+            if (line.startsWith("## ")) {
+                flush()
+                currentLessonId = line.removePrefix("## ").trim()
+            } else if (line.trim() == "---") {
+                flush()
+            } else if (currentLessonId != null) {
+                buffer += line
+            }
+        }
+        flush()
+        return result
+    }
+
+    fun readFromUri(context: Context, uri: Uri): Result<List<LessonNoteEntity>> = runCatching {
+        val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            ?: error("Пустой файл")
+        parseMarkdown(text)
     }
 }

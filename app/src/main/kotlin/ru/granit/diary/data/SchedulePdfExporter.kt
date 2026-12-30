@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
-import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
@@ -16,12 +15,12 @@ import ru.granit.diary.core.model.entity.Lesson
  * Экспорт расписания недели в печатный A4 альбомный PDF (`842×595` pt).
  */
 object SchedulePdfExporter {
-    fun exportToUri(
+    fun exportToFile(
         context: Context,
         lessonsByDate: Map<LocalDate, List<Lesson>>,
         studentName: String?,
         weekLabel: String,
-    ): Uri {
+    ): ExportedFile {
         val pageWidth = 842
         val pageHeight = 595
         val doc = PdfDocument()
@@ -114,6 +113,7 @@ object SchedulePdfExporter {
         val file = File(dir, "granit_schedule_${LocalDate.now()}.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
-        return FileProvider.getUriForFile(context, ExportManager.authority(context), file)
+        val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
+        return ExportManager.exportedFromUri(file, uri, "application/pdf", "Расписание (PDF)")
     }
 }

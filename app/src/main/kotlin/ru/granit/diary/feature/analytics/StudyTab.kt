@@ -1,100 +1,38 @@
 package ru.granit.diary.feature.analytics
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.TrendingDown
-import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import ru.granit.diary.R
 import ru.granit.diary.core.model.calculator.AnalyticsReport
 import ru.granit.diary.core.model.calculator.AttendanceCorrelation
-import ru.granit.diary.core.model.calculator.AveragePoint
-import ru.granit.diary.core.model.calculator.BorderStatus
-import ru.granit.diary.core.model.calculator.DailyActivityPoint
-import ru.granit.diary.core.model.calculator.GradeCalculator
-import ru.granit.diary.core.model.calculator.GradeDistribution
 import ru.granit.diary.core.model.calculator.HomeworkSubjectLoad
-import ru.granit.diary.core.model.calculator.MonthAnalytics
 import ru.granit.diary.core.model.calculator.RussianPlural
-import ru.granit.diary.core.model.calculator.SubjectAnalytics
-import ru.granit.diary.core.model.calculator.SubjectTrendSeries
-import ru.granit.diary.core.model.calculator.UpgradeLever
-import ru.granit.diary.core.model.calculator.WeekdayAnalytics
 import ru.granit.diary.core.model.calculator.WorkTypeAnalytics
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.ui.components.AverageBadge
-import ru.granit.diary.ui.components.PeriodChipsRow
-import ru.granit.diary.ui.components.StatusBanner
 import ru.granit.diary.ui.theme.LocalGradePalette
 import ru.granit.diary.ui.theme.tabular
+import androidx.compose.ui.res.stringResource
+import ru.granit.diary.R
 
 
 @Composable
@@ -228,7 +166,7 @@ internal fun HomeworkAnalyticsCard(report: AnalyticsReport) {
         if (report.topHomeworkSubjects.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Самые нагруженные предметы",
+                text = stringResource(R.string.ui_samye_nagruzhennye_predmety),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -274,7 +212,7 @@ internal fun AttendanceCorrelationCard(
                     style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
                     color = palette.forAverage(corr.avgAfterAbsence, threshold).content,
                 )
-                Text("После пропуска", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.ui_posle_propuska), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(RussianPlural.grades(corr.countAfterAbsence), style = MaterialTheme.typography.labelSmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -283,7 +221,7 @@ internal fun AttendanceCorrelationCard(
                     style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
                     color = palette.forAverage(corr.avgWithoutAbsence, threshold).content,
                 )
-                Text("Без пропуска", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.ui_bez_propuska), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(RussianPlural.grades(corr.countWithoutAbsence), style = MaterialTheme.typography.labelSmall.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

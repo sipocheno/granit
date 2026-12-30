@@ -1,25 +1,22 @@
 package ru.granit.diary.data
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import androidx.core.graphics.createBitmap
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
 import ru.granit.diary.core.model.calculator.GradeDistribution
-import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.core.model.contract.DownloadedFile
+import ru.granit.diary.core.model.entity.Lesson
 
 enum class WallpaperTheme(val label: String) {
     DARK("Тёмная"),
@@ -63,7 +60,8 @@ data class PdfSubjectRow(
 )
 
 /**
- * Экспорт расписания (.ics), сводки оценок (PDF), JSON-бэкапа и открытие скачанных вложений через FileProvider.
+ * Фасад экспорта расписания (.ics), сводки оценок (PDF), карточек, обоев ([ScheduleWallpaperRenderer]),
+ * JSON-бэкапа, сохранения на устройство ([FileSaveHelper]) и открытия вложений через FileProvider.
  */
 object ExportManager {
 
@@ -72,55 +70,11 @@ object ExportManager {
     fun buildIcsContent(lessons: List<Lesson>, studentName: String? = null): String =
         IcsExporter.buildIcsContent(lessons, studentName)
 
-    fun saveToDevice(context: Context, exported: ExportedFile): String? {
-        return try {
-            val resolver = context.contentResolver
-            val folder = "Гранит"
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val (collection, relativePath) = if (exported.isImage) {
-                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
-                        "${Environment.DIRECTORY_PICTURES}/$folder"
-                } else {
-                    MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to
-                        "${Environment.DIRECTORY_DOWNLOADS}/$folder"
-                }
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, exported.fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, exported.mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                val targetUri = resolver.insert(collection, values) ?: return null
-                try {
-                    resolver.openOutputStream(targetUri)?.use { out ->
-                        exported.file.inputStream().use { inp -> inp.copyTo(out) }
-                    } ?: run {
-                        resolver.delete(targetUri, null, null)
-                        return null
-                    }
-                    values.clear()
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    resolver.update(targetUri, values, null, null)
-                } catch (_: Exception) {
-                    resolver.delete(targetUri, null, null)
-                    return null
-                }
-                "$relativePath/${exported.fileName}"
-            } else {
-                val baseDir = if (exported.isImage) {
-                    context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)
-                } else {
-                    context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                } ?: return null
-                val destDir = File(baseDir, folder).apply { mkdirs() }
-                val dest = File(destDir, exported.fileName)
-                exported.file.copyTo(dest, overwrite = true)
-                dest.absolutePath
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun saveToDevice(context: Context, exported: ExportedFile): String? =
+        FileSaveHelper.saveToDevice(context, exported)
+
+    fun pruneOldCache(context: Context, maxAgeDays: Int = 7): Int =
+        FileSaveHelper.pruneOldCache(context, maxAgeDays)
 
     fun exportedFromUri(file: File, uri: Uri, mimeType: String, title: String): ExportedFile =
         ExportedFile(
@@ -132,14 +86,15 @@ object ExportManager {
             isImage = mimeType.startsWith("image/", ignoreCase = true),
         )
 
-    fun exportScheduleToIcs(context: Context, lessons: List<Lesson>, studentName: String?): Uri =
-        IcsExporter.exportToUri(context, lessons, studentName)
+    fun exportScheduleToIcs(context: Context, lessons: List<Lesson>, studentName: String?): ExportedFile =
+        IcsExporter.exportToFile(context, lessons, studentName)
 
-    fun exportBackupJson(context: Context, json: String): Uri {
+    fun exportBackupJson(context: Context, json: String): ExportedFile {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "granit_backup_${LocalDate.now()}.json")
         file.writeText(json, Charsets.UTF_8)
-        return FileProvider.getUriForFile(context, authority(context), file)
+        val uri = FileProvider.getUriForFile(context, authority(context), file)
+        return exportedFromUri(file, uri, "application/json", "Бэкап «Гранита» (JSON)")
     }
 
     fun exportGradesPdf(
@@ -150,14 +105,8 @@ object ExportManager {
         roundingThreshold: Double,
         distribution: GradeDistribution,
         rows: List<PdfSubjectRow>,
-    ): Uri = GradesPdfExporter.exportToUri(
-        context = context,
-        studentName = studentName,
-        periodTitle = periodTitle,
-        overallAverage = overallAverage,
-        roundingThreshold = roundingThreshold,
-        distribution = distribution,
-        rows = rows,
+    ): ExportedFile = GradesPdfExporter.exportToFile(
+        context, studentName, periodTitle, overallAverage, roundingThreshold, distribution, rows,
     )
 
     fun saveAttachmentToCache(context: Context, file: DownloadedFile): Pair<Uri, String> {
@@ -211,117 +160,72 @@ object ExportManager {
         qualityText: String,
         streakText: String,
         distribution: GradeDistribution,
-    ): Uri {
+    ): ExportedFile {
         val width = 1080
         val height = 720
-        val bitmap = createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-
-        // Фон карточки
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = android.graphics.LinearGradient(
                 0f, 0f, width.toFloat(), height.toFloat(),
-                Color.rgb(20, 29, 48),
-                Color.rgb(33, 52, 86),
+                Color.rgb(20, 29, 48), Color.rgb(33, 52, 86),
                 android.graphics.Shader.TileMode.CLAMP,
             )
         }
         canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 48f, 48f, bgPaint)
-
-        val whiteTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 48f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(200, 220, 230, 250)
-            textSize = 28f
-        }
-        val bigNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 112f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(185, 200, 214, 240)
-            textSize = 24f
-        }
-        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(38, 255, 255, 255)
-        }
+        val whiteTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 48f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 220, 230, 250); textSize = 28f }
+        val bigNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 112f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(185, 200, 214, 240); textSize = 24f }
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(38, 255, 255, 255) }
 
         canvas.drawText(title, 64f, 96f, whiteTitle)
         canvas.drawText(subtitle, 64f, 140f, mutedPaint)
-
-        // KPI средний балл
         canvas.drawRoundRect(64f, 190f, 520f, 410f, 32f, 32f, cardPaint)
         canvas.drawText("Средний балл", 96f, 242f, labelPaint)
         canvas.drawText(averageText, 96f, 368f, bigNumPaint)
-
-        // Правые KPI
         canvas.drawRoundRect(556f, 190f, 1016f, 290f, 24f, 24f, cardPaint)
         canvas.drawText("Качество знаний", 588f, 228f, labelPaint)
         canvas.drawText(qualityText, 588f, 270f, Paint(whiteTitle).apply { textSize = 36f })
-
         canvas.drawRoundRect(556f, 310f, 1016f, 410f, 24f, 24f, cardPaint)
         canvas.drawText("Серия хороших оценок", 588f, 348f, labelPaint)
         canvas.drawText(streakText, 588f, 390f, Paint(whiteTitle).apply { textSize = 36f })
-
-        // Распределение оценок
         canvas.drawRoundRect(64f, 446f, 1016f, 608f, 32f, 32f, cardPaint)
         canvas.drawText("Распределение оценок", 96f, 492f, labelPaint)
         val total = distribution.total.coerceAtLeast(1).toFloat()
-        val barLeft = 96f
-        val barRight = 984f
-        val barTop = 516f
-        val barHeight = 32f
-        val segments = listOf(
+        var cursorX = 96f
+        val fullW = 888f
+        listOf(
             distribution.count5 to Color.rgb(34, 197, 94),
             distribution.count4 to Color.rgb(59, 130, 246),
             distribution.count3 to Color.rgb(234, 179, 8),
             distribution.count2 to Color.rgb(239, 68, 68),
-        )
-        var cursorX = barLeft
-        val fullW = barRight - barLeft
-        segments.forEach { (count, col) ->
+        ).forEach { (count, col) ->
             if (count > 0) {
                 val segW = fullW * (count / total)
-                canvas.drawRect(cursorX, barTop, cursorX + segW, barTop + barHeight, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col })
+                canvas.drawRect(cursorX, 516f, cursorX + segW, 548f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col })
                 cursorX += segW
             }
         }
-        canvas.drawText(
-            "5: ${distribution.count5}     4: ${distribution.count4}     3: ${distribution.count3}     2: ${distribution.count2}",
-            96f,
-            586f,
-            mutedPaint,
-        )
-
+        canvas.drawText("5: ${distribution.count5}     4: ${distribution.count4}     3: ${distribution.count3}     2: ${distribution.count2}", 96f, 586f, mutedPaint)
         canvas.drawText("Дневник «Гранит» · ${DateFormatting.weekdayAndDate(LocalDate.now())}", 64f, 672f, labelPaint)
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "granit_summary_${LocalDate.now()}.png")
-        FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, it) }
+        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
         bitmap.recycle()
-        return FileProvider.getUriForFile(context, authority(context), file)
+        val uri = FileProvider.getUriForFile(context, authority(context), file)
+        return exportedFromUri(file, uri, "image/png", "Карточка итогов (PNG)")
     }
 
-    /**
-     * Экспорт расписания недели в виде стильной PNG-картинки для обоев телефона (1080×2400)
-     * или альбомной таблицы (1920×1080).
-     */
     fun exportScheduleImagePng(
         context: Context,
         lessonsByDate: Map<LocalDate, List<Lesson>>,
         studentName: String?,
         weekLabel: String,
         orientation: ScheduleImageOrientation,
-    ): Uri = exportScheduleImagePng(
-        context = context,
-        lessonsByDate = lessonsByDate,
-        studentName = studentName,
-        weekLabel = weekLabel,
-        options = WallpaperOptions(orientation = orientation),
+    ): ExportedFile = ScheduleWallpaperRenderer.exportToFile(
+        context, lessonsByDate, studentName, weekLabel, WallpaperOptions(orientation = orientation),
     )
 
     fun exportScheduleImagePng(
@@ -330,305 +234,17 @@ object ExportManager {
         studentName: String?,
         weekLabel: String,
         options: WallpaperOptions,
-    ): Uri {
-        val isVertical = options.orientation == ScheduleImageOrientation.VERTICAL
-        val bitmap = renderScheduleWallpaperBitmap(
-            lessonsByDate = lessonsByDate,
-            studentName = studentName,
-            weekLabel = weekLabel,
-            options = options,
-        )
-        val today = LocalDate.now()
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val suffix = if (isVertical) "vertical" else "horizontal"
-        val file = File(dir, "granit_schedule_${suffix}_${options.theme.name.lowercase()}_$today.png")
-        FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, it) }
-        bitmap.recycle()
-        return FileProvider.getUriForFile(context, authority(context), file)
-    }
+    ): ExportedFile = ScheduleWallpaperRenderer.exportToFile(
+        context, lessonsByDate, studentName, weekLabel, options,
+    )
 
-    /**
-     * Рендерит обои расписания в Bitmap для живого предпросмотра с pan/zoom в конструкторе.
-     */
     fun renderScheduleWallpaperBitmap(
         lessonsByDate: Map<LocalDate, List<Lesson>>,
         studentName: String?,
         weekLabel: String,
         options: WallpaperOptions,
-    ): android.graphics.Bitmap {
-        val isVertical = options.orientation == ScheduleImageOrientation.VERTICAL
-        val width = if (isVertical) 1080 else 1920
-        val height = if (isVertical) 2400 else 1080
-        val bitmap = createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+    ): Bitmap = ScheduleWallpaperRenderer.renderBitmap(lessonsByDate, studentName, weekLabel, options)
 
-        val isLight = options.theme == WallpaperTheme.LIGHT || options.theme == WallpaperTheme.GRUVBOX_LIGHT
-        val (bgStart, bgEnd, glowColor) = when (options.theme) {
-            WallpaperTheme.DARK -> Triple(Color.rgb(12, 18, 34), Color.rgb(24, 37, 64), Color.argb(46, 59, 130, 246))
-            WallpaperTheme.LIGHT -> Triple(Color.rgb(241, 245, 249), Color.rgb(226, 232, 240), Color.argb(38, 59, 130, 246))
-            WallpaperTheme.AMOLED -> Triple(Color.BLACK, Color.rgb(8, 8, 12), Color.argb(28, 99, 102, 241))
-            WallpaperTheme.GRUVBOX_DARK -> Triple(Color.rgb(29, 32, 33), Color.rgb(40, 40, 40), Color.argb(46, 254, 128, 25))
-            WallpaperTheme.GRUVBOX_LIGHT -> Triple(Color.rgb(251, 241, 199), Color.rgb(242, 229, 188), Color.argb(42, 214, 93, 14))
-            WallpaperTheme.MATERIAL_YOU -> {
-                val r = Color.red(options.accentColorArgb)
-                val g = Color.green(options.accentColorArgb)
-                val b = Color.blue(options.accentColorArgb)
-                Triple(
-                    Color.rgb((r * 0.14f).toInt(), (g * 0.14f).toInt(), (b * 0.14f).toInt()),
-                    Color.rgb((r * 0.28f).toInt(), (g * 0.28f).toInt(), (b * 0.28f).toInt()),
-                    Color.argb(72, r, g, b),
-                )
-            }
-        }
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.LinearGradient(
-                0f, 0f, width.toFloat(), height.toFloat(),
-                bgStart, bgEnd, android.graphics.Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
-
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.RadialGradient(
-                width * 0.85f, height * 0.12f, width * 0.55f,
-                glowColor, Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glowPaint)
-
-        val textPrimary = when (options.theme) {
-            WallpaperTheme.GRUVBOX_DARK -> Color.rgb(235, 219, 178)
-            WallpaperTheme.GRUVBOX_LIGHT -> Color.rgb(40, 40, 40)
-            WallpaperTheme.LIGHT -> Color.rgb(15, 23, 42)
-            else -> Color.WHITE
-        }
-        val textSecondary = when (options.theme) {
-            WallpaperTheme.GRUVBOX_DARK -> Color.argb(200, 189, 174, 147)
-            WallpaperTheme.GRUVBOX_LIGHT -> Color.argb(200, 80, 73, 69)
-            WallpaperTheme.LIGHT -> Color.argb(190, 51, 65, 85)
-            else -> Color.argb(190, 203, 213, 225)
-        }
-        val dayAccent = when (options.theme) {
-            WallpaperTheme.LIGHT -> Color.rgb(37, 99, 235)
-            WallpaperTheme.GRUVBOX_DARK -> Color.rgb(254, 128, 25)
-            WallpaperTheme.GRUVBOX_LIGHT -> Color.rgb(214, 93, 14)
-            WallpaperTheme.MATERIAL_YOU -> Color.rgb(
-                (Color.red(options.accentColorArgb) + 90).coerceAtMost(255),
-                (Color.green(options.accentColorArgb) + 90).coerceAtMost(255),
-                (Color.blue(options.accentColorArgb) + 90).coerceAtMost(255),
-            )
-            else -> Color.rgb(147, 197, 253)
-        }
-        val cardFill = when (options.theme) {
-            WallpaperTheme.GRUVBOX_DARK -> Color.argb(215, 50, 48, 47)
-            WallpaperTheme.GRUVBOX_LIGHT -> Color.argb(225, 253, 245, 216)
-            WallpaperTheme.LIGHT -> Color.argb(220, 255, 255, 255)
-            else -> Color.argb(30, 255, 255, 255)
-        }
-        val cardTodayFill = when (options.theme) {
-            WallpaperTheme.GRUVBOX_DARK -> Color.argb(64, 254, 128, 25)
-            WallpaperTheme.GRUVBOX_LIGHT -> Color.argb(245, 249, 233, 211)
-            WallpaperTheme.LIGHT -> Color.argb(245, 239, 246, 255)
-            else -> Color.argb(54, Color.red(dayAccent), Color.green(dayAccent), Color.blue(dayAccent))
-        }
-        val cardStroke = if (isLight) Color.argb(40, 15, 23, 42) else Color.argb(36, 255, 255, 255)
-        val todayStroke = Color.argb(165, Color.red(dayAccent), Color.green(dayAccent), Color.blue(dayAccent))
-        val dividerColor = if (isLight) Color.argb(28, 15, 23, 42) else Color.argb(35, 255, 255, 255)
-        val today = LocalDate.now()
-
-        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardFill }
-        val cardTodayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardTodayFill }
-        val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = cardStroke
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-        }
-        val cardTodayBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = todayStroke
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-        }
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = textPrimary
-            textSize = if (isVertical) 48f else 42f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = textSecondary
-            textSize = if (isVertical) 26f else 24f
-        }
-        val dayTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = dayAccent
-            textSize = if (isVertical) 30f else 24f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = dividerColor
-            strokeWidth = 1.5f
-        }
-        val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = textSecondary
-            textSize = if (isVertical) 23f else 17f
-        }
-        val subjectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = textPrimary
-            textSize = if (isVertical) 26f else 19f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val cancelledPaint = Paint(subjectPaint).apply {
-            color = if (isLight) Color.argb(175, 220, 38, 38) else Color.argb(135, 248, 113, 113)
-            isStrikeThruText = true
-        }
-        val roomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = textSecondary
-            textSize = if (isVertical) 22f else 17f
-            textAlign = Paint.Align.RIGHT
-        }
-        val emptyDayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = textSecondary
-            textSize = if (isVertical) 24f else 19f
-        }
-
-        val sortedDates = lessonsByDate.keys.sorted()
-        val headerSub = buildString {
-            if (!studentName.isNullOrBlank()) append("$studentName · ")
-            append(weekLabel)
-        }
-
-        if (isVertical) {
-            val topHeaderY = 300f
-            val sidePad = 48f
-            val bottomPad = 140f
-            canvas.drawText("Расписание", sidePad, topHeaderY, titlePaint)
-            canvas.drawText(headerSub, sidePad, topHeaderY + 40f, subPaint)
-
-            val daysCount = sortedDates.size.coerceAtLeast(1)
-            val areaTop = topHeaderY + 72f
-            val areaHeight = height - bottomPad - areaTop
-            val gap = 20f
-            val cardHeight = (areaHeight - gap * (daysCount - 1)) / daysCount
-
-            sortedDates.forEachIndexed { idx, date ->
-                val isToday = options.highlightToday && date == today
-                val dayLessons = lessonsByDate[date].orEmpty().sortedBy { it.number }
-                val cardTop = areaTop + idx * (cardHeight + gap)
-                val cardBottom = cardTop + cardHeight
-                val right = width - sidePad
-                canvas.drawRoundRect(sidePad, cardTop, right, cardBottom, 28f, 28f, if (isToday) cardTodayPaint else cardPaint)
-                canvas.drawRoundRect(sidePad, cardTop, right, cardBottom, 28f, 28f, if (isToday) cardTodayBorderPaint else cardBorderPaint)
-
-                val dayHeader = DateFormatting.weekdayAndDate(date) + if (isToday) " · сегодня" else ""
-                canvas.drawText(dayHeader, sidePad + 28f, cardTop + 44f, dayTitlePaint)
-                canvas.drawLine(sidePad + 28f, cardTop + 58f, right - 28f, cardTop + 58f, dividerPaint)
-
-                if (dayLessons.isEmpty()) {
-                    canvas.drawText("Уроков нет", sidePad + 28f, cardTop + 104f, emptyDayPaint)
-                } else {
-                    val contentTop = cardTop + 72f
-                    val available = (cardBottom - contentTop - 16f).coerceAtLeast(36f)
-                    val maxRows = dayLessons.size.coerceAtMost(8)
-                    val rowStep = (available / maxRows.coerceAtLeast(1)).coerceIn(28f, 44f)
-                    dayLessons.take(maxRows).forEachIndexed { rIdx, lesson ->
-                        val baselineY = contentTop + rIdx * rowStep + rowStep * 0.62f
-                        var textStartX = sidePad + 28f
-                        if (options.showTimes) {
-                            canvas.drawText(DateFormatting.formatTime(lesson.startTime), textStartX, baselineY, timePaint)
-                            textStartX += 84f
-                        } else {
-                            canvas.drawText("${lesson.number}.", textStartX, baselineY, timePaint)
-                            textStartX += 38f
-                        }
-
-                        val roomReserve = if (options.showRooms && !lesson.room.isNullOrBlank()) 130f else 32f
-                        val paint = if (lesson.isCancelled) cancelledPaint else subjectPaint
-                        val rawName = buildString {
-                            append(lesson.subjectName)
-                            if (lesson.isCancelled) append(" (отм.)")
-                            if (options.showTeachers) {
-                                lesson.teacherName?.takeIf { it.isNotBlank() }?.let { teacher ->
-                                    append(" · ${teacher.substringBefore(" ")}")
-                                }
-                            }
-                        }
-                        val nameShort = ellipsizeText(rawName, paint, (right - textStartX) - roomReserve)
-                        canvas.drawText(nameShort, textStartX, baselineY, paint)
-
-                        if (options.showRooms) {
-                            lesson.room?.takeIf { it.isNotBlank() }?.let { room ->
-                                canvas.drawText("каб. $room", right - 28f, baselineY, roomPaint)
-                            }
-                        }
-                    }
-                }
-            }
-            val footerPaint = Paint(subPaint).apply { textSize = 20f; textAlign = Paint.Align.CENTER }
-            canvas.drawText("Гранит · ${DateFormatting.weekdayAndDate(today)}", width / 2f, height - 80f, footerPaint)
-        } else {
-            // Горизонтальный альбомный макет (1920×1080) с переносом длинных названий на 2 строки
-            val sidePad = 48f
-            val topHeaderY = 82f
-            canvas.drawText("Расписание", sidePad, topHeaderY, titlePaint)
-            canvas.drawText(headerSub, sidePad, topHeaderY + 36f, subPaint)
-
-            val daysCount = sortedDates.size.coerceAtLeast(1)
-            val areaTop = 148f
-            val areaBottom = height - 70f
-            val gap = 18f
-            val colWidth = (width - sidePad * 2f - gap * (daysCount - 1)) / daysCount
-
-            sortedDates.forEachIndexed { idx, date ->
-                val isToday = options.highlightToday && date == today
-                val dayLessons = lessonsByDate[date].orEmpty().sortedBy { it.number }
-                val left = sidePad + idx * (colWidth + gap)
-                val right = left + colWidth
-                canvas.drawRoundRect(left, areaTop, right, areaBottom, 24f, 24f, if (isToday) cardTodayPaint else cardPaint)
-                canvas.drawRoundRect(left, areaTop, right, areaBottom, 24f, 24f, if (isToday) cardTodayBorderPaint else cardBorderPaint)
-
-                val dayHeader = DateFormatting.weekdayAndDate(date) + if (isToday) " ★" else ""
-                canvas.drawText(ellipsizeText(dayHeader, dayTitlePaint, colWidth - 40f), left + 20f, areaTop + 44f, dayTitlePaint)
-                canvas.drawLine(left + 20f, areaTop + 60f, right - 20f, areaTop + 60f, dividerPaint)
-
-                if (dayLessons.isEmpty()) {
-                    canvas.drawText("Уроков нет", left + 20f, areaTop + 108f, emptyDayPaint)
-                } else {
-                    val contentTop = areaTop + 74f
-                    val available = areaBottom - contentTop - 20f
-                    val maxRows = dayLessons.size.coerceAtMost(8)
-                    val rowStep = (available / maxRows.coerceAtLeast(1)).coerceIn(70f, 108f)
-                    val maxTextW = colWidth - 40f
-                    dayLessons.take(maxRows).forEachIndexed { rIdx, lesson ->
-                        val topY = contentTop + rIdx * rowStep
-                        val paint = if (lesson.isCancelled) cancelledPaint else subjectPaint
-                        val rawName = if (lesson.isCancelled) "${lesson.subjectName} (отм.)" else lesson.subjectName
-                        val lines = wrapTwoLines(rawName, paint, maxTextW)
-                        lines.forEachIndexed { lIdx, line ->
-                            canvas.drawText(line, left + 20f, topY + 26f + lIdx * 21f, paint)
-                        }
-                        val metaY = topY + 26f + lines.size * 21f + 2f
-                        val meta = buildString {
-                            append("${lesson.number}")
-                            if (options.showTimes) append(" · ${DateFormatting.formatTime(lesson.startTime)}–${DateFormatting.formatTime(lesson.endTime)}")
-                            if (options.showRooms) lesson.room?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
-                            if (options.showTeachers) lesson.teacherName?.takeIf { it.isNotBlank() }?.let { append(" · ${it.substringBefore(" ")}") }
-                        }
-                        canvas.drawText(ellipsizeText(meta, timePaint, maxTextW), left + 20f, metaY, timePaint)
-                        if (rIdx < maxRows - 1) {
-                            canvas.drawLine(left + 20f, topY + rowStep - 6f, right - 20f, topY + rowStep - 6f, dividerPaint)
-                        }
-                    }
-                }
-            }
-
-            val footerPaint = Paint(subPaint).apply { textSize = 18f; textAlign = Paint.Align.RIGHT }
-            canvas.drawText("Гранит · ${DateFormatting.weekdayAndDate(today)}", width - sidePad, height - 28f, footerPaint)
-        }
-
-        return bitmap
-    }
-
-    /**
-     * Генерирует красивую карточку оценок за период (в светлой или тёмной теме) для отправки в мессенджер.
-     */
     fun exportGradeCardPng(
         context: Context,
         studentName: String?,
@@ -636,77 +252,21 @@ object ExportManager {
         overallAverage: Double?,
         rows: List<PdfSubjectRow>,
         darkTheme: Boolean = true,
-    ): Uri = GradeCardRenderer.renderToUri(
-        context = context,
-        studentName = studentName,
-        periodTitle = periodTitle,
-        overallAverage = overallAverage,
-        rows = rows,
-        darkTheme = darkTheme,
+    ): ExportedFile = GradeCardRenderer.renderToFile(
+        context, studentName, periodTitle, overallAverage, rows, darkTheme,
     )
 
-    /**
-     * Устанавливает изображение по Uri на экран блокировки, рабочий стол или оба экрана.
-     */
     fun setWallpaperFromUri(context: Context, uri: Uri, flags: Int): Result<Unit> = runCatching {
         val wm = android.app.WallpaperManager.getInstance(context)
         val input = context.contentResolver.openInputStream(uri)
             ?: error("Не удалось открыть файл обоев")
-        input.use { stream ->
-            wm.setStream(stream, null, true, flags)
-        }
-    }
-
-    private fun wrapTwoLines(text: String, paint: Paint, maxWidth: Float): List<String> {
-        if (paint.measureText(text) <= maxWidth) return listOf(text)
-        val words = text.split(" ").filter { it.isNotBlank() }
-        if (words.size <= 1) return listOf(ellipsizeText(text, paint, maxWidth))
-        val line1 = StringBuilder()
-        var idx = 0
-        while (idx < words.size) {
-            val candidate = if (line1.isEmpty()) words[idx] else "$line1 ${words[idx]}"
-            if (paint.measureText(candidate) <= maxWidth) {
-                line1.clear().append(candidate)
-                idx++
-            } else {
-                break
-            }
-        }
-        if (line1.isEmpty()) {
-            return listOf(ellipsizeText(text, paint, maxWidth))
-        }
-        val rest = words.drop(idx).joinToString(" ")
-        return if (rest.isBlank()) {
-            listOf(line1.toString())
-        } else {
-            listOf(line1.toString(), ellipsizeText(rest, paint, maxWidth))
-        }
+        input.use { stream -> wm.setStream(stream, null, true, flags) }
     }
 
     internal fun ellipsizeText(text: String, paint: Paint, maxWidth: Float): String {
         if (paint.measureText(text) <= maxWidth) return text
         var end = text.length
-        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) {
-            end--
-        }
+        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) end--
         return text.substring(0, end.coerceAtLeast(1)) + "…"
-    }
-
-    /**
-     * Удаляет устаревшие временные файлы экспортов, вложений и скачанных APK старше [maxAgeDays] дней.
-     */
-    fun pruneOldCache(context: Context, maxAgeDays: Int = 7): Int {
-        val cutoffMillis = System.currentTimeMillis() - maxAgeDays * 24L * 60L * 60L * 1000L
-        var removed = 0
-        listOf("exports", "attachments", "updates").forEach { sub ->
-            val dir = File(context.cacheDir, sub)
-            if (!dir.isDirectory) return@forEach
-            dir.listFiles()?.forEach { f ->
-                if (f.isFile && f.lastModified() < cutoffMillis && f.delete()) {
-                    removed++
-                }
-            }
-        }
-        return removed
     }
 }

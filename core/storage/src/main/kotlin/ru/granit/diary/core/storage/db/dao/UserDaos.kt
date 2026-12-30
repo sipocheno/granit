@@ -99,6 +99,9 @@ interface PersonalAttachmentDao {
     @Query("DELETE FROM personal_attachments WHERE id = :id")
     suspend fun delete(id: String)
 
+    @Query("SELECT * FROM personal_attachments WHERE ownerKind = :ownerKind AND ownerId = :ownerId ORDER BY createdAtEpochMillis ASC")
+    suspend fun getForOwner(ownerKind: String, ownerId: String): List<PersonalAttachmentEntity>
+
     @Query("DELETE FROM personal_attachments WHERE ownerKind = :ownerKind AND ownerId = :ownerId")
     suspend fun deleteForOwner(ownerKind: String, ownerId: String)
 }
@@ -123,11 +126,20 @@ interface ScheduleChangeDao {
 
 @Dao
 interface BellProfileDateDao {
+    @Query("SELECT * FROM bell_profile_dates WHERE studentId = :studentId ORDER BY dateEpochDay ASC")
+    fun observeForStudent(studentId: String): Flow<List<BellProfileDateEntity>>
+
+    @Query("SELECT * FROM bell_profile_dates WHERE studentId = :studentId ORDER BY dateEpochDay ASC")
+    suspend fun getForStudent(studentId: String): List<BellProfileDateEntity>
+
     @Query("SELECT * FROM bell_profile_dates ORDER BY dateEpochDay ASC")
     fun observeAll(): Flow<List<BellProfileDateEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: BellProfileDateEntity)
+
+    @Query("DELETE FROM bell_profile_dates WHERE studentId = :studentId AND dateEpochDay = :dateEpochDay")
+    suspend fun deleteForStudent(studentId: String, dateEpochDay: Long)
 
     @Query("DELETE FROM bell_profile_dates WHERE dateEpochDay = :dateEpochDay")
     suspend fun delete(dateEpochDay: Long)

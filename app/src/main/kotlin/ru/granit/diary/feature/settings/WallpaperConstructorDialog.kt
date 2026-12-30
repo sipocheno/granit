@@ -54,6 +54,8 @@ import androidx.compose.ui.window.DialogProperties
 import ru.granit.diary.data.ScheduleImageOrientation
 import ru.granit.diary.data.WallpaperOptions
 import ru.granit.diary.data.WallpaperTheme
+import androidx.compose.ui.res.stringResource
+import ru.granit.diary.R
 
 /**
  * Полноэкранный конструктор и предпросмотр обоев расписания с перетаскиванием и pinch-to-zoom.
@@ -111,7 +113,7 @@ fun WallpaperConstructorDialog(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Обои расписания") },
+                    title = { Text(stringResource(R.string.ui_oboi_raspisaniya)) },
                     navigationIcon = {
                         IconButton(onClick = onDismiss) {
                             Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
@@ -137,8 +139,8 @@ fun WallpaperConstructorDialog(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            FilterChip(selected = !useNextWeek, onClick = { useNextWeek = false }, label = { Text("Текущая") })
-                            FilterChip(selected = useNextWeek, onClick = { useNextWeek = true }, label = { Text("Следующая") })
+                            FilterChip(selected = !useNextWeek, onClick = { useNextWeek = false }, label = { Text(stringResource(R.string.ui_tekuschaya)) })
+                            FilterChip(selected = useNextWeek, onClick = { useNextWeek = true }, label = { Text(stringResource(R.string.ui_sleduyuschaya)) })
                             ScheduleImageOrientation.entries.forEach { o ->
                                 FilterChip(selected = orientation == o, onClick = { orientation = o }, label = { Text(o.label) })
                             }
@@ -157,10 +159,10 @@ fun WallpaperConstructorDialog(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            FilterChip(selected = showTimes, onClick = { showTimes = !showTimes }, label = { Text("Время") })
-                            FilterChip(selected = showRooms, onClick = { showRooms = !showRooms }, label = { Text("Кабинеты") })
-                            FilterChip(selected = showTeachers, onClick = { showTeachers = !showTeachers }, label = { Text("Учителя") })
-                            FilterChip(selected = highlightToday, onClick = { highlightToday = !highlightToday }, label = { Text("Сегодня") })
+                            FilterChip(selected = showTimes, onClick = { showTimes = !showTimes }, label = { Text(stringResource(R.string.ui_vremya)) })
+                            FilterChip(selected = showRooms, onClick = { showRooms = !showRooms }, label = { Text(stringResource(R.string.ui_kabinety)) })
+                            FilterChip(selected = showTeachers, onClick = { showTeachers = !showTeachers }, label = { Text(stringResource(R.string.tab_teachers)) })
+                            FilterChip(selected = highlightToday, onClick = { highlightToday = !highlightToday }, label = { Text(stringResource(R.string.action_today)) })
                         }
                         Button(
                             onClick = {
@@ -180,7 +182,7 @@ fun WallpaperConstructorDialog(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Сохранить / установить")
+                            Text(stringResource(R.string.ui_sohranit_ustanovit))
                         }
                     }
                 }
@@ -205,7 +207,7 @@ fun WallpaperConstructorDialog(
                 when {
                     isRendering && bmp == null -> CircularProgressIndicator()
                     bmp == null -> Text(
-                        text = "Нет уроков на выбранную неделю для предпросмотра",
+                        text = stringResource(R.string.ui_net_urokov_na_vybrannuyu_nedelyu_dly),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -33,6 +33,8 @@ import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiarySearchHit
 import ru.granit.diary.ui.components.EmptyStateCard
 import ru.granit.diary.ui.theme.tabular
+import androidx.compose.ui.res.stringResource
+import ru.granit.diary.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,13 +64,13 @@ fun DiarySearchSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Поиск по дневнику",
+                text = stringResource(R.string.shortcut_search_long),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                placeholder = { Text("Темы, ДЗ, заметки, комментарии…") },
+                placeholder = { Text(stringResource(R.string.ui_temy_dz_zametki_kommentarii)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),

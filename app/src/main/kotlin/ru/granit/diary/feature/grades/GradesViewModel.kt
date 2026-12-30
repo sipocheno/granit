@@ -70,6 +70,8 @@ data class SubjectGradeRow(
 data class GradesUiState(
     val periods: List<Period> = emptyList(),
     val selectedPeriodId: String? = null,
+    val selectedArchiveYearStart: Int? = null,
+    val availableArchiveYears: List<Int> = emptyList(),
     val viewMode: GradesViewMode = GradesViewMode.BY_SUBJECT,
     val attendanceFilter: AttendanceFilter = AttendanceFilter.ALL,
     val feedFilter: GradesFeedFilter = GradesFeedFilter.ALL,
@@ -110,9 +112,35 @@ class GradesViewModel(
     private val _feedFilter = MutableStateFlow(GradesFeedFilter.ALL)
     private val _searchQuery = MutableStateFlow("")
     private val _isRefreshing = MutableStateFlow(false)
+    private val _archiveYearStart = MutableStateFlow<Int?>(null)
+
+    private val currentYearStart: Int
+        get() {
+            val today = java.time.LocalDate.now()
+            return if (today.monthValue >= 9) today.year else today.year - 1
+        }
+
+    private fun buildArchivePeriods(yearStart: Int): List<Period> {
+        val q1 = Period("arch_${yearStart}_q1", "1 четв.", "1 четв. $yearStart/${yearStart + 1}", ru.granit.diary.core.model.entity.PeriodType.QUARTER, java.time.LocalDate.of(yearStart, 9, 1), java.time.LocalDate.of(yearStart, 10, 31))
+        val q2 = Period("arch_${yearStart}_q2", "2 четв.", "2 четв. $yearStart/${yearStart + 1}", ru.granit.diary.core.model.entity.PeriodType.QUARTER, java.time.LocalDate.of(yearStart, 11, 1), java.time.LocalDate.of(yearStart, 12, 31))
+        val q3 = Period("arch_${yearStart}_q3", "3 четв.", "3 четв. $yearStart/${yearStart + 1}", ru.granit.diary.core.model.entity.PeriodType.QUARTER, java.time.LocalDate.of(yearStart + 1, 1, 1), java.time.LocalDate.of(yearStart + 1, 3, 31))
+        val q4 = Period("arch_${yearStart}_q4", "4 четв.", "4 четв. $yearStart/${yearStart + 1}", ru.granit.diary.core.model.entity.PeriodType.QUARTER, java.time.LocalDate.of(yearStart + 1, 4, 1), java.time.LocalDate.of(yearStart + 1, 5, 31))
+        val yr = Period("arch_${yearStart}_year", "Год", "Архив $yearStart/${yearStart + 1}", ru.granit.diary.core.model.entity.PeriodType.YEAR, q1.startDate, q4.endDate)
+        return listOf(q1, q2, q3, q4, yr)
+    }
 
     private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
-    private val periodSelectionFlow = DiarySnapshots.academicPeriodSelectionFlow(repository, studentIdFlow)
+    private val basePeriodSelectionFlow = DiarySnapshots.academicPeriodSelectionFlow(repository, studentIdFlow)
+    private val periodSelectionFlow = combine(basePeriodSelectionFlow, _archiveYearStart) { base, archiveYear ->
+        if (archiveYear == null) {
+            base
+        } else {
+            val archPeriods = buildArchivePeriods(archiveYear)
+            val explicit = repository.selectedPeriodIdFlow.value
+            val active = archPeriods.firstOrNull { it.id == explicit } ?: archPeriods.last()
+            base.copy(periods = archPeriods, active = active)
+        }
+    }
 
     private val gradesFlow = combine(studentIdFlow, periodSelectionFlow) { studentId, sel ->
         studentId to sel.active
@@ -143,6 +171,7 @@ class GradesViewModel(
         val q = fs.searchQuery.trim().lowercase()
         val periods = sel.periods
         val periodId = sel.active?.id
+        val archiveYears = listOf(currentYearStart - 1, currentYearStart - 2)
         val threshold = prefs.roundingThreshold
         val finalBySubject = finals.associateBy { it.subjectId }
         val finalByName = finals.associateBy { it.subjectName.lowercase() }
@@ -217,6 +246,8 @@ class GradesViewModel(
         GradesUiState(
             periods = orderedPeriods,
             selectedPeriodId = periodId,
+            selectedArchiveYearStart = _archiveYearStart.value,
+            availableArchiveYears = archiveYears,
             viewMode = mode,
             attendanceFilter = attFilter,
             feedFilter = feedFilter,
@@ -252,6 +283,22 @@ class GradesViewModel(
                     repository.bootstrapStudent(studentId)
                 }
             }
+        }
+    }
+
+    fun selectArchiveYear(yearStart: Int?) {
+        _archiveYearStart.value = yearStart
+        if (yearStart == null) {
+            repository.setSelectedPeriodId(null)
+            return
+        }
+        val archYear = buildArchivePeriods(yearStart).last()
+        repository.setSelectedPeriodId(archYear.id)
+        viewModelScope.launch {
+            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
+            _isRefreshing.value = true
+            repository.syncGrades(studentId, archYear, detectNewGrades = false, force = true)
+            _isRefreshing.value = false
         }
     }
 

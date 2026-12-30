@@ -75,13 +75,19 @@ class NotificationHelper(private val context: Context) {
         return channelId
     }
 
+    private fun studentPrefix(studentLabel: String?): String =
+        studentLabel?.trim()?.takeIf { it.isNotBlank() }?.let { "$it: " }.orEmpty()
+
     fun showNewGradesNotification(
         grades: List<Grade>,
         prioritySubjects: Set<String> = emptySet(),
         subjectSounds: Map<String, String> = emptyMap(),
+        studentLabel: String? = null,
     ) {
         if (grades.isEmpty() || !canPostNotifications()) return
         ensureChannels()
+        val prefix = studentPrefix(studentLabel)
+        val studentTag = studentLabel?.hashCode() ?: 0
 
         val bySubject = grades.groupBy { it.subjectId }
         bySubject.forEach { (subjectId, subjectGrades) ->
@@ -89,8 +95,8 @@ class NotificationHelper(private val context: Context) {
             val isPriority = subjectId in prioritySubjects
             val customSound = subjectSounds[subjectId]
             val channelId = ensureSubjectGradeChannel(subjectId, subjectName, customSound, isPriority)
-            val groupKey = "granit_group_grades"
-            val notifId = 1100 + (subjectId.hashCode() and 0x0FFF)
+            val groupKey = "granit_group_grades_$studentTag"
+            val notifId = 1100 + ((subjectId.hashCode() xor studentTag) and 0x0FFF)
             val openSubject = subjectPendingIntent(notifId, subjectId, subjectName)
             val text = if (subjectGrades.size == 1) {
                 val g = subjectGrades.first()
@@ -102,11 +108,11 @@ class NotificationHelper(private val context: Context) {
             } else {
                 subjectGrades.joinToString(", ") { it.rawValue }
             }
+            val baseTitle = context.getString(R.string.notification_new_grade_title, subjectName)
             val n = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(
-                    if (isPriority) "★ ${context.getString(R.string.notification_new_grade_title, subjectName)}"
-                    else context.getString(R.string.notification_new_grade_title, subjectName),
+                    if (isPriority) "★ $prefix$baseTitle" else "$prefix$baseTitle",
                 )
                 .setContentText(text)
                 .setPriority(if (isPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
@@ -121,9 +127,9 @@ class NotificationHelper(private val context: Context) {
         if (bySubject.size > 1) {
             val summary = NotificationCompat.Builder(context, CHANNEL_GRADES_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(context.getString(R.string.notification_new_grades_summary, grades.size))
+                .setContentTitle("$prefix${context.getString(R.string.notification_new_grades_summary, grades.size)}")
                 .setContentText(grades.take(4).joinToString(", ") { "${it.subjectName}: ${it.rawValue}" })
-                .setGroup("granit_group_grades")
+                .setGroup("granit_group_grades_$studentTag")
                 .setGroupSummary(true)
                 .setAutoCancel(true)
                 .setContentIntent(tabPendingIntent(NOTIFICATION_ID_GRADES, TAB_GRADES))
@@ -132,23 +138,24 @@ class NotificationHelper(private val context: Context) {
         }
     }
 
-    fun showRemarksNotification(remarks: List<Grade>) {
+    fun showRemarksNotification(remarks: List<Grade>, studentLabel: String? = null) {
         if (remarks.isEmpty() || !canPostNotifications()) return
         ensureChannels()
-        val mgr = NotificationManagerCompat.from(context)
+        val prefix = studentPrefix(studentLabel)
+        val studentTag = studentLabel?.hashCode() ?: 0
         remarks.groupBy { it.subjectId }.forEach { (subjectId, list) ->
             val subjectName = list.first().subjectName
-            val notifId = 2100 + (subjectId.hashCode() and 0x0FFF)
+            val notifId = 2100 + ((subjectId.hashCode() xor studentTag) and 0x0FFF)
             val openSubject = subjectPendingIntent(notifId, subjectId, subjectName)
             val detail = list.first().comment ?: "Новое замечание учителя"
             val n = NotificationCompat.Builder(context, CHANNEL_REMARKS_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                .setContentTitle("Замечание: $subjectName")
+                .setContentTitle("${prefix}Замечание: $subjectName")
                 .setContentText(detail)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
-                .setGroup("granit_group_remarks")
+                .setGroup("granit_group_remarks_$studentTag")
                 .setContentIntent(openSubject)
                 .addAction(0, context.getString(R.string.notification_open_subject), openSubject)
                 .build()
@@ -156,9 +163,10 @@ class NotificationHelper(private val context: Context) {
         }
     }
 
-    fun showNewHomeworkNotification(items: List<Homework>) {
+    fun showNewHomeworkNotification(items: List<Homework>, studentLabel: String? = null) {
         if (items.isEmpty() || !canPostNotifications()) return
         ensureChannels()
+        val prefix = studentPrefix(studentLabel)
         val openHw = tabPendingIntent(NOTIFICATION_ID_HOMEWORK, TAB_HOMEWORK)
         if (items.size == 1) {
             val hw = items.first()
@@ -175,7 +183,7 @@ class NotificationHelper(private val context: Context) {
             )
             val n = NotificationCompat.Builder(context, CHANNEL_HOMEWORK_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_agenda)
-                .setContentTitle("Новое ДЗ: ${hw.subjectName}")
+                .setContentTitle("${prefix}Новое ДЗ: ${hw.subjectName}")
                 .setContentText(hw.text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(hw.text))
                 .setAutoCancel(true)
@@ -189,7 +197,7 @@ class NotificationHelper(private val context: Context) {
             items.take(5).forEach { inbox.addLine("${it.subjectName}: ${it.text.take(60)}") }
             val n = NotificationCompat.Builder(context, CHANNEL_HOMEWORK_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_agenda)
-                .setContentTitle("Новых заданий: ${items.size}")
+                .setContentTitle("${prefix}Новых заданий: ${items.size}")
                 .setContentText(items.take(3).joinToString(", ") { it.subjectName })
                 .setStyle(inbox)
                 .setAutoCancel(true)
@@ -199,16 +207,20 @@ class NotificationHelper(private val context: Context) {
         }
     }
 
-    fun showScheduleChangesNotification(changes: List<ScheduleChange>) {
+    fun showScheduleChangesNotification(changes: List<ScheduleChange>, studentLabel: String? = null) {
         if (changes.isEmpty() || !canPostNotifications()) return
         ensureChannels()
+        val prefix = studentPrefix(studentLabel)
         val openDiary = tabPendingIntent(NOTIFICATION_ID_SCHEDULE, TAB_DIARY)
         val inbox = NotificationCompat.InboxStyle()
         changes.take(5).forEach { inbox.addLine(it.description) }
         val first = changes.first()
         val builder = NotificationCompat.Builder(context, CHANNEL_SCHEDULE_ID)
             .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
-            .setContentTitle(if (changes.size == 1) "Изменение в расписании" else "Изменения в расписании (${changes.size})")
+            .setContentTitle(
+                if (changes.size == 1) "${prefix}Изменение в расписании"
+                else "${prefix}Изменения в расписании (${changes.size})",
+            )
             .setContentText(first.description)
             .setStyle(inbox)
             .setAutoCancel(true)
@@ -252,9 +264,11 @@ class NotificationHelper(private val context: Context) {
         lessonsCount: Int,
         firstLessonSummary: String,
         remindersText: String?,
+        studentLabel: String? = null,
     ) {
         if (!canPostNotifications()) return
         ensureChannels()
+        val prefix = studentPrefix(studentLabel)
         val body = buildString {
             append("${RussianPlural.lessons(lessonsCount)} · $firstLessonSummary")
             if (!remindersText.isNullOrBlank()) {
@@ -263,7 +277,7 @@ class NotificationHelper(private val context: Context) {
         }
         val n = NotificationCompat.Builder(context, CHANNEL_DIGEST_ID)
             .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
-            .setContentTitle("Утренний брифинг")
+            .setContentTitle("${prefix}Утренний брифинг")
             .setContentText("${RussianPlural.lessons(lessonsCount)} · $firstLessonSummary")
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
@@ -288,9 +302,54 @@ class NotificationHelper(private val context: Context) {
         safeNotify(notifId, n)
     }
 
+    fun canPostPromotedNotifications(): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        return try {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val method = manager.javaClass.getMethod("canPostPromotedNotifications")
+            method.invoke(manager) as? Boolean ?: false
+        } catch (_: ReflectiveOperationException) {
+            false
+        }
+    }
+
+    private fun applyLiveProgressStyle(
+        builder: NotificationCompat.Builder,
+        progressPercent: Int,
+        accentColorArgb: Int,
+    ) {
+        val safeProgress = progressPercent.coerceIn(0, 100)
+        if (Build.VERSION.SDK_INT >= 36) {
+            val style = NotificationCompat.ProgressStyle()
+                .setStyledByProgress(true)
+                .setProgress(safeProgress)
+            if (safeProgress > 0) {
+                style.addProgressSegment(
+                    NotificationCompat.ProgressStyle.Segment(safeProgress)
+                        .setColor(accentColorArgb),
+                )
+            }
+            if (safeProgress < 100) {
+                style.addProgressSegment(
+                    NotificationCompat.ProgressStyle.Segment(100 - safeProgress)
+                        .setColor(0xFFE2E8F0.toInt()),
+                )
+            }
+            builder.setStyle(style)
+            try {
+                val method = builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
+                method.invoke(builder, true)
+            } catch (_: ReflectiveOperationException) {
+            }
+        } else {
+            builder.setProgress(100, safeProgress, false)
+        }
+    }
+
     fun updateLessonTimerNotification(
         snapshot: NextLessonSnapshot,
         progressPercent: Int?,
+        accentColorArgb: Int = 0xFF2563EB.toInt(),
     ) {
         if (!canPostNotifications()) return
         ensureChannels()
@@ -298,6 +357,7 @@ class NotificationHelper(private val context: Context) {
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(snapshot.title)
             .setContentText(listOf(snapshot.subtitle, snapshot.statusText).filter { it.isNotBlank() }.joinToString(" · "))
+            .setColor(accentColorArgb)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -305,34 +365,35 @@ class NotificationHelper(private val context: Context) {
             .setContentIntent(tabPendingIntent(NOTIFICATION_ID_LESSON_TIMER, TAB_DIARY))
 
         if (progressPercent != null) {
-            val safeProgress = progressPercent.coerceIn(0, 100)
-            if (Build.VERSION.SDK_INT >= 36) {
-                val style = NotificationCompat.ProgressStyle()
-                    .setStyledByProgress(true)
-                    .setProgress(safeProgress)
-                if (safeProgress > 0) {
-                    style.addProgressSegment(
-                        NotificationCompat.ProgressStyle.Segment(safeProgress)
-                            .setColor(0xFF2563EB.toInt()),
-                    )
-                }
-                if (safeProgress < 100) {
-                    style.addProgressSegment(
-                        NotificationCompat.ProgressStyle.Segment(100 - safeProgress)
-                            .setColor(0xFFE2E8F0.toInt()),
-                    )
-                }
-                builder.setStyle(style)
-                try {
-                    val method = builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-                    method.invoke(builder, true)
-                } catch (_: ReflectiveOperationException) {
-                }
-            } else {
-                builder.setProgress(100, safeProgress, false)
-            }
+            applyLiveProgressStyle(builder, progressPercent, accentColorArgb)
         }
         safeNotify(NOTIFICATION_ID_LESSON_TIMER, builder.build())
+    }
+
+    fun updatePomodoroNotification(
+        subjectName: String,
+        remainingText: String,
+        progressPercent: Int,
+        accentColorArgb: Int = 0xFF16A34A.toInt(),
+    ) {
+        if (!canPostNotifications()) return
+        ensureChannels()
+        val builder = NotificationCompat.Builder(context, CHANNEL_LESSON_TIMER_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Помодоро · $subjectName")
+            .setContentText("Осталось $remainingText")
+            .setColor(accentColorArgb)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setContentIntent(tabPendingIntent(NOTIFICATION_ID_POMODORO, TAB_HOMEWORK))
+        applyLiveProgressStyle(builder, progressPercent, accentColorArgb)
+        safeNotify(NOTIFICATION_ID_POMODORO, builder.build())
+    }
+
+    fun cancelPomodoroNotification() {
+        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_POMODORO)
     }
 
     private fun safeNotify(id: Int, notification: android.app.Notification) {
@@ -420,6 +481,7 @@ class NotificationHelper(private val context: Context) {
         const val NOTIFICATION_ID_LESSON_TIMER = 1005
         const val NOTIFICATION_ID_MORNING = 1006
         const val NOTIFICATION_ID_TEST = 1007
+        const val NOTIFICATION_ID_POMODORO = 1008
 
         const val EXTRA_OPEN_TAB = "extra_open_tab"
         const val EXTRA_OPEN_ACTION = "extra_open_action"

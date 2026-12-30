@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -103,46 +104,7 @@ data class SyncHomeworkResult(
     val skippedAsFresh: Boolean = false,
 )
 
-@Serializable
-data class GranitBackupPayload(
-    val version: Int = 1,
-    val exportedAtEpochMillis: Long = System.currentTimeMillis(),
-    val homeworkChecks: List<BackupCheckItem> = emptyList(),
-    val personalHomeworks: List<BackupPersonalHwItem> = emptyList(),
-    val lessonNotes: List<BackupLessonNoteItem> = emptyList(),
-    val gradeWeightOverrides: List<BackupWeightItem> = emptyList(),
-    val workTypeWeights: Map<String, Double> = emptyMap(),
-)
 
-@Serializable
-data class BackupCheckItem(val homeworkId: String, val isCompleted: Boolean, val updatedAt: Long)
-
-@Serializable
-data class BackupPersonalHwItem(
-    val id: String,
-    val subjectId: String,
-    val subjectName: String,
-    val dateEpochDay: Long,
-    val text: String,
-    val createdAt: Long,
-)
-
-@Serializable
-data class BackupLessonNoteItem(
-    val lessonId: String,
-    val text: String,
-    val updatedAt: Long,
-    val reminderAt: Long? = null,
-)
-
-@Serializable
-data class BackupWeightItem(val gradeId: String, val weight: Double, val updatedAt: Long)
-
-private val backupJson = Json {
-    ignoreUnknownKeys = true
-    prettyPrint = true
-    encodeDefaults = true
-}
 
 interface DiaryRepository {
     val sessionFlow: Flow<SessionCredentials?>
@@ -169,7 +131,7 @@ interface DiaryRepository {
     fun observeAllPersonalAttachments(): Flow<List<PersonalAttachmentEntity>>
     fun observeScheduleChanges(studentId: String): Flow<List<ScheduleChangeEntity>>
     fun observeUnreadChangesCount(studentId: String): Flow<Int>
-    fun observeBellProfileDates(): Flow<Map<Long, String>>
+    fun observeBellProfileDates(studentId: String? = null): Flow<Map<Long, String>>
     fun observeFinalGrades(studentId: String, periodId: String): Flow<List<FinalGrade>>
     fun observeAllHomework(studentId: String): Flow<List<Homework>>
     fun observeSubjects(studentId: String): Flow<List<SubjectOption>>
@@ -199,9 +161,12 @@ interface DiaryRepository {
     suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean)
     suspend fun setGradeWeightOverride(gradeId: String, weight: Double)
     suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long? = null)
+    suspend fun importLessonNotes(notes: List<LessonNoteEntity>)
     suspend fun addPersonalAttachment(ownerKind: String, ownerId: String, localPath: String, displayName: String)
+    suspend fun restorePersonalAttachment(entity: PersonalAttachmentEntity)
+    suspend fun getAttachmentsForOwner(ownerKind: String, ownerId: String): List<PersonalAttachmentEntity>
     suspend fun deletePersonalAttachment(id: String)
-    suspend fun setBellProfileForDate(date: LocalDate, profileId: String?)
+    suspend fun setBellProfileForDate(date: LocalDate, profileId: String?, studentId: String? = null)
     suspend fun movePersonalHomeworkToDate(homeworkId: String, newDate: LocalDate)
     suspend fun buildDiagnosticReport(studentId: String?): String
     suspend fun exportBackupJson(studentId: String): String
@@ -282,10 +247,19 @@ class DiaryRepositoryImpl(
             list.filter { it.type == PeriodType.VACATION }.sortedBy { it.startDate }
         }
 
-    override fun observeBellProfileDates(): Flow<Map<Long, String>> =
-        userDatabase.bellProfileDateDao().observeAll().map { list ->
-            list.associate { it.dateEpochDay to it.profileId }
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun observeBellProfileDates(studentId: String?): Flow<Map<Long, String>> {
+        val dao = userDatabase.bellProfileDateDao()
+        val sourceFlow = if (studentId != null) {
+            dao.observeForStudent(studentId)
+        } else {
+            sessionFlow.flatMapLatest { session ->
+                val sid = session?.selectedStudentId
+                if (sid != null) dao.observeForStudent(sid) else dao.observeAll()
+            }
         }
+        return sourceFlow.map { list -> list.associate { it.dateEpochDay to it.profileId } }
+    }
 
     private fun observeLessonPrefsSlice() =
         preferencesStore.preferencesFlow
@@ -305,7 +279,7 @@ class DiaryRepositoryImpl(
         val settingsTriple = combine(
             observeGradeWeightOverrides(),
             observeLessonPrefsSlice(),
-            observeBellProfileDates(),
+            observeBellProfileDates(studentId),
         ) { w, p, bd -> Triple(w, p, bd) }
 
         return combine(
@@ -342,7 +316,7 @@ class DiaryRepositoryImpl(
         val settingsTriple = combine(
             observeGradeWeightOverrides(),
             observeLessonPrefsSlice(),
-            observeBellProfileDates(),
+            observeBellProfileDates(studentId),
         ) { w, p, bd -> Triple(w, p, bd) }
 
         return combine(
@@ -865,6 +839,12 @@ class DiaryRepositoryImpl(
         }
     }
 
+    override suspend fun importLessonNotes(notes: List<LessonNoteEntity>) {
+        if (notes.isNotEmpty()) {
+            userDatabase.lessonNoteDao().upsertAll(notes)
+        }
+    }
+
     override suspend fun addPersonalAttachment(
         ownerKind: String,
         ownerId: String,
@@ -883,15 +863,23 @@ class DiaryRepositoryImpl(
         )
     }
 
+    override suspend fun restorePersonalAttachment(entity: PersonalAttachmentEntity) {
+        userDatabase.personalAttachmentDao().upsert(entity)
+    }
+
+    override suspend fun getAttachmentsForOwner(ownerKind: String, ownerId: String): List<PersonalAttachmentEntity> =
+        userDatabase.personalAttachmentDao().getForOwner(ownerKind, ownerId)
+
     override suspend fun deletePersonalAttachment(id: String) {
         userDatabase.personalAttachmentDao().delete(id)
     }
 
-    override suspend fun setBellProfileForDate(date: LocalDate, profileId: String?) {
+    override suspend fun setBellProfileForDate(date: LocalDate, profileId: String?, studentId: String?) {
+        val sid = studentId ?: getSession()?.selectedStudentId.orEmpty()
         if (profileId.isNullOrBlank()) {
-            userDatabase.bellProfileDateDao().delete(date.toEpochDay())
+            userDatabase.bellProfileDateDao().deleteForStudent(sid, date.toEpochDay())
         } else {
-            userDatabase.bellProfileDateDao().upsert(BellProfileDateEntity(date.toEpochDay(), profileId))
+            userDatabase.bellProfileDateDao().upsert(BellProfileDateEntity(date.toEpochDay(), profileId, sid))
         }
     }
 
@@ -927,108 +915,14 @@ class DiaryRepositoryImpl(
         }
     }
 
-    override suspend fun exportBackupJson(studentId: String): String {
-        val checks = userDatabase.userHomeworkDao().getAllChecks()
-        val personal = userDatabase.userHomeworkDao().getAllPersonalHomeworks(studentId)
-        val notes = userDatabase.lessonNoteDao().getAll()
-        val overrides = userDatabase.gradeWeightDao().getAll()
-        val prefs = preferencesStore.getPreferences()
-        val payload = GranitBackupPayload(
-            homeworkChecks = checks.map { BackupCheckItem(it.homeworkId, it.isCompleted, it.updatedAtEpochMillis) },
-            personalHomeworks = personal.map {
-                BackupPersonalHwItem(it.id, it.subjectId, it.subjectName, it.dateEpochDay, it.text, it.createdAtEpochMillis)
-            },
-            lessonNotes = notes.map {
-                BackupLessonNoteItem(it.lessonId, it.text, it.updatedAtEpochMillis, it.reminderAtEpochMillis)
-            },
-            gradeWeightOverrides = overrides.map {
-                BackupWeightItem(it.gradeId, it.weight, it.updatedAtEpochMillis)
-            },
-            workTypeWeights = prefs.workTypeWeights,
-        )
-        return backupJson.encodeToString(payload)
-    }
+    override suspend fun exportBackupJson(studentId: String): String =
+        DiaryBackupManager.exportJson(userDatabase, preferencesStore, studentId)
 
-    override suspend fun importBackupJson(studentId: String, rawJson: String): Result<Int> = try {
-        val payload = backupJson.decodeFromString<GranitBackupPayload>(rawJson)
-        var restored = 0
-        payload.homeworkChecks.forEach {
-            userDatabase.userHomeworkDao().upsertCheck(HomeworkCheckEntity(it.homeworkId, it.isCompleted, it.updatedAt))
-            restored++
-        }
-        payload.personalHomeworks.forEach {
-            userDatabase.userHomeworkDao().upsertPersonalHomework(
-                PersonalHomeworkEntity(it.id, studentId, it.subjectId, it.subjectName, it.dateEpochDay, it.text, it.createdAt),
-            )
-            restored++
-        }
-        payload.lessonNotes.forEach {
-            userDatabase.lessonNoteDao().upsert(LessonNoteEntity(it.lessonId, it.text, it.updatedAt, it.reminderAt))
-            restored++
-        }
-        payload.gradeWeightOverrides.forEach {
-            userDatabase.gradeWeightDao().upsert(GradeWeightOverrideEntity(it.gradeId, it.weight, it.updatedAt))
-            restored++
-        }
-        payload.workTypeWeights.forEach { (k, v) ->
-            preferencesStore.setWorkTypeWeight(k, v)
-            restored++
-        }
-        Result.success(restored)
-    } catch (e: Exception) {
-        android.util.Log.w("GranitBackup", "importBackupJson failed: ${e.javaClass.simpleName}")
-        Result.failure(e)
-    }
+    override suspend fun importBackupJson(studentId: String, rawJson: String): Result<Int> =
+        DiaryBackupManager.importJson(userDatabase, preferencesStore, studentId, rawJson)
 
-    override suspend fun searchLocal(studentId: String, query: String): List<DiarySearchHit> {
-        val q = query.trim().lowercase()
-        if (q.length < 2) return emptyList()
-        val hits = mutableListOf<DiarySearchHit>()
-        val today = LocalDate.now()
-        val lessons = database.lessonDao().getLessonsInRange(studentId, today.minusDays(180).toEpochDay(), today.plusDays(60).toEpochDay())
-        lessons.forEach { l ->
-            val topic = l.topic
-            if (!topic.isNullOrBlank() && q in topic.lowercase()) {
-                hits += DiarySearchHit("topic-${l.id}", SearchHitKind.TOPIC, l.subjectId, l.subjectName, LocalDate.ofEpochDay(l.dateEpochDay), l.id, topic)
-            }
-        }
-        val homeworks = database.homeworkDao().observeHomeworks(studentId).firstOrNull().orEmpty()
-        homeworks.forEach { hw ->
-            if (q in hw.text.lowercase() || q in hw.subjectName.lowercase()) {
-                hits += DiarySearchHit("hw-${hw.id}", SearchHitKind.HOMEWORK, hw.subjectId, hw.subjectName, LocalDate.ofEpochDay(hw.dateEpochDay), hw.lessonId, hw.text)
-            }
-        }
-        val personal = userDatabase.userHomeworkDao().getAllPersonalHomeworks(studentId)
-        personal.forEach { hw ->
-            if (q in hw.text.lowercase() || q in hw.subjectName.lowercase()) {
-                hits += DiarySearchHit("phw-${hw.id}", SearchHitKind.HOMEWORK, hw.subjectId, hw.subjectName, LocalDate.ofEpochDay(hw.dateEpochDay), null, hw.text)
-            }
-        }
-        val grades = database.gradeDao().observeAllGrades(studentId).firstOrNull().orEmpty()
-        grades.forEach { g ->
-            val comment = g.comment
-            if (!comment.isNullOrBlank() && q in comment.lowercase()) {
-                hits += DiarySearchHit("grd-${g.id}", SearchHitKind.COMMENT, g.subjectId, g.subjectName, LocalDate.ofEpochDay(g.dateEpochDay), g.lessonId, "${g.rawValue}: $comment")
-            }
-        }
-        val lessonById = lessons.associateBy { it.id }
-        val notes = userDatabase.lessonNoteDao().getAll()
-        notes.forEach { n ->
-            if (q in n.text.lowercase()) {
-                val l = lessonById[n.lessonId]
-                hits += DiarySearchHit(
-                    id = "note-${n.lessonId}",
-                    kind = SearchHitKind.NOTE,
-                    subjectId = l?.subjectId,
-                    subjectName = l?.subjectName ?: "Урок",
-                    date = l?.let { LocalDate.ofEpochDay(it.dateEpochDay) },
-                    lessonId = n.lessonId,
-                    snippet = n.text,
-                )
-            }
-        }
-        return hits.sortedByDescending { it.date ?: LocalDate.MIN }.take(50)
-    }
+    override suspend fun searchLocal(studentId: String, query: String): List<DiarySearchHit> =
+        DiarySearchEngine.search(database, userDatabase, studentId, query)
 
     private fun Grade.applyWeights(
         overrides: Map<String, Double>,

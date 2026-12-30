@@ -45,6 +45,15 @@ class GradesSyncWorker(
 
         val today = LocalDate.now()
         val nowTime = LocalTime.now()
+        val allStudents = repository.observeStudents().firstOrNull().orEmpty()
+        val studentLabel = if (allStudents.size > 1) {
+            allStudents.firstOrNull { it.id == studentId }
+                ?.shortName
+                ?.substringBefore(" ")
+                ?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
         val inLessonNow = if (prefs.quietDuringLessonsEnabled) {
             repository.getLessonsForDate(studentId, today).any { lesson ->
                 !lesson.isCancelled && !nowTime.isBefore(lesson.startTime) && nowTime.isBefore(lesson.endTime)
@@ -67,7 +76,7 @@ class GradesSyncWorker(
             detectChanges = prefs.notificationsEnabled && prefs.notifyScheduleChanges,
         )
         if (!quiet && prefs.notificationsEnabled && prefs.notifyScheduleChanges && weekResult.changes.isNotEmpty()) {
-            notificationHelper.showScheduleChangesNotification(weekResult.changes)
+            notificationHelper.showScheduleChangesNotification(weekResult.changes, studentLabel = studentLabel)
         }
 
         // Предзагрузка соседних недель по Wi-Fi, чтобы перелистывание в «Дневнике» было мгновенным
@@ -101,10 +110,11 @@ class GradesSyncWorker(
                         grades = filteredGrades,
                         prioritySubjects = prefs.prioritySubjects,
                         subjectSounds = prefs.subjectNotificationSounds,
+                        studentLabel = studentLabel,
                     )
                 }
                 if (prefs.notifyRemarks && gradesResult.newRemarks.isNotEmpty()) {
-                    notificationHelper.showRemarksNotification(gradesResult.newRemarks)
+                    notificationHelper.showRemarksNotification(gradesResult.newRemarks, studentLabel = studentLabel)
                 }
             }
         }
@@ -120,19 +130,23 @@ class GradesSyncWorker(
             transientError = true
         }
         if (!quiet && prefs.notificationsEnabled && prefs.notifyNewHomework && hwResult.newHomeworks.isNotEmpty()) {
-            notificationHelper.showNewHomeworkNotification(hwResult.newHomeworks)
+            notificationHelper.showNewHomeworkNotification(hwResult.newHomeworks, studentLabel = studentLabel)
         }
 
         // Умный утренний брифинг за N минут до первого урока (один раз в день)
         if (prefs.notificationsEnabled && prefs.morningBriefingEnabled && !quiet) {
-            maybeSendMorningBriefing(studentId, today, prefs.morningBriefingMinutesBefore)
+            maybeSendMorningBriefing(studentId, today, prefs.morningBriefingMinutesBefore, studentLabel)
         }
 
         if (prefs.liveLessonTimerEnabled) {
             val snap = WidgetDataReader.loadNextLesson()
             val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
             if (snap.isInProgress || progress != null) {
-                notificationHelper.updateLessonTimerNotification(snap, progress)
+                notificationHelper.updateLessonTimerNotification(
+                    snapshot = snap,
+                    progressPercent = progress,
+                    accentColorArgb = prefs.lessonTimerAccentArgb,
+                )
             } else {
                 notificationHelper.cancelLessonTimerNotification()
             }
@@ -153,6 +167,7 @@ class GradesSyncWorker(
         studentId: String,
         today: LocalDate,
         minutesBefore: Int,
+        studentLabel: String?,
     ) {
         val prefsKey = applicationContext.getSharedPreferences(BRIEFING_PREFS, Context.MODE_PRIVATE)
         val perStudentKey = "${KEY_LAST_DAY}_$studentId"
@@ -176,6 +191,7 @@ class GradesSyncWorker(
                 lessonsCount = lessons.size,
                 firstLessonSummary = firstDesc,
                 remindersText = noteHints.takeIf { it.isNotBlank() },
+                studentLabel = studentLabel,
             )
             prefsKey.edit { putLong(perStudentKey, today.toEpochDay()) }
         }

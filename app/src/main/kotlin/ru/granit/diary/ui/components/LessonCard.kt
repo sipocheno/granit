@@ -48,8 +48,8 @@ fun LessonCard(
     nowTime: LocalTime,
     onClick: () -> Unit,
     onToggleHomework: (homeworkId: String, completed: Boolean) -> Unit,
-    hasNote: Boolean = false,
     modifier: Modifier = Modifier,
+    hasNote: Boolean = false,
 ) {
     val isCancelled = lesson.isCancelled
     val containerColor = when {
@@ -144,7 +144,7 @@ fun LessonCard(
                         )
                         if (isCancelled) {
                             Text(
-                                text = "Отменён",
+                                text = stringResource(R.string.ui_otmenen),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
                                 ),

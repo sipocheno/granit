@@ -77,6 +77,8 @@ class HomeworkViewModel(
     private val _searchQuery = MutableStateFlow("")
     private val _deletedNotice = MutableStateFlow<String?>(null)
     private var lastDeletedHomework: Homework? = null
+    private var lastDeletedAttachments: List<PersonalAttachmentEntity> = emptyList()
+    private var lastDeletedSingleAttachment: PersonalAttachmentEntity? = null
     private val _isRefreshing = MutableStateFlow(false)
     private val _isAddOpen = MutableStateFlow(false)
     private val _downloadingAttachmentId = MutableStateFlow<String?>(null)
@@ -109,7 +111,7 @@ class HomeworkViewModel(
         val syncStatus = meta.syncStatus
         val personalAttachments = meta.personalAttachments
         val q = meta.searchQuery.trim().lowercase()
-        val today = LocalDate.now()
+        val today = ru.granit.diary.data.AppClock.today.value
         val stripDates = buildList {
             var d = today.minusDays(7)
             val end = today.plusDays(14)
@@ -213,12 +215,14 @@ class HomeworkViewModel(
 
     fun deleteHomeworkAttachment(attachmentId: String, localPath: String? = null) {
         viewModelScope.launch {
+            flushPendingDeletions()
+            val entity = uiState.value.personalAttachments.values.flatten()
+                .firstOrNull { it.id == attachmentId }
+            lastDeletedSingleAttachment = entity
+            lastDeletedHomework = null
+            lastDeletedAttachments = emptyList()
             repository.deletePersonalAttachment(attachmentId)
-            if (!localPath.isNullOrBlank()) {
-                withContext(Dispatchers.IO) {
-                    ru.granit.diary.data.LocalPhotoStore.deleteFile(localPath)
-                }
-            }
+            _deletedNotice.value = "Фото удалено"
         }
     }
 
@@ -242,16 +246,31 @@ class HomeworkViewModel(
     }
 
     fun deletePersonalHomework(homework: Homework) {
-        lastDeletedHomework = homework
         viewModelScope.launch {
+            flushPendingDeletions()
+            val attachments = repository.getAttachmentsForOwner("homework", homework.id)
+            lastDeletedHomework = homework
+            lastDeletedAttachments = attachments
+            lastDeletedSingleAttachment = null
             repository.deletePersonalHomework(homework.id)
             _deletedNotice.value = "Удалено: ${homework.subjectName}"
         }
     }
 
     fun undoDeletePersonalHomework() {
+        val singleAttachment = lastDeletedSingleAttachment
+        if (singleAttachment != null) {
+            lastDeletedSingleAttachment = null
+            _deletedNotice.value = null
+            viewModelScope.launch {
+                repository.restorePersonalAttachment(singleAttachment)
+            }
+            return
+        }
         val hw = lastDeletedHomework ?: return
+        val attachments = lastDeletedAttachments
         lastDeletedHomework = null
+        lastDeletedAttachments = emptyList()
         _deletedNotice.value = null
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
@@ -263,11 +282,36 @@ class HomeworkViewModel(
                 text = hw.text,
                 existingId = hw.id,
             )
+            attachments.forEach { repository.restorePersonalAttachment(it) }
         }
     }
 
     fun consumeDeletedNotice() {
         _deletedNotice.value = null
+        viewModelScope.launch { flushPendingDeletions() }
+    }
+
+    private suspend fun flushPendingDeletions() {
+        val filesToRemove = buildList {
+            lastDeletedAttachments.forEach { add(it.localPath) }
+            lastDeletedSingleAttachment?.let { add(it.localPath) }
+        }
+        lastDeletedHomework = null
+        lastDeletedAttachments = emptyList()
+        lastDeletedSingleAttachment = null
+        if (filesToRemove.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                filesToRemove.forEach { ru.granit.diary.data.LocalPhotoStore.deleteFile(it) }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        val filesToRemove = buildList {
+            lastDeletedAttachments.forEach { add(it.localPath) }
+            lastDeletedSingleAttachment?.let { add(it.localPath) }
+        }
+        filesToRemove.forEach { ru.granit.diary.data.LocalPhotoStore.deleteFile(it) }
     }
 
     fun downloadAndOpenAttachment(attachment: Attachment) {
@@ -322,7 +366,7 @@ class HomeworkViewModel(
     fun refresh() {
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
-            val today = LocalDate.now()
+            val today = ru.granit.diary.data.AppClock.today.value
             _isRefreshing.value = true
             repository.syncHomework(studentId, today.minusDays(7), today.plusDays(14), force = true)
             _isRefreshing.value = false

@@ -118,13 +118,35 @@ fun GradesScreen(
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::updateSearchQuery,
-                    placeholder = { Text("Поиск по предмету, работе или комментарию") },
+                    placeholder = { Text(stringResource(R.string.ui_poisk_po_predmetu_rabote_ili_komment)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+            }
+            if (state.availableArchiveYears.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = state.selectedArchiveYearStart == null,
+                        onClick = { viewModel.selectArchiveYear(null) },
+                        label = { Text("Текущий год", maxLines = 1) },
+                    )
+                    state.availableArchiveYears.forEach { ys ->
+                        FilterChip(
+                            selected = state.selectedArchiveYearStart == ys,
+                            onClick = { viewModel.selectArchiveYear(ys) },
+                            label = { Text("$ys/${ys + 1}", style = MaterialTheme.typography.labelMedium.tabular(), maxLines = 1) },
+                        )
+                    }
+                }
             }
             PeriodChipsRow(
                 periods = state.periods,
@@ -229,17 +251,17 @@ fun GradesScreen(
                                     FilterChip(
                                         selected = state.feedFilter == GradesFeedFilter.ALL,
                                         onClick = { viewModel.selectFeedFilter(GradesFeedFilter.ALL) },
-                                        label = { Text("Все") },
+                                        label = { Text(stringResource(R.string.attendance_filter_all)) },
                                     )
                                     FilterChip(
                                         selected = state.feedFilter == GradesFeedFilter.WEIGHTED,
                                         onClick = { viewModel.selectFeedFilter(GradesFeedFilter.WEIGHTED) },
-                                        label = { Text("С весом > ×1") },
+                                        label = { Text(stringResource(R.string.ui_s_vesom_1)) },
                                     )
                                     FilterChip(
                                         selected = state.feedFilter == GradesFeedFilter.SPECIAL,
                                         onClick = { viewModel.selectFeedFilter(GradesFeedFilter.SPECIAL) },
-                                        label = { Text("Зачёты") },
+                                        label = { Text(stringResource(R.string.attendance_filter_special)) },
                                     )
                                 }
                             }
@@ -371,7 +393,7 @@ fun GradesScreen(
                                         },
                                         shape = RoundedCornerShape(14.dp),
                                     ) {
-                                        Text("Открыть калькулятор оценок")
+                                        Text(stringResource(R.string.ui_otkryt_kalkulyator_otsenok))
                                     }
                                 }
                             }

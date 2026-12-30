@@ -83,6 +83,7 @@ fun GranitTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = true,
     gradeColorScheme: GradeColorScheme = GradeColorScheme.CLASSIC,
+    colorblindShapes: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -108,7 +109,10 @@ fun GranitTheme(
         )
     }
 
-    CompositionLocalProvider(LocalGradePalette provides gradePalette) {
+    CompositionLocalProvider(
+        LocalGradePalette provides gradePalette,
+        LocalColorblindShapes provides colorblindShapes,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = GranitTypography,

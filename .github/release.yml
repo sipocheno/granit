@@ -1,0 +1,25 @@
+# Автоматическая категоризация заметок о релизе в GitHub Releases
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - duplicate
+      - invalid
+    authors:
+      - dependabot[bot]
+  categories:
+    - title: Новые возможности
+      labels:
+        - enhancement
+        - feature
+    - title: Исправления
+      labels:
+        - bug
+        - fix
+    - title: Производительность и рефакторинг
+      labels:
+        - performance
+        - refactor
+    - title: Прочее
+      labels:
+        - "*"

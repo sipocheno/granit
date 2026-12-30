@@ -121,7 +121,9 @@ internal object SpbMappers {
     }
 
     fun extractTotalPages(raw: String): Int {
-        val root = runCatching { json.parseToJsonElement(raw) }.getOrNull() ?: return 1
+        val root = runCatching { json.parseToJsonElement(raw) }
+            .onFailure { ru.granit.diary.core.model.contract.ParseDiagnostics.report("SpbMappers", "totalPages.json", it) }
+            .getOrNull() ?: return 1
         val dataNode = (root as? JsonObject)?.get("data") as? JsonObject ?: return 1
         return dataNode.pickStr("total_pages", "last").toIntOrNull()?.coerceAtLeast(1) ?: 1
     }
@@ -697,71 +699,15 @@ internal object SpbMappers {
         )
     }
 
-    private fun extractItems(raw: String): List<JsonObject> {
-        val root = json.parseToJsonElement(raw)
-        val dataNode = (root as? JsonObject)?.get("data") ?: root
-        val arrayNode: JsonArray? = when (dataNode) {
-            is JsonArray -> dataNode
-            is JsonObject -> (dataNode["items"] as? JsonArray) ?: (dataNode["list"] as? JsonArray)
-            else -> null
-        }
-        return arrayNode?.mapNotNull { it as? JsonObject }.orEmpty()
-    }
-
-    private fun JsonObject.pickStr(vararg keys: String): String {
-        for (key in keys) {
-            val value = unwrapScalar(this[key])
-            if (value.isNotBlank()) return value
-        }
-        return ""
-    }
-
-    private fun JsonObject.pickBool(vararg keys: String): Boolean? {
-        for (key in keys) {
-            val el = this[key] ?: continue
-            if (el is JsonPrimitive) {
-                el.booleanOrNull?.let { return it }
-                if (el.content == "1" || el.content.equals("true", true)) return true
-                if (el.content == "0" || el.content.equals("false", true)) return false
-            }
-        }
-        return null
-    }
-
-    private fun unwrapScalar(el: JsonElement?): String = when (el) {
-        null, JsonNull -> ""
-        is JsonPrimitive -> el.content.trim()
-        is JsonObject -> {
-            val candidate = el["name"] ?: el["title"] ?: el["value"] ?: el["id"]
-            if (candidate is JsonPrimitive) candidate.content.trim() else ""
-        }
-        else -> ""
-    }
-
-    private fun stableId(prefix: String, seed: String): String {
-        val digest = MessageDigest.getInstance("SHA-1").digest(seed.toByteArray(Charsets.UTF_8))
-        val hex = digest.take(8).joinToString("") { "%02x".format(it) }
-        return "$prefix-$hex"
-    }
-
+    private fun extractItems(raw: String) = SpbJsonHelpers.extractItems(raw)
+    private fun JsonObject.pickStr(vararg keys: String): String = with(SpbJsonHelpers) { pickStr(*keys) }
+    private fun JsonObject.pickBool(vararg keys: String): Boolean? = with(SpbJsonHelpers) { pickBool(*keys) }
+    private fun unwrapScalar(el: JsonElement?): String = SpbJsonHelpers.unwrapScalar(el)
+    private fun stableId(prefix: String, seed: String): String = SpbJsonHelpers.stableId(prefix, seed)
     internal fun parseDate(raw: String?): LocalDate? = SpbDateParser.parseDate(raw)
-
     internal fun parseTime(raw: String?): LocalTime? = SpbDateParser.parseTime(raw)
-
-    private fun parseNumericGrade(raw: String): Int? =
-        raw.trim().toIntOrNull()?.takeIf { it in 2..5 }
-
-    private fun normalizeRawMark(raw: String, numeric: Int?): String =
-        numeric?.toString() ?: raw.trim().lowercase(RU_LOCALE)
-
-    private fun inferWeight(workType: String?): Double {
-        val lower = workType?.lowercase(RU_LOCALE).orEmpty()
-        return when {
-            "контрольн" in lower || "итогов" in lower || "экзамен" in lower -> 2.0
-            "лабораторн" in lower || "самостоятельн" in lower || "проверочн" in lower || "диктант" in lower -> 1.5
-            else -> 1.0
-        }
-    }
-
+    private fun parseNumericGrade(raw: String): Int? = SpbJsonHelpers.parseNumericGrade(raw)
+    private fun normalizeRawMark(raw: String, numeric: Int?): String = SpbJsonHelpers.normalizeRawMark(raw, numeric)
+    private fun inferWeight(workType: String?): Double = SpbJsonHelpers.inferWeight(workType)
     private fun defaultStartTime(lessonNumber: Int): LocalTime = SpbDateParser.defaultStartTime(lessonNumber)
 }

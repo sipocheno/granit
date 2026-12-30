@@ -30,6 +30,7 @@ dependencyResolutionManagement {
 
 include(":core:model")
 include(":core:storage")
+include(":provider:contract-test")
 include(":provider:spb")
 include(":app")
 include(":baselineprofile")

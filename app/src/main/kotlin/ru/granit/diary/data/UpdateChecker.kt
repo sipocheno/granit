@@ -30,6 +30,13 @@ data class AppUpdateInfo(
     val apkSizeBytes: Long,
     val htmlUrl: String,
     val sha256Url: String? = null,
+) {
+    val hasSha256: Boolean get() = !sha256Url.isNullOrBlank()
+}
+
+data class DownloadedUpdate(
+    val uri: Uri,
+    val sha256Verified: Boolean,
 )
 
 @Serializable
@@ -199,7 +206,7 @@ object UpdateChecker {
         context: Context,
         update: AppUpdateInfo,
         onProgress: (percent: Int) -> Unit,
-    ): Result<Uri> = withContext(Dispatchers.IO) {
+    ): Result<DownloadedUpdate> = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val targetFile = File(dir, "granit-${update.versionName}.apk")
         try {
@@ -240,15 +247,19 @@ object UpdateChecker {
             } finally {
                 conn.disconnect()
             }
-            if (expectedSha != null) {
+            val sha256Verified = if (expectedSha != null) {
                 val actualSha = computeSha256Hex(targetFile)
                 if (!actualSha.equals(expectedSha, ignoreCase = true)) {
                     targetFile.delete()
                     error("Контрольная сумма SHA-256 не совпала")
                 }
+                true
+            } else {
+                false
             }
             onProgress(100)
-            Result.success(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile))
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
+            Result.success(DownloadedUpdate(uri = uri, sha256Verified = sha256Verified))
         } catch (e: CancellationException) {
             if (targetFile.exists()) targetFile.delete()
             throw e

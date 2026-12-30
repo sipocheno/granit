@@ -23,6 +23,9 @@ class GranitApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ru.granit.diary.data.CrashReporter.install(this)
+        ru.granit.diary.core.model.contract.ParseDiagnostics.install { source, field, errorType ->
+            android.util.Log.w("GranitParse", "$source.$field: $errorType")
+        }
         startKoin {
             androidContext(this@GranitApp)
             workManagerFactory()

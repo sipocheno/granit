@@ -235,12 +235,12 @@ fun SubjectScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Цель и план исправления",
+                                text = stringResource(R.string.ui_tsel_i_plan_ispravleniya),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             )
                             if (state.targetGrade != null) {
                                 TextButton(onClick = { viewModel.setTargetGrade(null) }) {
-                                    Text("Убрать")
+                                    Text(stringResource(R.string.ui_ubrat))
                                 }
                             }
                         }

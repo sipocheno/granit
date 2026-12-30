@@ -5,6 +5,7 @@ import java.time.LocalTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import ru.granit.diary.core.model.contract.ParseDiagnostics
 import ru.granit.diary.core.model.entity.Attachment
 import ru.granit.diary.core.model.entity.FinalGrade
 import ru.granit.diary.core.model.entity.Grade
@@ -43,7 +44,9 @@ fun StudentEntity.toDomain(): Student = Student(
     className = className,
     schoolName = schoolName,
     providerId = providerId,
-    extras = runCatching { storageJson.decodeFromString<Map<String, String>>(extrasJson) }.getOrDefault(emptyMap()),
+    extras = runCatching { storageJson.decodeFromString<Map<String, String>>(extrasJson) }
+        .onFailure { ParseDiagnostics.report("StorageMappers", "student.extras", it) }
+        .getOrDefault(emptyMap()),
 )
 
 fun Student.toEntity(): StudentEntity = StudentEntity(
@@ -60,7 +63,9 @@ fun PeriodEntity.toDomain(): Period = Period(
     id = id,
     title = title,
     fullTitle = fullTitle,
-    type = runCatching { PeriodType.valueOf(type) }.getOrDefault(PeriodType.QUARTER),
+    type = runCatching { PeriodType.valueOf(type) }
+        .onFailure { ParseDiagnostics.report("StorageMappers", "period.type", it) }
+        .getOrDefault(PeriodType.QUARTER),
     startDate = LocalDate.ofEpochDay(startDateEpochDay),
     endDate = LocalDate.ofEpochDay(endDateEpochDay),
     isCurrent = isCurrent,
@@ -205,6 +210,8 @@ private fun decodeAttachments(json: String): List<Attachment> {
     return runCatching {
         storageJson.decodeFromString<List<AttachmentRecord>>(json)
             .map { Attachment(it.id, it.title, it.url, it.sizeBytes) }
+    }.onFailure {
+        ParseDiagnostics.report("StorageMappers", "homework.attachments", it)
     }.getOrDefault(emptyList())
 }
 
@@ -212,7 +219,9 @@ fun TeacherEntity.toDomain(): Teacher = Teacher(
     id = id,
     fullName = fullName,
     positionName = positionName,
-    subjects = runCatching { storageJson.decodeFromString<List<String>>(subjectsJson) }.getOrDefault(emptyList()),
+    subjects = runCatching { storageJson.decodeFromString<List<String>>(subjectsJson) }
+        .onFailure { ParseDiagnostics.report("StorageMappers", "teacher.subjects", it) }
+        .getOrDefault(emptyList()),
 )
 
 fun Teacher.toEntity(studentId: String): TeacherEntity = TeacherEntity(

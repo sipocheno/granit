@@ -1,53 +1,27 @@
 package ru.granit.diary.feature.analytics
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,8 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -65,36 +37,19 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
-import ru.granit.diary.R
 import ru.granit.diary.core.model.calculator.AnalyticsReport
-import ru.granit.diary.core.model.calculator.AttendanceCorrelation
 import ru.granit.diary.core.model.calculator.AveragePoint
-import ru.granit.diary.core.model.calculator.BorderStatus
-import ru.granit.diary.core.model.calculator.DailyActivityPoint
-import ru.granit.diary.core.model.calculator.GradeCalculator
 import ru.granit.diary.core.model.calculator.GradeDistribution
-import ru.granit.diary.core.model.calculator.HomeworkSubjectLoad
-import ru.granit.diary.core.model.calculator.MonthAnalytics
 import ru.granit.diary.core.model.calculator.RussianPlural
-import ru.granit.diary.core.model.calculator.SubjectAnalytics
-import ru.granit.diary.core.model.calculator.SubjectTrendSeries
-import ru.granit.diary.core.model.calculator.UpgradeLever
-import ru.granit.diary.core.model.calculator.WeekdayAnalytics
-import ru.granit.diary.core.model.calculator.WorkTypeAnalytics
 import ru.granit.diary.data.DateFormatting
-import ru.granit.diary.ui.components.AverageBadge
-import ru.granit.diary.ui.components.PeriodChipsRow
-import ru.granit.diary.ui.components.StatusBanner
 import ru.granit.diary.ui.theme.LocalGradePalette
 import ru.granit.diary.ui.theme.tabular
+import androidx.compose.ui.res.stringResource
+import ru.granit.diary.R
 
 
 @Composable
@@ -119,7 +74,7 @@ internal fun KpiOverviewSection(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Средний балл за период",
+                        text = stringResource(R.string.ui_sredniy_ball_za_period),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -264,7 +219,7 @@ internal fun StreaksCard(report: AnalyticsReport) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = palette.five.content, modifier = Modifier.size(16.dp))
-                        Text("Текущая серия 4–5", style = MaterialTheme.typography.labelSmall, color = palette.five.content)
+                        Text(stringResource(R.string.ui_tekuschaya_seriya_4_5), style = MaterialTheme.typography.labelSmall, color = palette.five.content)
                     }
                     Text(
                         text = RussianPlural.grades(report.currentGoodStreak),
@@ -285,7 +240,7 @@ internal fun StreaksCard(report: AnalyticsReport) {
                     modifier = Modifier.weight(1f),
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Лучший день", style = MaterialTheme.typography.labelSmall, color = palette.four.content)
+                        Text(stringResource(R.string.ui_luchshiy_den), style = MaterialTheme.typography.labelSmall, color = palette.four.content)
                         Text(
                             text = dayLabel,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -350,7 +305,7 @@ internal fun DistributionCard(
                         style = MaterialTheme.typography.titleLarge.tabular().copy(fontWeight = FontWeight.Bold),
                     )
                     Text(
-                        text = "всего",
+                        text = stringResource(R.string.ui_vsego),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -380,7 +335,7 @@ internal fun WeightedVsSimpleCard(
                     style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
                     color = palette.forAverage(weighted, threshold).content,
                 )
-                Text("С весами", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.ui_s_vesami), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -388,7 +343,7 @@ internal fun WeightedVsSimpleCard(
                     style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
                     color = palette.forAverage(simple, threshold).content,
                 )
-                Text("Без весов", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.ui_bez_vesov), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -396,7 +351,7 @@ internal fun WeightedVsSimpleCard(
                     style = MaterialTheme.typography.headlineSmall.tabular().copy(fontWeight = FontWeight.Bold),
                     color = if (diff >= 0.0) palette.five.content else palette.two.content,
                 )
-                Text("Разница", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.ui_raznitsa), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -468,6 +423,9 @@ internal fun TrendLineChart(
     modifier: Modifier = Modifier,
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    val thresholdDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+    val cursorDash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
+    val linePath = remember { Path() }
     Canvas(
         modifier = modifier
             .pointerInput(points) {
@@ -501,8 +459,8 @@ internal fun TrendLineChart(
         }
 
         // Сетка 2..5
-        listOf(2.0, 3.0, 4.0, 5.0).forEach { level ->
-            val y = yFor(level)
+        for (level in 2..5) {
+            val y = yFor(level.toDouble())
             drawLine(color = gridColor, start = Offset(0f, y), end = Offset(w, y), strokeWidth = 1.dp.toPx())
         }
 
@@ -513,17 +471,17 @@ internal fun TrendLineChart(
             start = Offset(0f, ty),
             end = Offset(w, ty),
             strokeWidth = 1.5.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+            pathEffect = thresholdDash,
         )
 
         val stepX = if (points.size > 1) w / (points.size - 1) else 0f
-        val path = Path()
+        linePath.reset()
         points.forEachIndexed { idx, pt ->
             val x = idx * stepX
             val y = yFor(pt.average)
-            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            if (idx == 0) linePath.moveTo(x, y) else linePath.lineTo(x, y)
         }
-        drawPath(path = path, color = lineColor, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(path = linePath, color = lineColor, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
 
         if (points.size <= 35) {
             points.forEachIndexed { idx, pt ->
@@ -540,7 +498,7 @@ internal fun TrendLineChart(
                 start = Offset(sx, 0f),
                 end = Offset(sx, h),
                 strokeWidth = 1.5.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
+                pathEffect = cursorDash,
             )
             drawCircle(color = lineColor, radius = 6.dp.toPx(), center = Offset(sx, sy))
             drawCircle(color = Color.White, radius = 2.5.dp.toPx(), center = Offset(sx, sy))

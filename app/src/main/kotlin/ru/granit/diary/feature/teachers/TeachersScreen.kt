@@ -325,7 +325,7 @@ private fun TeacherDetailsSheetContent(
 
         if (item.periodTrends.size >= 2) {
             Text(
-                text = "Динамика по четвертям",
+                text = stringResource(R.string.ui_dinamika_po_chetvertyam),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             )
             Surface(
@@ -366,7 +366,7 @@ private fun TeacherDetailsSheetContent(
 
         if (item.subjectStats.isNotEmpty()) {
             Text(
-                text = "Предметы",
+                text = stringResource(R.string.grades_view_subjects),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

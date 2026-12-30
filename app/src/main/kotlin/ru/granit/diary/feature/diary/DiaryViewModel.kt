@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ru.granit.diary.core.model.calculator.ImportantWorkDetector
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.contract.DiaryResult
 import ru.granit.diary.core.model.entity.Attachment
@@ -31,6 +32,7 @@ import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
 import ru.granit.diary.core.storage.db.entity.ScheduleChangeEntity
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
+import ru.granit.diary.data.AppClock
 import ru.granit.diary.data.AppUpdateInfo
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
@@ -80,6 +82,9 @@ data class DiaryUiState(
     val availableUpdate: AppUpdateInfo? = null,
     val updateDownloadProgress: Int? = null,
     val updateStatusMessage: String? = null,
+    val undoNotice: String? = null,
+    val sessionExpiredHint: String? = null,
+    val upcomingImportantWorks: List<ImportantWorkItem> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -91,7 +96,7 @@ class DiaryViewModel(
     private val updateManager: UpdateManager,
 ) : ViewModel() {
 
-    private val _selectedDate = MutableStateFlow(LocalDate.now())
+    private val _selectedDate = MutableStateFlow(AppClock.today.value)
     private val _isRefreshing = MutableStateFlow(false)
     private val _selectedLessonId = MutableStateFlow<String?>(null)
     private val _downloadingAttachmentId = MutableStateFlow<String?>(null)
@@ -99,6 +104,57 @@ class DiaryViewModel(
     private val _isSearchOpen = MutableStateFlow(false)
     private val _searchQuery = MutableStateFlow("")
     private val _searchResults = MutableStateFlow<List<DiarySearchHit>>(emptyList())
+    private val _undoNotice = MutableStateFlow<String?>(null)
+    private var lastDeletedNote: Triple<String, String, Long?>? = null
+    private var lastDeletedAttachment: PersonalAttachmentEntity? = null
+    private val _sessionExpiredHint = MutableStateFlow<String?>(null)
+    private val _importantWorks = MutableStateFlow<List<ImportantWorkItem>>(emptyList())
+
+    init {
+        viewModelScope.launch {
+            repository.sessionFlow.collect {
+                _sessionExpiredHint.value = repository.activePortalDescriptor().sessionExpiredHint
+            }
+        }
+    }
+
+    fun loadUpcomingImportantWorks() {
+        viewModelScope.launch {
+            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
+            val today = AppClock.today.value
+            val lessons = repository.getLessonsInRange(studentId, today, today.plusDays(30))
+            val notes = uiState.value.lessonNotes
+            val reminders = uiState.value.lessonNoteReminders
+            _importantWorks.value = lessons
+                .filter { !it.isCancelled }
+                .sortedWith(compareBy<Lesson> { it.date }.thenBy { it.number })
+                .mapNotNull { lesson ->
+                    val label = ImportantWorkDetector.detectForLesson(lesson, notes[lesson.id]) ?: return@mapNotNull null
+                    ImportantWorkItem(
+                        lesson = lesson,
+                        label = label,
+                        hasReminder = reminders[lesson.id]?.let { it > System.currentTimeMillis() } == true,
+                    )
+                }
+        }
+    }
+
+    fun scheduleDayBeforeReminder(item: ImportantWorkItem) {
+        val targetDate = item.lesson.date.minusDays(1)
+        val triggerMillis = targetDate
+            .atTime(18, 0)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        if (triggerMillis <= System.currentTimeMillis()) {
+            Toast.makeText(appContext, "Напоминание можно поставить только за день до работы", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val existingNote = uiState.value.lessonNotes[item.lesson.id].orEmpty()
+        val noteText = existingNote.ifBlank { "${item.label}: ${item.lesson.subjectName}" }
+        saveLessonNote(item.lesson.id, noteText, triggerMillis)
+        loadUpcomingImportantWorks()
+    }
 
     private val activeStudentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
 
@@ -144,15 +200,26 @@ class DiaryViewModel(
             combine(vacationsFlow, scheduleChangesFlow, personalAttachmentsFlow) { v, sc, pa ->
                 Triple(v, sc, pa)
             },
-            combine(_previewAttachment, _isSearchOpen, _searchQuery, _searchResults, updateManager.state) { pa, open, q, res, updState ->
+            combine(
+                _previewAttachment,
+                _isSearchOpen,
+                _searchQuery,
+                _searchResults,
+                combine(updateManager.state, _undoNotice, _sessionExpiredHint, _importantWorks) { u, un, h, iw ->
+                    ExtraSignals(u, un, h, iw)
+                },
+            ) { pa, open, q, res, extra ->
                 DiaryExtraUi(
                     previewAttachment = pa,
                     isSearchOpen = open,
                     searchQuery = q,
                     searchResults = res,
-                    availableUpdate = if (updState.showBanner) updState.availableUpdate else null,
-                    updateDownloadProgress = updState.downloadProgress,
-                    updateStatusMessage = updState.statusMessage,
+                    availableUpdate = if (extra.update.showBanner) extra.update.availableUpdate else null,
+                    updateDownloadProgress = extra.update.downloadProgress,
+                    updateStatusMessage = extra.update.statusMessage,
+                    undoNotice = extra.undoNotice,
+                    sessionExpiredHint = extra.sessionExpiredHint,
+                    upcomingImportantWorks = extra.importantWorks,
                 )
             },
         ) { sync, notes, students, (vacations, changes, attachments), extra ->
@@ -168,8 +235,8 @@ class DiaryViewModel(
             DiaryControls(r, sel, pid, sid, dl)
         },
     ) { selectedDate, prefs, lessons, meta, ctrl ->
-        val today = LocalDate.now()
-        val nowTime = LocalTime.now()
+        val today = AppClock.today.value
+        val nowTime = AppClock.nowTime.value
         val grouped = lessons.groupBy { it.date }
         val indicators = grouped.mapValues { (_, dayLessons) ->
             DayIndicator(
@@ -230,6 +297,9 @@ class DiaryViewModel(
             availableUpdate = meta.extra.availableUpdate,
             updateDownloadProgress = meta.extra.updateDownloadProgress,
             updateStatusMessage = meta.extra.updateStatusMessage,
+            undoNotice = meta.extra.undoNotice,
+            sessionExpiredHint = meta.extra.sessionExpiredHint,
+            upcomingImportantWorks = meta.extra.upcomingImportantWorks,
         )
     }
         .flowOn(Dispatchers.Default)
@@ -280,7 +350,7 @@ class DiaryViewModel(
     }
 
     fun jumpToToday() {
-        selectDate(LocalDate.now())
+        selectDate(AppClock.today.value)
     }
 
     fun jumpToNextSchoolDay() {
@@ -291,12 +361,20 @@ class DiaryViewModel(
 
     fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long?) {
         viewModelScope.launch {
+            val prevText = uiState.value.lessonNotes[lessonId].orEmpty()
+            val prevReminder = uiState.value.lessonNoteReminders[lessonId]
+            val trimmed = text.trim()
+            if (trimmed.isEmpty() && reminderAtEpochMillis == null && prevText.isNotBlank()) {
+                flushPendingAttachmentDelete()
+                lastDeletedNote = Triple(lessonId, prevText, prevReminder)
+                _undoNotice.value = "Заметка удалена"
+            }
             repository.saveLessonNote(lessonId, text, reminderAtEpochMillis)
             if (reminderAtEpochMillis != null && reminderAtEpochMillis > System.currentTimeMillis()) {
                 LessonNoteReminderScheduler.schedule(
                     context = appContext,
                     lessonId = lessonId,
-                    text = text.trim().ifBlank { "Заметка к уроку" },
+                    text = trimmed.ifBlank { "Заметка к уроку" },
                     triggerAtMillis = reminderAtEpochMillis,
                 )
                 Toast.makeText(appContext, "Напоминание установлено", Toast.LENGTH_SHORT).show()
@@ -402,13 +480,56 @@ class DiaryViewModel(
 
     fun deleteNoteAttachment(id: String, localPath: String? = null) {
         viewModelScope.launch {
+            flushPendingAttachmentDelete()
+            val entity = uiState.value.personalAttachments.values.flatten().firstOrNull { it.id == id }
+            lastDeletedAttachment = entity
+            lastDeletedNote = null
             repository.deletePersonalAttachment(id)
-            if (!localPath.isNullOrBlank()) {
-                withContext(Dispatchers.IO) {
-                    ru.granit.diary.data.LocalPhotoStore.deleteFile(localPath)
-                }
+            _undoNotice.value = "Фото заметки удалено"
+        }
+    }
+
+    fun undoDelete() {
+        val attachment = lastDeletedAttachment
+        if (attachment != null) {
+            lastDeletedAttachment = null
+            _undoNotice.value = null
+            viewModelScope.launch { repository.restorePersonalAttachment(attachment) }
+            return
+        }
+        val note = lastDeletedNote ?: return
+        lastDeletedNote = null
+        _undoNotice.value = null
+        viewModelScope.launch {
+            repository.saveLessonNote(note.first, note.second, note.third)
+            if (note.third != null && note.third!! > System.currentTimeMillis()) {
+                LessonNoteReminderScheduler.schedule(
+                    context = appContext,
+                    lessonId = note.first,
+                    text = note.second.ifBlank { "Заметка к уроку" },
+                    triggerAtMillis = note.third!!,
+                )
             }
         }
+    }
+
+    fun consumeUndoNotice() {
+        _undoNotice.value = null
+        viewModelScope.launch { flushPendingAttachmentDelete() }
+    }
+
+    private suspend fun flushPendingAttachmentDelete() {
+        val path = lastDeletedAttachment?.localPath
+        lastDeletedAttachment = null
+        if (!path.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                ru.granit.diary.data.LocalPhotoStore.deleteFile(path)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        lastDeletedAttachment?.localPath?.let { ru.granit.diary.data.LocalPhotoStore.deleteFile(it) }
     }
 
     fun openPersonalAttachment(entity: PersonalAttachmentEntity) {
@@ -453,6 +574,16 @@ private data class DiaryExtraUi(
     val availableUpdate: AppUpdateInfo?,
     val updateDownloadProgress: Int?,
     val updateStatusMessage: String?,
+    val undoNotice: String?,
+    val sessionExpiredHint: String?,
+    val upcomingImportantWorks: List<ImportantWorkItem>,
+)
+
+private data class ExtraSignals(
+    val update: ru.granit.diary.data.UpdateState,
+    val undoNotice: String?,
+    val sessionExpiredHint: String?,
+    val importantWorks: List<ImportantWorkItem>,
 )
 
 private data class DiaryMetaBundle(

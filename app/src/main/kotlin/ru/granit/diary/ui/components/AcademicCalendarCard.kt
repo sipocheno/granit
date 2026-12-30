@@ -26,6 +26,8 @@ import ru.granit.diary.core.model.calculator.RussianPlural
 import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.ui.theme.tabular
+import androidx.compose.ui.res.stringResource
+import ru.granit.diary.R
 
 /**
  * Визуальная шкала учебного года, обратный отсчёт до конца периода и ближайших каникул.
@@ -55,7 +57,7 @@ fun AcademicCalendarCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Учебный год и каникулы",
+                    text = stringResource(R.string.ui_uchebnyy_god_i_kanikuly),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 )
                 Text(
@@ -168,8 +170,8 @@ fun AcademicCalendarCard(
 @Composable
 fun VacationListCard(
     vacations: List<Period>,
-    today: LocalDate = LocalDate.now(),
     modifier: Modifier = Modifier,
+    today: LocalDate = ru.granit.diary.data.AppClock.today.value,
 ) {
     if (vacations.isEmpty()) return
     val relevant = vacations.filter { !it.endDate.isBefore(today) }.ifEmpty { vacations }
@@ -183,7 +185,7 @@ fun VacationListCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Каникулы",
+                text = stringResource(R.string.ui_kanikuly),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             )
             relevant.forEach { v ->

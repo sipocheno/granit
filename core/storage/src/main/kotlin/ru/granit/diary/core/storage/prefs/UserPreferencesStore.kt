@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import ru.granit.diary.core.model.contract.ParseDiagnostics
 import ru.granit.diary.core.model.calculator.WorkTypeWeights
 import ru.granit.diary.core.model.entity.BellPresets
 import ru.granit.diary.core.model.entity.BellProfile
@@ -63,6 +64,7 @@ data class UserPreferences(
     val subjectGradeMaxOverrides: Map<String, Int> = emptyMap(),
     val subjectNotificationSounds: Map<String, String> = emptyMap(),
     val liveLessonTimerEnabled: Boolean = false,
+    val lessonTimerAccentArgb: Int = 0xFF2563EB.toInt(),
     val syncIntervalMinutes: Int = 60,
     val quietHoursEnabled: Boolean = true,
     val quietDuringLessonsEnabled: Boolean = false,
@@ -81,6 +83,8 @@ data class UserPreferences(
     val widgetConfigs: Map<String, WidgetInstanceConfig> = emptyMap(),
     val autoCheckUpdatesEnabled: Boolean = true,
     val lastUpdateCheckEpochMillis: Long = 0L,
+    val colorblindShapesEnabled: Boolean = false,
+    val onboardingCompleted: Boolean = false,
 )
 
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -100,30 +104,50 @@ class UserPreferencesStore(private val context: Context) {
     private val dataStore get() = context.applicationContext.userPreferencesDataStore
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
-        val workTypeWeights = decodeMap<Double>(prefs[KEY_WORK_TYPE_WEIGHTS])
-        val subjectTargets = decodeMap<Int>(prefs[KEY_SUBJECT_TARGETS])
-        val subjectGradeMaxOverrides = decodeMap<Int>(prefs[KEY_SUBJECT_GRADE_MAX])
-        val subjectNotificationSounds = decodeMap<String>(prefs[KEY_SUBJECT_SOUNDS])
+        val workTypeWeights = decodeMap<Double>(prefs[KEY_WORK_TYPE_WEIGHTS], "workTypeWeights")
+        val subjectTargets = decodeMap<Int>(prefs[KEY_SUBJECT_TARGETS], "subjectTargets")
+        val subjectGradeMaxOverrides = decodeMap<Int>(prefs[KEY_SUBJECT_GRADE_MAX], "subjectGradeMaxOverrides")
+        val subjectNotificationSounds = decodeMap<String>(prefs[KEY_SUBJECT_SOUNDS], "subjectNotificationSounds")
         val prioritySubjects = prefs[KEY_PRIORITY_SUBJECTS]
-            ?.let { raw -> runCatching { prefsJson.decodeFromString<Set<String>>(raw) }.getOrNull() }
+            ?.let { raw ->
+                runCatching { prefsJson.decodeFromString<Set<String>>(raw) }
+                    .onFailure { ParseDiagnostics.report("UserPreferencesStore", "prioritySubjects", it) }
+                    .getOrNull()
+            }
             .orEmpty()
         val customBells = prefs[KEY_CUSTOM_BELLS]
-            ?.let { raw -> runCatching { prefsJson.decodeFromString<List<BellSlot>>(raw) }.getOrNull() }
+            ?.let { raw ->
+                runCatching { prefsJson.decodeFromString<List<BellSlot>>(raw) }
+                    .onFailure { ParseDiagnostics.report("UserPreferencesStore", "customBells", it) }
+                    .getOrNull()
+            }
             ?.takeIf { it.isNotEmpty() }
             ?: BellPresets.STANDARD
         val bellProfiles = prefs[KEY_BELL_PROFILES]
-            ?.let { raw -> runCatching { prefsJson.decodeFromString<List<BellProfile>>(raw) }.getOrNull() }
+            ?.let { raw ->
+                runCatching { prefsJson.decodeFromString<List<BellProfile>>(raw) }
+                    .onFailure { ParseDiagnostics.report("UserPreferencesStore", "bellProfiles", it) }
+                    .getOrNull()
+            }
             ?.takeIf { it.isNotEmpty() }
             ?: BellProfile.builtIn()
-        val widgetConfigs = decodeMap<WidgetInstanceConfig>(prefs[KEY_WIDGET_CONFIGS])
+        val widgetConfigs = decodeMap<WidgetInstanceConfig>(prefs[KEY_WIDGET_CONFIGS], "widgetConfigs")
 
         UserPreferences(
             themeMode = prefs[KEY_THEME_MODE]
-                ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+                ?.let {
+                    runCatching { ThemeMode.valueOf(it) }
+                        .onFailure { e -> ParseDiagnostics.report("UserPreferencesStore", "themeMode", e) }
+                        .getOrNull()
+                }
                 ?: ThemeMode.SYSTEM,
             dynamicColorEnabled = prefs[KEY_DYNAMIC_COLOR] ?: true,
             gradeColorScheme = prefs[KEY_GRADE_COLOR_SCHEME]
-                ?.let { runCatching { GradeColorScheme.valueOf(it) }.getOrNull() }
+                ?.let {
+                    runCatching { GradeColorScheme.valueOf(it) }
+                        .onFailure { e -> ParseDiagnostics.report("UserPreferencesStore", "gradeColorScheme", e) }
+                        .getOrNull()
+                }
                 ?: GradeColorScheme.CLASSIC,
             roundingThreshold = (prefs[KEY_ROUNDING_THRESHOLD] ?: 4.50).coerceIn(4.50, 4.85),
             weekDays = if (prefs[KEY_WEEK_DAYS] == 6) 6 else 5,
@@ -143,6 +167,7 @@ class UserPreferencesStore(private val context: Context) {
             subjectGradeMaxOverrides = subjectGradeMaxOverrides,
             subjectNotificationSounds = subjectNotificationSounds,
             liveLessonTimerEnabled = prefs[KEY_LIVE_LESSON_TIMER_ENABLED] ?: false,
+            lessonTimerAccentArgb = prefs[KEY_LESSON_TIMER_ACCENT_ARGB] ?: 0xFF2563EB.toInt(),
             syncIntervalMinutes = (prefs[KEY_SYNC_INTERVAL_MINUTES] ?: 60).coerceIn(30, 180),
             quietHoursEnabled = prefs[KEY_QUIET_HOURS_ENABLED] ?: true,
             quietDuringLessonsEnabled = prefs[KEY_QUIET_DURING_LESSONS] ?: false,
@@ -161,14 +186,17 @@ class UserPreferencesStore(private val context: Context) {
             widgetConfigs = widgetConfigs,
             autoCheckUpdatesEnabled = prefs[KEY_AUTO_CHECK_UPDATES] ?: true,
             lastUpdateCheckEpochMillis = prefs[KEY_LAST_UPDATE_CHECK] ?: 0L,
+            colorblindShapesEnabled = prefs[KEY_COLORBLIND_SHAPES] ?: false,
+            onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
         )
     }
 
-    private inline fun <reified V> decodeMap(raw: String?): Map<String, V> =
+    private inline fun <reified V> decodeMap(raw: String?, field: String = "map"): Map<String, V> =
         raw?.let {
             try {
                 prefsJson.decodeFromString<Map<String, V>>(it)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                ParseDiagnostics.report("UserPreferencesStore", field, e)
                 null
             }
         }.orEmpty()
@@ -230,11 +258,21 @@ class UserPreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun setPrioritySubjects(subjects: Set<String>) {
+        dataStore.edit { prefs ->
+            prefs[KEY_PRIORITY_SUBJECTS] = prefsJson.encodeToString(subjects.filter { it.isNotBlank() }.toSet())
+        }
+    }
+
     suspend fun togglePrioritySubject(subjectId: String) {
         if (subjectId.isBlank()) return
         dataStore.edit { prefs ->
             val current = prefs[KEY_PRIORITY_SUBJECTS]
-                ?.let { runCatching { prefsJson.decodeFromString<Set<String>>(it) }.getOrNull() }
+                ?.let {
+                    runCatching { prefsJson.decodeFromString<Set<String>>(it) }
+                        .onFailure { e -> ParseDiagnostics.report("UserPreferencesStore", "prioritySubjects", e) }
+                        .getOrNull()
+                }
                 ?.toMutableSet()
                 ?: mutableSetOf()
             if (!current.add(subjectId)) current.remove(subjectId)
@@ -303,6 +341,14 @@ class UserPreferencesStore(private val context: Context) {
         dataStore.edit { it[KEY_LAST_UPDATE_CHECK] = millis }
     }
 
+    suspend fun setColorblindShapesEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_COLORBLIND_SHAPES] = enabled }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        dataStore.edit { it[KEY_ONBOARDING_COMPLETED] = completed }
+    }
+
     suspend fun setWidgetInstanceConfig(appWidgetId: Int, config: WidgetInstanceConfig) {
         dataStore.edit { prefs ->
             val current = decodeMap<WidgetInstanceConfig>(prefs[KEY_WIDGET_CONFIGS]).toMutableMap()
@@ -334,6 +380,10 @@ class UserPreferencesStore(private val context: Context) {
 
     suspend fun setLiveLessonTimerEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_LIVE_LESSON_TIMER_ENABLED] = enabled }
+    }
+
+    suspend fun setLessonTimerAccentArgb(argb: Int) {
+        dataStore.edit { it[KEY_LESSON_TIMER_ACCENT_ARGB] = argb }
     }
 
     suspend fun setSyncIntervalMinutes(minutes: Int) {
@@ -411,6 +461,7 @@ class UserPreferencesStore(private val context: Context) {
         val KEY_SUBJECT_GRADE_MAX = stringPreferencesKey("subject_grade_max_json")
         val KEY_SUBJECT_SOUNDS = stringPreferencesKey("subject_notification_sounds_json")
         val KEY_LIVE_LESSON_TIMER_ENABLED = booleanPreferencesKey("live_lesson_timer_enabled")
+        val KEY_LESSON_TIMER_ACCENT_ARGB = intPreferencesKey("lesson_timer_accent_argb")
         val KEY_SYNC_INTERVAL_MINUTES = intPreferencesKey("sync_interval_minutes")
         val KEY_QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
         val KEY_QUIET_DURING_LESSONS = booleanPreferencesKey("quiet_during_lessons_enabled")
@@ -429,5 +480,7 @@ class UserPreferencesStore(private val context: Context) {
         val KEY_WIDGET_CONFIGS = stringPreferencesKey("widget_configs_json")
         val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates_enabled")
         val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_epoch_ms")
+        val KEY_COLORBLIND_SHAPES = booleanPreferencesKey("colorblind_shapes_enabled")
+        val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 }
