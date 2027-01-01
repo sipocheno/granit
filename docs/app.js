@@ -1,237 +1,292 @@
-(() => {
-  const root = document.documentElement;
-  const themeToggle = document.getElementById('themeToggle');
-  const phoneDemo = document.getElementById('phoneDemo');
-  const shapesToggle = document.getElementById('shapesToggle');
+const $ = selector => document.querySelector(selector);
+const all = selector => document.querySelectorAll(selector);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const theme = $('#theme');
+const system = matchMedia('(prefers-color-scheme: dark)');
+let saved;
+try {
+  saved = localStorage.getItem('granit-theme');
+} catch {}
 
-  // Тема (сохраняем выбор, иначе следуем системной)
-  const savedTheme = localStorage.getItem('granit-theme');
-  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  root.dataset.theme = savedTheme || (prefersDark ? 'dark' : 'light');
+function applyTheme() {
+  const dark = saved ? saved === 'dark' : system.matches;
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  theme.setAttribute('aria-pressed', dark);
+}
+applyTheme();
+system.addEventListener('change', applyTheme);
+theme.onclick = () => {
+  saved = theme.getAttribute('aria-pressed') === 'true' ? 'light' : 'dark';
+  applyTheme();
+  try {
+    localStorage.setItem('granit-theme', saved);
+  } catch {}
+};
 
-  themeToggle?.addEventListener('click', () => {
-    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
-    root.dataset.theme = next;
-    localStorage.setItem('granit-theme', next);
-  });
+const phone = $('.phone');
+const tilt = matchMedia('(min-width: 941px) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+let pointerX = 0;
+let pointerY = 0;
+function updateScroll() {
+  const limit = document.documentElement.scrollHeight - innerHeight;
+  $('#progress').style.transform = 'scaleX(' + (limit ? scrollY / limit : 0) + ')';
+  const shift = Math.min(24, scrollY * .06);
+  phone.style.transform = tilt.matches
+    ? 'translateY(' + shift + 'px) rotate(4deg) rotateY(' + (pointerX * 9 - 7) + 'deg) rotateX(' + (-pointerY * 7) + 'deg)'
+    : '';
+}
+addEventListener('scroll', updateScroll, { passive: true });
+addEventListener('resize', updateScroll);
+tilt.addEventListener('change', updateScroll);
+$('.hero').onpointermove = event => {
+  if (!tilt.matches) return;
+  pointerX = event.clientX / innerWidth - .5;
+  pointerY = event.clientY / innerHeight - .5;
+  updateScroll();
+};
+$('.hero').onpointerleave = () => {
+  pointerX = pointerY = 0;
+  updateScroll();
+};
+updateScroll();
 
-  // Схемы цветов оценок
-  document.querySelectorAll('button[data-scheme]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const scheme = btn.dataset.scheme;
-      phoneDemo?.setAttribute('data-scheme', scheme);
-      document.querySelectorAll('button[data-scheme]').forEach((b) => {
-        b.classList.toggle('is-active', b === btn);
-      });
-    });
-  });
-
-  // Различимые формы (для дальтоников)
-  shapesToggle?.addEventListener('change', () => {
-    phoneDemo?.setAttribute('data-shapes', shapesToggle.checked ? 'on' : 'off');
-  });
-
-  // Вкладки интерактивного макета
-  const tabBtns = document.querySelectorAll('.phone-tabs button[data-tab]');
-  const screens = document.querySelectorAll('.phone-body');
-  tabBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      screens.forEach((s) => { s.hidden = s.id !== btn.dataset.tab; });
-      tabBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
-    });
-  });
-
-  // Чекбоксы домашки в макете
-  const hwList = document.getElementById('hwList');
-  const hwCounter = document.getElementById('hwCounter');
-  function plural(n, one, few, many) {
-    const m100 = Math.abs(n) % 100;
-    if (m100 >= 11 && m100 <= 19) return many;
-    const m10 = Math.abs(n) % 10;
-    if (m10 === 1) return one;
-    if (m10 >= 2 && m10 <= 4) return few;
-    return many;
+const animations = new WeakMap();
+function count(element, value, format = String) {
+  cancelAnimationFrame(animations.get(element));
+  const from = Number(element.dataset.value || 0);
+  const start = performance.now();
+  function frame(now) {
+    const progress = reduced.matches ? 1 : Math.max(0, Math.min(1, (now - start) / 360));
+    const current = from + (value - from) * (1 - (1 - progress) ** 3);
+    element.dataset.value = current;
+    element.textContent = format(current);
+    if (progress < 1) animations.set(element, requestAnimationFrame(frame));
   }
-  function updateHw() {
-    if (!hwList || !hwCounter) return;
-    const left = Array.from(hwList.querySelectorAll('input[type="checkbox"]')).filter((c) => !c.checked).length;
-    hwCounter.textContent = left === 0 ? 'Всё выполнено' : `Осталось: ${left} ${plural(left, 'задание', 'задания', 'заданий')}`;
+  frame(start);
+}
+
+const observer = new IntersectionObserver(entries => {
+  for (const {target, isIntersecting} of entries) {
+    if (!isIntersecting) continue;
+    target.classList.remove('pending');
+    target.classList.add('shown');
+    target.querySelectorAll('[data-count]').forEach(node => count(node, +node.dataset.count, Math.round));
+    observer.unobserve(target);
   }
-  hwList?.addEventListener('change', updateHw);
-  updateHw();
+}, { threshold: .05 });
+all('.reveal').forEach(section => {
+  if (section.getBoundingClientRect().top > innerHeight) section.classList.add('pending');
+  observer.observe(section);
+});
 
-  // Симулятор оценок (повторяет логику GradeCalculator)
-  const baseGrades = [
-    { id: 'g1', value: 5, weight: 1 },
-    { id: 'g2', value: 4, weight: 2 },
-    { id: 'g3', value: 5, weight: 1 },
-    { id: 'g4', value: 4, weight: 1 },
-    { id: 'g5', value: 4, weight: 1 },
-  ];
-  const excluded = new Set();
-  const virtual = [];
-  let threshold = 4.50;
+const tabs = all('.tabs button');
+all('.screen').forEach((screen, index) => {
+  tabs[index].onclick = () => {
+    all('.screen').forEach((item, i) => {
+      item.inert = i !== index;
+      item.classList.toggle('active', i === index);
+      tabs[i].setAttribute('aria-pressed', i === index);
+    });
+    $('.tabs').style.setProperty('--tab', index * 100 + '%');
+  };
+});
+phone.onchange = () => {
+  const left = all('.screen input:not(:checked)').length;
+  $('#left').textContent = left ? 'Осталось ' + left : 'Всё выполнено';
+};
+const started = Date.now();
+const pad = number => String(number).padStart(2, '0');
+function tick() {
+  const elapsed = Math.floor((Date.now() - started) / 1000);
+  const seconds = (2520 - elapsed % 2700 + 2700) % 2700;
+  const minutes = 640 - Math.ceil(seconds / 60);
+  $('#time').textContent = pad(Math.floor(minutes / 60)) + ':' + pad(minutes % 60);
+  $('#clock').textContent = pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+  all('.phone .rail i').forEach(bar => bar.style.transform = 'scaleX(' + (1 - seconds / 2700) + ')');
+}
+tick();
+setInterval(tick, 1000);
 
-  const simGrades = document.getElementById('simRealGrades');
-  const simAvg = document.getElementById('simAvg');
-  const simProj = document.getElementById('simProj');
-  const simHint = document.getElementById('simHint');
-  const thresholdReadout = document.getElementById('thresholdReadout');
+all('details').forEach(details => {
+  let animation;
+  details.querySelector('summary').onclick = event => {
+    if (reduced.matches) return;
+    event.preventDefault();
+    const start = details.offsetHeight;
+    const opening = animation ? !animation.opening : !details.open;
+    animation?.cancel();
+    details.open = true;
+    const end = opening ? details.offsetHeight : details.querySelector('summary').offsetHeight + 1;
+    animation = details.animate({ height: [start + 'px', end + 'px'], overflow: 'hidden' },
+      { duration: 300, easing: 'ease-out' });
+    animation.opening = opening;
+    animation.onfinish = () => {
+      details.open = opening;
+      animation = null;
+      updateScroll();
+    };
+  };
+});
 
-  function formatAvg(v) { return v.toFixed(2).replace('.', ','); }
-  function project(avg) {
-    const off = threshold - Math.floor(threshold);
-    if (avg >= 4 + off - 1e-9) return 5;
-    if (avg >= 3 + off - 1e-9) return 4;
-    if (avg >= 2 + off - 1e-9) return 3;
-    return 2;
+const format = value => value.toFixed(2).replace('.', ',');
+const plural = new Intl.PluralRules('ru-RU');
+const words = {
+  5: { one: 'пятёрка', few: 'пятёрки', many: 'пятёрок' },
+  4: { one: 'четвёрка', few: 'четвёрки', many: 'четвёрок' }
+};
+const phrase = (n, grade) => n + ' ' + words[grade][plural.select(n)];
+let weight = 1;
+let target = 450;
+const marks = $('#marks');
+const chart = $('#plot');
+const points = $('#points');
+const tip = $('#tip');
+let history = [];
+
+function plot() {
+  const width = chart.clientWidth;
+  const height = chart.clientHeight;
+  if (!width || !height) return;
+  chart.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+  const bottom = height - 24;
+  const y = value => 12 + (5 - value) * (bottom - 12) / 3;
+  const x = index => 32 + (width - 47) * index / Math.max(1, history.length - 1);
+  const goal = y(target / 100);
+  chart.innerHTML = [5,4,3,2].map(n =>
+    '<text x="4" y="' + (y(n) + 4) + '">' + n + '</text>' +
+    '<path class="grid" d="M22 ' + y(n) + 'H' + width + '"/>'
+  ).join('') + '<path class="goal" d="M22 ' + goal + 'H' + width + '"/>';
+  tip.hidden = true;
+  points.replaceChildren();
+  if (!history.length) return;
+  const line = history.map(({average}, i) => (i ? 'L' : 'M') + x(i) + ' ' + y(average)).join(' ');
+  chart.insertAdjacentHTML('beforeend', '<path class="area" d="' + line + 'V' + bottom + 'H32Z"/>' +
+    '<path class="curve" pathLength="1" d="' + line + '"/>');
+  if (!reduced.matches) {
+    $('.curve').animate({strokeDasharray: ['1 1','1 1'], strokeDashoffset: [1,0]}, 420);
+    $('.area').animate({opacity: [0,.1]}, 420);
   }
-
-  function renderSim() {
-    if (!simGrades || !simAvg || !simProj || !simHint) return;
-    simGrades.innerHTML = '';
-
-    baseGrades.forEach((g) => {
-      const el = document.createElement('button');
-      el.type = 'button';
-      el.className = `sim-chip m${g.value}` + (excluded.has(g.id) ? ' is-excluded' : '');
-      el.textContent = g.weight > 1 ? `${g.value}×${g.weight}` : String(g.value);
-      el.title = excluded.has(g.id) ? 'Вернуть оценку' : 'Исключить из расчёта';
-      el.addEventListener('click', () => {
-        if (excluded.has(g.id)) excluded.delete(g.id);
-        else excluded.add(g.id);
-        renderSim();
-      });
-      simGrades.appendChild(el);
-    });
-
-    virtual.forEach((v, idx) => {
-      const el = document.createElement('button');
-      el.type = 'button';
-      el.className = `sim-chip m${v.value} is-virtual`;
-      el.textContent = v.weight > 1 ? `${v.value}×${v.weight}` : String(v.value);
-      el.title = 'Удалить виртуальную оценку';
-      el.addEventListener('click', () => { virtual.splice(idx, 1); renderSim(); });
-      simGrades.appendChild(el);
-    });
-
-    const active = [
-      ...baseGrades.filter((g) => !excluded.has(g.id)),
-      ...virtual,
-    ];
-    const totalW = active.reduce((s, x) => s + x.weight, 0);
-    if (totalW === 0) {
-      simAvg.textContent = '—';
-      simProj.textContent = '—';
-      simProj.className = 'sim-proj mono';
-      simHint.textContent = 'Включите хотя бы одну оценку для расчёта.';
-      return;
+  const stride = Math.max(1, Math.ceil(history.length / (width / 50)));
+  history.forEach(({average, label}, index) => {
+    const left = x(index);
+    const top = y(average);
+    if (index % stride === 0 || (index === history.length - 1 && left - x(index - index % stride) > 30)) {
+      chart.insertAdjacentHTML('beforeend', '<text text-anchor="middle" x="' + left + '" y="' + (height - 4) + '">' + (index + 1) + '</text>');
     }
-    const weighted = active.reduce((s, x) => s + x.value * x.weight, 0);
-    const avg = weighted / totalW;
-    const p = project(avg);
-    simAvg.textContent = formatAvg(avg);
-    simProj.textContent = String(p);
-    simProj.className = `sim-proj mono is-${p}`;
+    const point = document.createElement('button');
+    point.style.left = left + 'px';
+    point.style.top = top + 'px';
+    point.style.width = Math.min(26, (width - 47) / Math.max(1, history.length - 1)) + 'px';
+    const message = 'Оценка ' + label + ' · Средний ' + format(average);
+    point.setAttribute('aria-label', (index + 1) + '. ' + message);
+    point.onfocus = point.onpointerenter = point.onclick = () => {
+      tip.textContent = message;
+      tip.hidden = false;
+      const half = tip.offsetWidth / 2;
+      tip.style.left = Math.max(half, Math.min(width - half, left)) + 'px';
+      tip.style.top = (top < 42 ? top + 44 : top - 12) + 'px';
+    };
+    point.onblur = point.onpointerleave = () => { tip.hidden = true; };
+    points.append(point);
+    if (!reduced.matches) point.animate({opacity: [0,1], scale: [.3,1]}, {
+      duration: 220, delay: index * 200 / history.length, fill: 'backwards'
+    });
+  });
+}
+new ResizeObserver(plot).observe(chart);
 
-    if (p < 5) {
-      const target = 4 + (threshold - Math.floor(threshold));
-      let needed = 0;
-      while (needed < 20 && (weighted + needed * 5) / (totalW + needed) < target - 1e-9) needed++;
-      simHint.textContent = needed > 0 && needed < 20
-        ? `До пятёрки нужно ещё ${needed} ${plural(needed, 'пятёрка', 'пятёрки', 'пятёрок')} (весом ×1).`
-        : 'Добавьте оценки, чтобы увидеть прогноз.';
+function render() {
+  let total = 0;
+  let sum = 0;
+  history = [];
+  const counts = [0,0,0,0,0,0];
+  for (const mark of marks.children) {
+    if (mark.classList.contains('excluded')) continue;
+    const value = +mark.dataset.value;
+    const factor = +mark.dataset.weight;
+    counts[value]++;
+    total += factor;
+    sum += factor * value;
+    history.push({average: sum / total, label: mark.textContent});
+  }
+  const average = $('#average');
+  const project = $('#project');
+  const forecast = $('#forecast');
+  if (total) {
+    count(average, sum / total, format);
+    const offset = target % 100;
+    const grade = Math.max(2, Math.floor((100 * sum - offset * total) / (100 * total)) + 1);
+    project.textContent = grade;
+    project.className = 'grade g' + grade;
+    // Считаем в сотых долях, чтобы точно сравнивать с порогом.
+    const margin = 100 * sum - target * total;
+    const needed = Math.ceil(-margin / ((500 - target) * weight));
+    const allowed = Math.floor(margin / ((target - 400) * weight));
+    forecast.innerHTML = margin < 0
+      ? 'До цели нужно <b>' + phrase(needed, 5) + '</b> с весом ×' + weight +
+        '. Одними четвёрками порог не достичь.'
+      : 'Порог достигнут. Без потери пятёрки можно получить <b>' + phrase(allowed, 4) + '</b> с весом ×' + weight + '.';
+  } else {
+    cancelAnimationFrame(animations.get(average));
+    average.textContent = project.textContent = '—';
+    average.dataset.value = 0;
+    project.className = 'grade';
+    forecast.textContent = 'Добавьте оценку или верните одну из исключённых.';
+  }
+  all('.distribution').forEach((row, i) => {
+    const percent = history.length ? 100 * counts[5 - i] / history.length : 0;
+    row.querySelector('i').style.width = percent + '%';
+    count(row.querySelector('span'), percent, n => Math.round(n) + '%');
+  });
+  plot();
+}
+
+function addMark(value, factor, extra) {
+  const mark = document.createElement('button');
+  mark.dataset.value = value;
+  mark.dataset.weight = factor;
+  mark.className = 'grade g' + value + (extra ? ' extra' : '');
+  mark.textContent = value + (factor > 1 ? '×' + factor : '');
+  mark.title = extra ? 'Удалить оценку' : 'Исключить из расчёта';
+  mark.onclick = () => {
+    if (extra) {
+      const next = mark.nextElementSibling || mark.previousElementSibling || $('#reset');
+      mark.remove();
+      next.focus({preventScroll: true});
     } else {
-      simHint.textContent = 'Порог пятёрки уже пройден — так держать.';
+      mark.title = mark.classList.toggle('excluded') ? 'Вернуть оценку' : 'Исключить из расчёта';
     }
-  }
+    render();
+  };
+  marks.append(mark);
+}
+$('#reset').onclick = () => {
+  marks.replaceChildren();
+  [5,4,5,4,4].forEach((value,i) => addMark(value, i === 1 ? 2 : 1, false));
+  render();
+};
+all('[data-add]').forEach(button => button.onclick = () => {
+  addMark(+button.dataset.add, weight, true);
+  render();
+});
+all('.choice button').forEach(button => button.onclick = () => {
+  button.parentElement.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', item === button));
+  if (button.dataset.target) target = +button.dataset.target;
+  else weight = +button.dataset.weight;
+  render();
+});
+$('#reset').click();
 
-  document.querySelectorAll('button[data-threshold]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      threshold = parseFloat(btn.dataset.threshold);
-      if (thresholdReadout) thresholdReadout.textContent = formatAvg(threshold);
-      document.querySelectorAll('button[data-threshold]').forEach((b) => b.classList.toggle('is-active', b === btn));
-      renderSim();
-    });
-  });
-
-  document.querySelectorAll('button[data-add]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      virtual.push({ value: parseInt(btn.dataset.add, 10), weight: parseInt(btn.dataset.weight || '1', 10) });
-      renderSim();
-    });
-  });
-
-  document.getElementById('simReset')?.addEventListener('click', () => {
-    excluded.clear();
-    virtual.length = 0;
-    renderSim();
-  });
-
-  renderSim();
-
-  // Подтягиваем актуальный релиз с GitHub API
-  fetch('https://api.github.com/repos/sipocheno/granit/releases/latest', {
-    headers: { Accept: 'application/vnd.github+json' },
+fetch('https://api.github.com/repos/sipocheno/granit/releases/latest')
+  .then(response => response.ok ? response.json() : null)
+  .then(release => {
+    if (!release?.tag_name) return;
+    const apk = release.assets.find(asset => asset.name === 'app-release.apk');
+    const checksum = release.assets.find(asset => asset.name === 'app-release.apk.sha256');
+    const info = [release.tag_name];
+    if (release.published_at) info.push(new Date(release.published_at).toLocaleDateString('ru-RU'));
+    if (apk?.size) info.push((apk.size / 1048576).toLocaleString('ru-RU', {maximumFractionDigits: 1}) + ' МБ');
+    $('#release').textContent = info.join(' · ');
+    if (checksum?.browser_download_url) $('#checksum').href = checksum.browser_download_url;
   })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((rel) => {
-      if (!rel || !rel.tag_name) return;
-      const apk = (rel.assets || []).find((a) => a.name === 'app-release.apk');
-      const sha = (rel.assets || []).find((a) => a.name === 'app-release.apk.sha256');
-      const ver = rel.tag_name;
-      const dlTitle = document.getElementById('dlTitle');
-      const heroApkSize = document.getElementById('heroApkSize');
-      const dlMeta = document.getElementById('dlMeta');
-      const checksumLine = document.getElementById('checksumLine');
-
-      if (dlTitle) dlTitle.textContent = `Гранит ${ver}`;
-      if (apk) {
-        const mb = (apk.size / (1024 * 1024)).toFixed(1).replace('.', ',');
-        if (heroApkSize) heroApkSize.textContent = `${ver} · ${mb} МБ`;
-        if (dlMeta) dlMeta.textContent = `Android 8.0+ · ${mb} МБ · R8 release build`;
-        document.querySelectorAll('[data-apk-link]').forEach((a) => {
-          a.href = apk.browser_download_url;
-        });
-      }
-      if (sha && checksumLine) {
-        checksumLine.innerHTML = `Контрольная сумма: <a href="${sha.browser_download_url}" style="text-decoration:underline;color:var(--accent)">app-release.apk.sha256</a>`;
-      }
-    })
-    .catch(() => {});
-
-  // Автоподстановка последних 3 релизов в блок «Что нового» (со статическим fallback)
-  fetch('https://api.github.com/repos/sipocheno/granit/releases?per_page=3', {
-    headers: { Accept: 'application/vnd.github+json' },
-  })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((releases) => {
-      const list = document.querySelector('.changelog-list');
-      if (!list || !Array.isArray(releases) || releases.length === 0) return;
-      const valid = releases.filter((rel) => rel && rel.tag_name && !rel.draft);
-      if (valid.length === 0) return;
-      list.innerHTML = '';
-      valid.slice(0, 3).forEach((rel) => {
-        const li = document.createElement('li');
-        const tag = document.createElement('strong');
-        tag.textContent = rel.tag_name;
-        const date = rel.published_at ? new Date(rel.published_at).toLocaleDateString('ru-RU') : '';
-        const title = document.createElement('span');
-        title.textContent = date ? ` · ${date}` : '';
-        const summary = document.createElement('p');
-        const cleanBody = (rel.body || rel.name || 'Обновление приложения')
-          .replace(/[#*`>]/g, '')
-          .split('\n')
-          .map((l) => l.trim())
-          .filter(Boolean)
-          .slice(0, 2)
-          .join(' · ');
-        summary.textContent = cleanBody.slice(0, 220);
-        li.appendChild(tag);
-        li.appendChild(title);
-        li.appendChild(summary);
-        list.appendChild(li);
-      });
-    })
-    .catch(() => {});
-})();
+  .catch(() => {});
