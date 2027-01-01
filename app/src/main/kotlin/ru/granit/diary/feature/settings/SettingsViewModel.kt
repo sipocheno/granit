@@ -870,8 +870,8 @@ class SettingsViewModel(
     fun logout() {
         viewModelScope.launch {
             repository.clearSessionAndCache()
-            clearWebViewData()
             WidgetUpdater.refreshAll(appContext)
+            clearWebViewData()
             _loggedOut.value = true
         }
     }

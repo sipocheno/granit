@@ -11,6 +11,7 @@ import ru.granit.diary.R
 import ru.granit.diary.data.AppClock
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.sync.NotificationHelper
+import ru.granit.diary.widget.activeWidgetStudentId
 
 /**
  * Обновляет динамические App Shortcuts (долгий тап по иконке приложения):
@@ -20,7 +21,7 @@ object DynamicShortcutsUpdater {
 
     suspend fun refresh(context: Context, repository: DiaryRepository) {
         val shortcuts = mutableListOf<ShortcutInfoCompat>()
-        val studentId = repository.getSession()?.selectedStudentId
+        val studentId = repository.activeWidgetStudentId()
         val today = AppClock.today.value
         val now = LocalTime.now()
 

@@ -99,14 +99,8 @@ object WidgetDataReader : KoinComponent {
         return prefs.widgetConfigs[appWidgetId.toString()] ?: WidgetInstanceConfig()
     }
 
-    private suspend fun activeStudentId(overrideId: String?): String? {
-        val session = repository.getSession() ?: return null
-        if (overrideId == null) return session.selectedStudentId
-        return overrideId.takeIf { id -> repository.observeStudents().firstOrNull().orEmpty().any { it.id == id } }
-    }
-
     suspend fun loadNextLesson(studentIdOverride: String? = null): NextLessonSnapshot {
-        val studentId = activeStudentId(studentIdOverride)
+        val studentId = repository.activeWidgetStudentId(studentIdOverride)
             ?: return NextLessonSnapshot(
                 title = "Гранит",
                 subtitle = "Войдите в дневник",
@@ -181,7 +175,7 @@ object WidgetDataReader : KoinComponent {
     }
 
     suspend fun loadDaySchedule(studentIdOverride: String? = null): DayScheduleSnapshot {
-        val studentId = activeStudentId(studentIdOverride)
+        val studentId = repository.activeWidgetStudentId(studentIdOverride)
             ?: return DayScheduleSnapshot(
                 headerTitle = "Дневник «Гранит»",
                 lessons = emptyList(),
@@ -218,7 +212,7 @@ object WidgetDataReader : KoinComponent {
         }
     }
     suspend fun computeCurrentLessonProgressPercent(): Int? {
-        val studentId = repository.getSession()?.selectedStudentId ?: return null
+        val studentId = repository.activeWidgetStudentId() ?: return null
         val today = AppClock.today.value
         val now = LocalTime.now()
         val lessons = repository.getLessonsForDate(studentId, today).filterNot { it.isCancelled }.sortedBy { it.number }
@@ -234,7 +228,7 @@ object WidgetDataReader : KoinComponent {
         hideCompletedOverride: Boolean = false,
         dayOffset: Int = 0,
     ): HomeworkWidgetSnapshot {
-        val studentId = activeStudentId(studentIdOverride)
+        val studentId = repository.activeWidgetStudentId(studentIdOverride)
             ?: return HomeworkWidgetSnapshot(headerTitle = "Домашка", items = emptyList())
         val prefs = preferencesStore.getPreferences()
         val today = AppClock.today.value
@@ -279,7 +273,7 @@ object WidgetDataReader : KoinComponent {
         studentIdOverride: String? = null,
         mode: String = WidgetInstanceConfig.MODE_GRADES_RECENT,
     ): AverageGradesSnapshot {
-        val studentId = activeStudentId(studentIdOverride)
+        val studentId = repository.activeWidgetStudentId(studentIdOverride)
             ?: return AverageGradesSnapshot(averageText = "—", periodTitle = "Гранит", recentGrades = emptyList())
         val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
         val current = periods.firstOrNull { it.isCurrent } ?: periods.firstOrNull()
@@ -326,6 +320,13 @@ abstract class LessonWidgetReceiver : GlanceAppWidgetReceiver() {
         super.onDisabled(context)
         context.sendBroadcast(Intent(context, LessonAlarmReceiver::class.java))
     }
+}
+
+internal suspend fun DiaryRepository.activeWidgetStudentId(overrideId: String? = null): String? {
+    val selected = getSession()?.selectedStudentId?.takeIf { it.isNotBlank() } ?: return null
+    val students = observeStudents().firstOrNull().orEmpty()
+    if (students.none { it.id == selected }) return null
+    return (overrideId ?: selected).takeIf { id -> students.any { it.id == id } }
 }
 
 object WidgetUpdater {
