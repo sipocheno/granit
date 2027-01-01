@@ -38,19 +38,12 @@ object AnalyticsCalculator {
         val remarks = grades.count { it.isRemark }
         val activeLessons = lessons.filter { !it.isCancelled }
         val totalLessons = activeLessons.size
-        val uniqueDays = activeLessons.map { it.date }.distinct().size
+        val coveredDates = activeLessons.map { it.date }.toSet()
+        val uniqueDays = coveredDates.size
         val avgLessonsPerDay = if (uniqueDays > 0) totalLessons.toDouble() / uniqueDays else null
-        val minLessonDate = activeLessons.minOfOrNull { it.date }
-        val maxLessonDate = activeLessons.maxOfOrNull { it.date }
-        val absencesInLessonSpan = if (minLessonDate != null && maxLessonDate != null) {
-            grades.count {
-                it.isAbsence && !it.date.isBefore(minLessonDate) && !it.date.isAfter(maxLessonDate)
-            }
-        } else {
-            0
-        }
+        val coveredAbsences = grades.count { it.isAbsence && it.date in coveredDates }
         val attendancePercent = if (totalLessons > 0) {
-            ((totalLessons - absencesInLessonSpan).coerceAtLeast(0)) * 100.0 / totalLessons
+            ((totalLessons - coveredAbsences).coerceAtLeast(0)) * 100.0 / totalLessons
         } else {
             null
         }

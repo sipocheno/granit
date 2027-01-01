@@ -82,6 +82,7 @@ class AnalyticsViewModel(
         else repository.observeFinalGrades(sid, pid)
     }
 
+    // Передаём фактические занятия из кэша, сохраняя разрывы между неделями.
     private val lessonsFlow = combine(studentIdFlow, periodSelectionFlow) { sid, sel ->
         sid to sel.active
     }.flatMapLatest { (sid, period) ->

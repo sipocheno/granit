@@ -93,4 +93,21 @@ class AnalyticsCalculatorTest {
         assertEquals(2, report.finalSummary.matchingProjected)
         assertEquals(DayOfWeek.MONDAY, report.weekdays.first().dayOfWeek)
     }
+
+    @Test
+    fun `attendance excludes absences in a missing week`() {
+        val first = LocalDate.of(2026, 9, 7)
+        val lesson = Lesson("l1", first, 1, null, null, "s1", "Алгебра")
+        val absence = Grade("g1", "s1", "Алгебра", null, first, null, "н")
+        val report = AnalyticsCalculator.compute(
+            grades = listOf(absence, absence.copy(id = "g2", date = first.plusWeeks(1))),
+            finalGrades = emptyList(),
+            lessons = listOf(lesson, lesson.copy(id = "l2", date = first.plusWeeks(2))),
+            homeworks = emptyList(),
+            teachersCount = 0,
+        )
+
+        assertEquals(50.0, report.attendancePercent)
+        assertEquals(2, report.absencesCount)
+    }
 }
