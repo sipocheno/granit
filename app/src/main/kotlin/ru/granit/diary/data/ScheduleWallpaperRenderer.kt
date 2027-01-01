@@ -52,6 +52,22 @@ object ScheduleWallpaperRenderer {
         val isVertical = options.orientation == ScheduleImageOrientation.VERTICAL
         val width = if (isVertical) 1080 else 1920
         val height = if (isVertical) 2400 else 1080
+        val sortedDates = lessonsByDate.keys.sorted()
+        val daysCount = sortedDates.size.coerceAtLeast(1)
+        val areaTop = if (isVertical) 372f else 148f
+        val areaBottom = height - if (isVertical) 140f else 70f
+        val areaHeight = areaBottom - areaTop
+        val totalRows = lessonsByDate.values.sumOf { it.size.coerceAtLeast(1) }.coerceAtLeast(1)
+        val maxRows = (lessonsByDate.values.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
+        val scale = if (isVertical) {
+            (areaHeight / (16f * (daysCount - 1) + 72f * daysCount + 32f * totalRows)).coerceAtMost(1f)
+        } else {
+            ((areaHeight - 94f) / (80f * maxRows)).coerceAtMost(1f)
+        }
+        require(scale >= if (isVertical) 17f / 26f else 15f / 19f) {
+            "Расписание не помещается на обои с читаемым размером текста. Используйте PDF."
+        }
+
         val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
@@ -149,24 +165,23 @@ object ScheduleWallpaperRenderer {
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textSecondary; textSize = if (isVertical) 26f else 24f }
         val dayTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = dayAccent; textSize = if (isVertical) 30f else 24f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            color = dayAccent; textSize = if (isVertical) 30f * scale else 24f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isLight) Color.argb(28, 15, 23, 42) else Color.argb(35, 255, 255, 255); strokeWidth = 1.5f
         }
-        val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textSecondary; textSize = if (isVertical) 23f else 17f }
+        val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textSecondary; textSize = (if (isVertical) 23f else 17f) * scale }
         val subjectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = textPrimary; textSize = if (isVertical) 26f else 19f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            color = textPrimary; textSize = (if (isVertical) 26f else 19f) * scale; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val cancelledPaint = Paint(subjectPaint).apply {
             color = if (isLight) Color.argb(175, 220, 38, 38) else Color.argb(135, 248, 113, 113); isStrikeThruText = true
         }
         val roomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = textSecondary; textSize = if (isVertical) 22f else 17f; textAlign = Paint.Align.RIGHT
+            color = textSecondary; textSize = (if (isVertical) 22f else 17f) * scale; textAlign = Paint.Align.RIGHT
         }
-        val emptyDayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textSecondary; textSize = if (isVertical) 24f else 19f }
+        val emptyDayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textSecondary; textSize = if (isVertical) 24f * scale else 19f }
 
-        val sortedDates = lessonsByDate.keys.sorted()
         val headerSub = buildString {
             if (!studentName.isNullOrBlank()) append("$studentName · ")
             append(weekLabel)
@@ -175,43 +190,42 @@ object ScheduleWallpaperRenderer {
         if (isVertical) {
             val topHeaderY = 300f
             val sidePad = 48f
-            val bottomPad = 140f
             canvas.drawText("Расписание", sidePad, topHeaderY, titlePaint)
             canvas.drawText(headerSub, sidePad, topHeaderY + 40f, subPaint)
-            val daysCount = sortedDates.size.coerceAtLeast(1)
-            val areaTop = topHeaderY + 72f
-            val gap = 20f
-            val cardHeight = (height - bottomPad - areaTop - gap * (daysCount - 1)) / daysCount
+            val gap = 16f * scale
+            val cardPadding = 72f * scale
+            val available = areaHeight - gap * (daysCount - 1) - cardPadding * daysCount
+            val rowStep = (available / totalRows).coerceAtMost(44f * scale)
+            val extraCardHeight = (available - rowStep * totalRows) / daysCount
+            val subjectMetrics = subjectPaint.fontMetrics
+            val baselineOffset = (rowStep - subjectMetrics.ascent - subjectMetrics.descent) / 2f
+            var cardTop = areaTop
 
-            sortedDates.forEachIndexed { idx, date ->
+            sortedDates.forEach { date ->
                 val isToday = options.highlightToday && date == today
                 val dayLessons = lessonsByDate[date].orEmpty().sortedBy { it.number }
-                val cardTop = areaTop + idx * (cardHeight + gap)
-                val cardBottom = cardTop + cardHeight
+                val cardBottom = cardTop + cardPadding + dayLessons.size.coerceAtLeast(1) * rowStep + extraCardHeight
                 val right = width - sidePad
                 canvas.drawRoundRect(sidePad, cardTop, right, cardBottom, 28f, 28f, if (isToday) cardTodayPaint else cardPaint)
                 canvas.drawRoundRect(sidePad, cardTop, right, cardBottom, 28f, 28f, if (isToday) cardTodayBorderPaint else cardBorderPaint)
-                canvas.drawText(DateFormatting.weekdayAndDate(date) + if (isToday) " · сегодня" else "", sidePad + 28f, cardTop + 44f, dayTitlePaint)
-                canvas.drawLine(sidePad + 28f, cardTop + 58f, right - 28f, cardTop + 58f, dividerPaint)
+                canvas.drawText(DateFormatting.weekdayAndDate(date) + if (isToday) " · сегодня" else "", sidePad + 28f, cardTop + 36f * scale, dayTitlePaint)
+                canvas.drawLine(sidePad + 28f, cardTop + 48f * scale, right - 28f, cardTop + 48f * scale, dividerPaint)
 
+                val contentTop = cardTop + 60f * scale
                 if (dayLessons.isEmpty()) {
-                    canvas.drawText("Уроков нет", sidePad + 28f, cardTop + 104f, emptyDayPaint)
+                    canvas.drawText("Уроков нет", sidePad + 28f, contentTop + baselineOffset, emptyDayPaint)
                 } else {
-                    val contentTop = cardTop + 72f
-                    val available = (cardBottom - contentTop - 16f).coerceAtLeast(36f)
-                    val maxRows = dayLessons.size.coerceAtMost(8)
-                    val rowStep = (available / maxRows.coerceAtLeast(1)).coerceIn(28f, 44f)
-                    dayLessons.take(maxRows).forEachIndexed { rIdx, lesson ->
-                        val baselineY = contentTop + rIdx * rowStep + rowStep * 0.62f
+                    dayLessons.forEachIndexed { rIdx, lesson ->
+                        val baselineY = contentTop + rIdx * rowStep + baselineOffset
                         var textStartX = sidePad + 28f
                         if (options.showTimes) {
                             canvas.drawText(DateFormatting.formatTime(lesson.startTime), textStartX, baselineY, timePaint)
-                            textStartX += 84f
+                            textStartX += 84f * scale
                         } else {
                             canvas.drawText("${lesson.number}.", textStartX, baselineY, timePaint)
-                            textStartX += 38f
+                            textStartX += 38f * scale
                         }
-                        val roomReserve = if (options.showRooms && !lesson.room.isNullOrBlank()) 130f else 32f
+                        val roomReserve = if (options.showRooms && !lesson.room.isNullOrBlank()) 130f * scale else 32f
                         val paint = if (lesson.isCancelled) cancelledPaint else subjectPaint
                         val rawName = buildString {
                             append(lesson.subjectName)
@@ -222,6 +236,7 @@ object ScheduleWallpaperRenderer {
                         if (options.showRooms) lesson.room?.takeIf { it.isNotBlank() }?.let { canvas.drawText("каб. $it", right - 28f, baselineY, roomPaint) }
                     }
                 }
+                cardTop = cardBottom + gap
             }
             val footerPaint = Paint(subPaint).apply { textSize = 20f; textAlign = Paint.Align.CENTER }
             canvas.drawText("Гранит · ${DateFormatting.weekdayAndDate(today)}", width / 2f, height - 80f, footerPaint)
@@ -229,9 +244,6 @@ object ScheduleWallpaperRenderer {
             val sidePad = 48f
             canvas.drawText("Расписание", sidePad, 82f, titlePaint)
             canvas.drawText(headerSub, sidePad, 118f, subPaint)
-            val daysCount = sortedDates.size.coerceAtLeast(1)
-            val areaTop = 148f
-            val areaBottom = height - 70f
             val gap = 18f
             val colWidth = (width - sidePad * 2f - gap * (daysCount - 1)) / daysCount
             sortedDates.forEachIndexed { idx, date ->
@@ -249,16 +261,15 @@ object ScheduleWallpaperRenderer {
                 } else {
                     val contentTop = areaTop + 74f
                     val available = areaBottom - contentTop - 20f
-                    val maxRows = dayLessons.size.coerceAtMost(8)
-                    val rowStep = (available / maxRows.coerceAtLeast(1)).coerceIn(70f, 108f)
+                    val rowStep = (available / dayLessons.size).coerceAtMost(108f)
                     val maxTextW = colWidth - 40f
-                    dayLessons.take(maxRows).forEachIndexed { rIdx, lesson ->
+                    dayLessons.forEachIndexed { rIdx, lesson ->
                         val topY = contentTop + rIdx * rowStep
                         val paint = if (lesson.isCancelled) cancelledPaint else subjectPaint
                         val rawName = if (lesson.isCancelled) "${lesson.subjectName} (отм.)" else lesson.subjectName
                         val lines = wrapTwoLines(rawName, paint, maxTextW)
-                        lines.forEachIndexed { lIdx, line -> canvas.drawText(line, left + 20f, topY + 26f + lIdx * 21f, paint) }
-                        val metaY = topY + 26f + lines.size * 21f + 2f
+                        lines.forEachIndexed { lIdx, line -> canvas.drawText(line, left + 20f, topY + (22f + lIdx * 22f) * scale, paint) }
+                        val metaY = topY + (22f + lines.size * 22f) * scale
                         val meta = buildString {
                             append("${lesson.number}")
                             if (options.showTimes) append(" · ${DateFormatting.formatTime(lesson.startTime)}–${DateFormatting.formatTime(lesson.endTime)}")
@@ -266,7 +277,7 @@ object ScheduleWallpaperRenderer {
                             if (options.showTeachers) lesson.teacherName?.takeIf { it.isNotBlank() }?.let { append(" · ${it.substringBefore(" ")}") }
                         }
                         canvas.drawText(ExportManager.ellipsizeText(meta, timePaint, maxTextW), left + 20f, metaY, timePaint)
-                        if (rIdx < maxRows - 1) canvas.drawLine(left + 20f, topY + rowStep - 6f, right - 20f, topY + rowStep - 6f, dividerPaint)
+                        if (rIdx < dayLessons.lastIndex) canvas.drawLine(left + 20f, topY + rowStep - 5f * scale, right - 20f, topY + rowStep - 5f * scale, dividerPaint)
                     }
                 }
             }
