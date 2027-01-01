@@ -201,19 +201,21 @@ internal object AnalyticsDetailsCalculator {
         val afterAbsValues = mutableListOf<Int>()
         val noAbsValues = mutableListOf<Int>()
         grades.groupBy { it.subjectId }.values.forEach { subjGrades ->
-            val chronological = subjGrades.sortedWith(compareBy<Grade> { it.date }.thenBy { it.id })
             var sawAbsence = false
-            for (g in chronological) {
-                if (g.isUnexcusedAbsence) {
+            for (day in subjGrades.groupBy { it.date }.toSortedMap().values) {
+                if (day.any { it.isUnexcusedAbsence }) {
+                    // Внутри дня порядок неизвестен. Учитываем пропуск со следующего дня.
                     sawAbsence = true
-                } else if (g.isNumeric) {
-                    val v = g.value ?: continue
-                    if (sawAbsence) {
-                        afterAbsValues += v
-                        sawAbsence = false
-                    } else {
-                        noAbsValues += v
-                    }
+                    continue
+                }
+                val values = day.filter { it.isNumeric }.mapNotNull { it.value }
+                if (values.isEmpty()) continue
+                if (sawAbsence) {
+                    // При нескольких оценках нельзя определить первую после пропуска.
+                    values.singleOrNull()?.let { afterAbsValues += it }
+                    sawAbsence = false
+                } else {
+                    noAbsValues += values
                 }
             }
         }

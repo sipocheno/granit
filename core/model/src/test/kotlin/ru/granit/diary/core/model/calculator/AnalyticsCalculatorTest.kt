@@ -95,6 +95,27 @@ class AnalyticsCalculatorTest {
     }
 
     @Test
+    fun `same day absence and grade are excluded regardless of ID order`() {
+        val date = LocalDate.of(2026, 9, 1)
+        val absence = Grade("a", "s1", "Алгебра", null, date, null, "н")
+        val grade = Grade("z", "s1", "Алгебра", null, date, 2, "2")
+        val otherDays = listOf(
+            grade.copy(date = date.minusDays(2), value = 5, rawValue = "5"),
+            grade.copy(date = date.minusDays(1), value = 5, rawValue = "5"),
+            grade.copy(date = date.plusDays(1), value = 4, rawValue = "4"),
+            absence.copy(date = date.plusDays(2)),
+            grade.copy(date = date.plusDays(3), value = 4, rawValue = "4"),
+        )
+        val result = assertNotNull(AnalyticsDetailsCalculator.computeAttendanceCorrelation(otherDays + absence + grade))
+        assertEquals(2, result.countAfterAbsence)
+        assertEquals(4.0, result.avgAfterAbsence)
+        assertEquals(2, result.countWithoutAbsence)
+        assertEquals(5.0, result.avgWithoutAbsence)
+        val reversed = otherDays + absence.copy(id = "z") + grade.copy(id = "a")
+        assertEquals(result, AnalyticsDetailsCalculator.computeAttendanceCorrelation(reversed))
+    }
+
+    @Test
     fun `attendance excludes absences in a missing week`() {
         val first = LocalDate.of(2026, 9, 7)
         val lesson = Lesson("l1", first, 1, null, null, "s1", "Алгебра")
