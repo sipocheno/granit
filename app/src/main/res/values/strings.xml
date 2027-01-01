@@ -121,9 +121,9 @@
     <string name="settings_week_7">7 дней</string>
     <string name="settings_auto_switch">Переключение на завтра</string>
     <string name="settings_auto_switch_desc">После этого времени дневник предлагает следующий учебный день</string>
-    <string name="settings_notifications_enabled">Проверка новых оценок</string>
-    <string name="settings_notifications_desc">Локальные уведомления через WorkManager</string>
-    <string name="settings_sync_interval">Интервал проверки</string>
+    <string name="settings_notifications_enabled">Уведомления и фоновая проверка</string>
+    <string name="settings_notifications_desc">Включает фоновую проверку, обе сводки, таймер урока и напоминания к заметкам. В тихие часы и во время уроков при включённом режиме тишины напоминания пропускаются.</string>
+    <string name="settings_sync_interval">Интервал фоновой проверки</string>
     <string name="settings_quiet_hours">Тихие часы</string>
     <string name="settings_quiet_hours_desc">Не беспокоить с %1$s до %2$s</string>
     <string name="settings_session_demo">Демо-режим</string>
@@ -179,6 +179,11 @@
     <string name="settings_notify_remarks">Замечания (!)</string>
     <string name="settings_notify_homework">Новые ДЗ</string>
     <string name="settings_notify_schedule">Изменения расписания</string>
+    <string name="settings_morning_briefing">Утренний брифинг</string>
+    <string name="settings_morning_briefing_desc">Расписание и заметки за %1$d мин до первого урока. Время отправки не зависит от интервала фоновой проверки.</string>
+    <string name="settings_briefing_minutes">За %1$d мин</string>
+    <string name="settings_quiet_during_lessons">Не беспокоить во время урока</string>
+    <string name="settings_quiet_during_lessons_desc">Уведомления об изменениях откладываются, сводки и напоминания к заметкам не отправляются. Таймер урока продолжает работать.</string>
     <string name="settings_evening_digest">Вечерняя сводка</string>
     <string name="settings_evening_digest_desc">Напоминать о числе уроков и несделанных ДЗ на завтра</string>
     <string name="settings_section_export">Экспорт и бэкап</string>

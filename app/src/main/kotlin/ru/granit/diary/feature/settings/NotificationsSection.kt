@@ -237,8 +237,11 @@ internal fun NotificationsSection(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
         SwitchRow(
-            title = "Утренний брифинг",
-            subtitle = "За ${prefs.morningBriefingMinutesBefore} мин до первого урока: расписание и заметки",
+            title = stringResource(R.string.settings_morning_briefing),
+            subtitle = stringResource(
+                R.string.settings_morning_briefing_desc,
+                prefs.morningBriefingMinutesBefore,
+            ),
             checked = prefs.morningBriefingEnabled,
             onCheckedChange = { viewModel.setMorningBriefing(it) },
         )
@@ -248,7 +251,7 @@ internal fun NotificationsSection(
                     FilterChip(
                         selected = prefs.morningBriefingMinutesBefore == mins,
                         onClick = { viewModel.setMorningBriefing(true, mins) },
-                        label = { Text("За $mins мин") },
+                        label = { Text(stringResource(R.string.settings_briefing_minutes, mins)) },
                     )
                 }
             }
@@ -317,8 +320,8 @@ internal fun NotificationsSection(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
         SwitchRow(
-            title = "Не беспокоить во время урока",
-            subtitle = "Откладывать уведомления об оценках и ДЗ, пока идёт урок по расписанию",
+            title = stringResource(R.string.settings_quiet_during_lessons),
+            subtitle = stringResource(R.string.settings_quiet_during_lessons_desc),
             checked = prefs.quietDuringLessonsEnabled,
             onCheckedChange = viewModel::setQuietDuringLessons,
         )

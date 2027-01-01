@@ -180,12 +180,27 @@ object LessonNoteReminderScheduler {
 }
 
 class LessonNoteReminderReceiver : BroadcastReceiver(), KoinComponent {
+    private val repository: DiaryRepository by inject()
+    private val preferencesStore: UserPreferencesStore by inject()
     private val notificationHelper: NotificationHelper by inject()
 
     override fun onReceive(context: Context, intent: Intent?) {
         val lessonId = intent?.getStringExtra(LessonNoteReminderScheduler.EXTRA_LESSON_ID) ?: return
         val text = intent.getStringExtra(LessonNoteReminderScheduler.EXTRA_NOTE_TEXT).orEmpty()
-        notificationHelper.showLessonNoteReminder(lessonId, text)
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val studentId = repository.getSession()?.selectedStudentId ?: return@launch
+                val prefs = preferencesStore.getPreferences()
+                if (prefs.notificationsEnabled &&
+                    !QuietHoursChecker.isQuietNow(repository, prefs, studentId, LocalDateTime.now())
+                ) {
+                    notificationHelper.showLessonNoteReminder(lessonId, text)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 
