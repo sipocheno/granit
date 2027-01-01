@@ -45,7 +45,7 @@ class UpdateManager(
         scope.launch {
             val userPrefs = preferencesStore.getPreferences()
             val elapsed = System.currentTimeMillis() - userPrefs.lastUpdateCheckEpochMillis
-            if (!userPrefs.autoCheckUpdatesEnabled || elapsed < UpdateChecker.AUTO_CHECK_INTERVAL_MS) {
+            if (!userPrefs.autoCheckUpdatesEnabled || elapsed in 0 until UpdateChecker.AUTO_CHECK_INTERVAL_MS) {
                 return@launch
             }
             performCheck(manual = false)
@@ -91,7 +91,7 @@ class UpdateManager(
 
     fun downloadAndInstall() {
         val update = _state.value.availableUpdate ?: return
-        if (downloadJob?.isActive == true) return
+        if (downloadJob?.isCompleted == false) return
         downloadJob = scope.launch {
             _state.update { it.copy(downloadProgress = 0, statusMessage = null, bannerDismissed = false) }
             try {
@@ -110,10 +110,6 @@ class UpdateManager(
                             _state.update {
                                 it.copy(statusMessage = "Разрешите установку из этого источника и повторите")
                             }
-                        } else if (!downloaded.sha256Verified) {
-                            _state.update {
-                                it.copy(statusMessage = "Внимание: контрольная сумма SHA-256 отсутствует в релизе")
-                            }
                         }
                     },
                     onFailure = { err ->
@@ -125,15 +121,15 @@ class UpdateManager(
                         _state.update { it.copy(statusMessage = msg) }
                     },
                 )
-            } catch (_: CancellationException) {
+            } catch (e: CancellationException) {
                 _state.update { it.copy(downloadProgress = null, statusMessage = "Загрузка отменена") }
+                throw e
             }
         }
     }
 
     fun cancelDownload() {
         downloadJob?.cancel()
-        downloadJob = null
     }
 
     fun dismissBanner() {

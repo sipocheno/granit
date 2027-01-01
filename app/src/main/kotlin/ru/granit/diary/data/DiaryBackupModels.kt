@@ -5,6 +5,9 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class GranitBackupPayload(
     val version: Int = CURRENT_SCHEMA_VERSION,
+    val studentId: String = "",
+    val providerId: String = "",
+    val photos: List<BackupPhoto> = emptyList(),
     val exportedAtEpochMillis: Long = System.currentTimeMillis(),
     val homeworkChecks: List<BackupCheckItem> = emptyList(),
     val personalHomeworks: List<BackupPersonalHwItem> = emptyList(),
@@ -19,9 +22,21 @@ data class GranitBackupPayload(
     val subjectTargets: Map<String, Int> = emptyMap(),
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 3
+        const val CURRENT_SCHEMA_VERSION = 4
     }
 }
+
+@Serializable
+data class BackupPhoto(
+    val id: String,
+    val ownerKind: String,
+    val ownerId: String,
+    val fileName: String,
+    val displayName: String,
+    val createdAt: Long,
+)
+
+data class BackupImportResult(val records: Int, val photos: Int, val settingsRestored: Boolean)
 
 @Serializable
 data class BackupBellProfileDateItem(

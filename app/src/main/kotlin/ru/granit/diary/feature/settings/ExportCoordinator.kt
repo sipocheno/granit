@@ -16,7 +16,6 @@ import ru.granit.diary.data.ExportedFile
 import ru.granit.diary.data.NotesMarkdownExporter
 import ru.granit.diary.data.SchedulePdfExporter
 import ru.granit.diary.data.WallpaperOptions
-import kotlinx.coroutines.flow.firstOrNull
 
 /**
  * Координатор экспорта расписания (PDF, обои, `.ics`) и заметок в Markdown.
@@ -87,7 +86,8 @@ internal class ExportCoordinator(
         }
 
     suspend fun exportNotesMarkdown(): ExportedFile = withContext(Dispatchers.IO) {
-        val notes = repository.observeLessonNoteEntities().firstOrNull().orEmpty()
+        val studentId = requireNotNull(repository.getSession()?.selectedStudentId)
+        val notes = repository.getLessonNotesForStudent(studentId)
         NotesMarkdownExporter.exportToFile(appContext, notes)
     }
 }

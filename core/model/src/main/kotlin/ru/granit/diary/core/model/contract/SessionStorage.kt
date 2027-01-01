@@ -37,6 +37,9 @@ interface SessionStorage {
 
     suspend fun saveSession(session: SessionCredentials)
 
+    /** Атомарно заменяет сессию, только если она осталась прежней. */
+    suspend fun compareAndSet(expected: SessionCredentials?, replacement: SessionCredentials?): Boolean
+
     suspend fun updateSelectedStudent(studentId: String)
 
     suspend fun clearSession()

@@ -18,7 +18,6 @@ internal class BellSettingsCoordinator(
     private val repository: DiaryRepository,
     private val preferencesStore: UserPreferencesStore,
 ) {
-    private var lastRemovedBellDate: Pair<LocalDate, String>? = null
 
     private suspend fun notifyScheduleChanged() {
         WidgetUpdater.refreshAll(appContext)
@@ -36,20 +35,23 @@ internal class BellSettingsCoordinator(
         notifyScheduleChanged()
     }
 
-    suspend fun shiftBellSlot(number: Int, deltaMinutes: Int) {
+    suspend fun shiftBellSlot(number: Int, deltaMinutes: Int): Boolean {
         val current = preferencesStore.getPreferences().customBells.toMutableList()
         val idx = current.indexOfFirst { it.number == number }
-        if (idx < 0) return
+        if (idx < 0) return false
         val slot = current[idx]
         val duration = (slot.endMinutes - slot.startMinutes).coerceIn(25, 60)
         val newStart = (slot.startMinutes + deltaMinutes).coerceIn(7 * 60, 22 * 60)
-        current[idx] = slot.copy(startMinutes = newStart, endMinutes = (newStart + duration).coerceAtMost(23 * 60))
+        val newEnd = newStart + duration
+        if (current.any { it.number != number && newStart < it.endMinutes && newEnd > it.startMinutes }) return false
+        current[idx] = slot.copy(startMinutes = newStart, endMinutes = newEnd)
         preferencesStore.setCustomBells(current)
         preferencesStore.setCustomBellsEnabled(true)
         notifyScheduleChanged()
+        return true
     }
 
-    suspend fun setBellDurations(lessonMinutes: Int, breakMinutes: Int) {
+    suspend fun setBellDurations(lessonMinutes: Int, breakMinutes: Int): Boolean {
         val prefs = preferencesStore.getPreferences()
         val firstStart = prefs.customBells.firstOrNull()?.startMinutes ?: (9 * 60)
         val safeLesson = lessonMinutes.coerceIn(25, 60)
@@ -60,10 +62,12 @@ internal class BellSettingsCoordinator(
             breakDurationMinutes = safeBreak,
             count = prefs.customBells.size.coerceAtLeast(8),
         )
+        if (generated.size < prefs.customBells.size.coerceAtLeast(8)) return false
         preferencesStore.setCustomBellDurations(safeLesson, safeBreak)
         preferencesStore.setCustomBells(generated)
         preferencesStore.setCustomBellsEnabled(true)
         notifyScheduleChanged()
+        return true
     }
 
     suspend fun setSaturdayProfileId(profileId: String?) {
@@ -74,11 +78,7 @@ internal class BellSettingsCoordinator(
     suspend fun setBellProfileForDate(
         date: LocalDate,
         profileId: String?,
-        previousProfileId: String?,
     ): String {
-        if (profileId == null && previousProfileId != null) {
-            lastRemovedBellDate = date to previousProfileId
-        }
         repository.setBellProfileForDate(date, profileId)
         notifyScheduleChanged()
         return if (profileId == null) {
@@ -88,11 +88,4 @@ internal class BellSettingsCoordinator(
         }
     }
 
-    fun hasUndo(): Boolean = lastRemovedBellDate != null
-
-    fun takeLastRemoved(): Pair<LocalDate, String>? {
-        val pair = lastRemovedBellDate
-        lastRemovedBellDate = null
-        return pair
-    }
 }

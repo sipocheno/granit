@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,12 +46,17 @@ import ru.granit.diary.R
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiarySearchSheet(
-    query: String,
+    resultQuery: String,
+    isSearching: Boolean,
+    searchFailed: Boolean,
+    onRetry: () -> Unit,
     results: List<DiarySearchHit>,
     onQueryChange: (String) -> Unit,
     onSelectHit: (DiarySearchHit) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // Возвращаем введённый текст клавиатуре сразу, пока состояние дневника обновляется в фоне.
+    var query by remember { mutableStateOf(resultQuery) }
     val sheetState = rememberBottomSheetState(
         SheetValue.Hidden,
         setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -60,6 +70,7 @@ fun DiarySearchSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.9f)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp),
@@ -71,7 +82,10 @@ fun DiarySearchSheet(
             )
             OutlinedTextField(
                 value = query,
-                onValueChange = onQueryChange,
+                onValueChange = { value ->
+                    query = value
+                    onQueryChange(value)
+                },
                 placeholder = { Text(stringResource(R.string.ui_temy_dz_zametki_kommentarii)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
@@ -80,13 +94,21 @@ fun DiarySearchSheet(
             )
             if (query.trim().length < 2) {
                 EmptyStateCard(
-                    title = "Введите минимум 2 символа",
-                    subtitle = "Ищем по темам уроков, ДЗ, заметкам и комментариям учителей",
+                    title = stringResource(R.string.diary_search_minimum),
+                    subtitle = stringResource(R.string.diary_search_scope),
                 )
+            } else if (searchFailed) {
+                Text(stringResource(R.string.diary_search_failed))
+                androidx.compose.material3.TextButton(onClick = onRetry) {
+                    Text(stringResource(R.string.ui_povtorit))
+                }
+            } else if (query != resultQuery || isSearching) {
+                Text(stringResource(R.string.diary_search_in_progress))
             } else if (results.isEmpty()) {
-                EmptyStateCard(title = "Ничего не найдено")
+                EmptyStateCard(title = stringResource(R.string.diary_search_empty))
             } else {
                 LazyColumn(
+                    modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -130,9 +152,7 @@ fun DiarySearchSheet(
                                 val annotated = if (q.length >= 2) {
                                     buildAnnotatedString {
                                         append(hit.snippet)
-                                        val lowerText = hit.snippet.lowercase()
-                                        val lowerQ = q.lowercase()
-                                        var idx = lowerText.indexOf(lowerQ)
+                                        var idx = hit.snippet.indexOf(q, ignoreCase = true)
                                         while (idx >= 0) {
                                             addStyle(
                                                 SpanStyle(
@@ -141,9 +161,9 @@ fun DiarySearchSheet(
                                                     fontWeight = FontWeight.SemiBold,
                                                 ),
                                                 start = idx,
-                                                end = (idx + lowerQ.length).coerceAtMost(hit.snippet.length),
+                                                end = (idx + q.length).coerceAtMost(hit.snippet.length),
                                             )
-                                            idx = lowerText.indexOf(lowerQ, startIndex = idx + lowerQ.length)
+                                            idx = hit.snippet.indexOf(q, startIndex = idx + q.length, ignoreCase = true)
                                         }
                                     }
                                 } else {

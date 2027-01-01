@@ -60,9 +60,10 @@ object BellPresets {
         val safeDuration = lessonDurationMinutes.coerceIn(25, 60)
         val safeBreak = breakDurationMinutes.coerceIn(5, 30)
         var cursor = safeStart
-        return (1..count.coerceIn(1, 10)).map { num ->
-            val start = cursor.coerceAtMost(22 * 60)
-            val end = (start + safeDuration).coerceAtMost(23 * 60)
+        return (1..count.coerceIn(1, 10)).mapNotNull { num ->
+            if (cursor > 22 * 60 || cursor + safeDuration > 23 * 60) return@mapNotNull null
+            val start = cursor
+            val end = start + safeDuration
             cursor = end + safeBreak
             BellSlot(number = num, startMinutes = start, endMinutes = end)
         }

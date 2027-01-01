@@ -1,6 +1,9 @@
 package ru.granit.diary.widget
 
 import android.content.Context
+import android.content.Intent
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import ru.granit.diary.sync.LessonAlarmReceiver
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.updateAll
@@ -96,8 +99,14 @@ object WidgetDataReader : KoinComponent {
         return prefs.widgetConfigs[appWidgetId.toString()] ?: WidgetInstanceConfig()
     }
 
+    private suspend fun activeStudentId(overrideId: String?): String? {
+        val session = repository.getSession() ?: return null
+        if (overrideId == null) return session.selectedStudentId
+        return overrideId.takeIf { id -> repository.observeStudents().firstOrNull().orEmpty().any { it.id == id } }
+    }
+
     suspend fun loadNextLesson(studentIdOverride: String? = null): NextLessonSnapshot {
-        val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
+        val studentId = activeStudentId(studentIdOverride)
             ?: return NextLessonSnapshot(
                 title = "Гранит",
                 subtitle = "Войдите в дневник",
@@ -141,7 +150,7 @@ object WidgetDataReader : KoinComponent {
             )
         }
 
-        val nextDay = DateFormatting.nextSchoolDay(today, prefs.weekDays)
+        val nextDay = DateFormatting.nextSchoolDay(today, if (prefs.showSunday) 7 else prefs.weekDays)
         val nextLessons = repository.getLessonsForDate(studentId, nextDay)
             .filter { !it.isCancelled }
             .sortedBy { it.number }
@@ -164,7 +173,7 @@ object WidgetDataReader : KoinComponent {
     }
 
     suspend fun loadDaySchedule(studentIdOverride: String? = null): DayScheduleSnapshot {
-        val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
+        val studentId = activeStudentId(studentIdOverride)
             ?: return DayScheduleSnapshot(
                 headerTitle = "Дневник «Гранит»",
                 lessons = emptyList(),
@@ -181,8 +190,8 @@ object WidgetDataReader : KoinComponent {
 
         val shouldShowTomorrow = todayLessons.isEmpty() || (lastEnd != null && now.isAfter(lastEnd))
         return if (shouldShowTomorrow) {
-            val nextDay = DateFormatting.nextSchoolDay(today, prefs.weekDays)
-            val nextLessons = repository.getLessonsForDate(studentId, nextDay).sortedBy { it.number }
+            val nextDay = DateFormatting.nextSchoolDay(today, if (prefs.showSunday) 7 else prefs.weekDays)
+            val nextLessons = repository.getLessonsForDate(studentId, nextDay).filterNot { it.isCancelled }.sortedBy { it.number }
             DayScheduleSnapshot(
                 headerTitle = if (nextDay == today.plusDays(1)) {
                     "Завтра · ${DateFormatting.weekdayAndDate(nextDay)}"
@@ -204,7 +213,7 @@ object WidgetDataReader : KoinComponent {
         val studentId = repository.getSession()?.selectedStudentId ?: return null
         val today = AppClock.today.value
         val now = LocalTime.now()
-        val lessons = repository.getLessonsForDate(studentId, today).sortedBy { it.number }
+        val lessons = repository.getLessonsForDate(studentId, today).filterNot { it.isCancelled }.sortedBy { it.number }
         val ongoing = lessons.firstOrNull { !now.isBefore(it.startTime) && now.isBefore(it.endTime) }
             ?: return null
         val totalSeconds = Duration.between(ongoing.startTime, ongoing.endTime).seconds.coerceAtLeast(1L)
@@ -217,7 +226,7 @@ object WidgetDataReader : KoinComponent {
         hideCompletedOverride: Boolean = false,
         dayOffset: Int = 0,
     ): HomeworkWidgetSnapshot {
-        val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
+        val studentId = activeStudentId(studentIdOverride)
             ?: return HomeworkWidgetSnapshot(headerTitle = "Домашка", items = emptyList())
         val prefs = preferencesStore.getPreferences()
         val today = AppClock.today.value
@@ -227,13 +236,13 @@ object WidgetDataReader : KoinComponent {
         val baseDate = if (todayLessons.isNotEmpty() && lastEnd != null && now.isBefore(lastEnd)) {
             today
         } else {
-            DateFormatting.nextSchoolDay(today, prefs.weekDays)
+            DateFormatting.nextSchoolDay(today, if (prefs.showSunday) 7 else prefs.weekDays)
         }
         val safeOffset = dayOffset.coerceIn(0, 1)
         val targetDate = if (safeOffset == 0) {
             baseDate
         } else {
-            DateFormatting.nextSchoolDay(baseDate, prefs.weekDays)
+            DateFormatting.nextSchoolDay(baseDate, if (prefs.showSunday) 7 else prefs.weekDays)
         }
         val rawItems = repository.getHomeworksForDate(studentId, targetDate)
         val filtered = if (prefs.widgetShowOnlyUndoneHomework || hideCompletedOverride) {
@@ -243,7 +252,12 @@ object WidgetDataReader : KoinComponent {
         }
         val items = filtered.sortedWith(compareBy<Homework> { it.isCompleted }.thenBy { it.subjectName })
         val header = DateFormatting.homeworkSectionHeader(targetDate, today)
-        val toggleLabel = if (safeOffset == 0) "Завтра ›" else "‹ ${if (baseDate == today) "Сегодня" else "Раньше"}"
+        val toggleLabel = if (safeOffset == 0) {
+            val next = DateFormatting.nextSchoolDay(baseDate, if (prefs.showSunday) 7 else prefs.weekDays)
+            if (next == today.plusDays(1)) "Завтра ›" else "${DateFormatting.shortWeekday(next)} ›"
+        } else {
+            "‹ ${if (baseDate == today) "Сегодня" else DateFormatting.shortWeekday(baseDate)}"
+        }
         return HomeworkWidgetSnapshot(
             headerTitle = header,
             items = items,
@@ -257,7 +271,7 @@ object WidgetDataReader : KoinComponent {
         studentIdOverride: String? = null,
         mode: String = WidgetInstanceConfig.MODE_GRADES_RECENT,
     ): AverageGradesSnapshot {
-        val studentId = studentIdOverride ?: repository.getSession()?.selectedStudentId
+        val studentId = activeStudentId(studentIdOverride)
             ?: return AverageGradesSnapshot(averageText = "—", periodTitle = "Гранит", recentGrades = emptyList())
         val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
         val current = periods.firstOrNull { it.isCurrent } ?: periods.firstOrNull()
@@ -291,6 +305,18 @@ object WidgetDataReader : KoinComponent {
 
     suspend fun refreshDynamicShortcuts(context: Context) {
         ru.granit.diary.shortcut.DynamicShortcutsUpdater.refresh(context, repository)
+    }
+}
+
+abstract class LessonWidgetReceiver : GlanceAppWidgetReceiver() {
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        context.sendBroadcast(Intent(context, LessonAlarmReceiver::class.java))
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        context.sendBroadcast(Intent(context, LessonAlarmReceiver::class.java))
     }
 }
 

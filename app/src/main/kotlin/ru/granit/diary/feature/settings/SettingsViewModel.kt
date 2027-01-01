@@ -13,9 +13,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -41,7 +43,6 @@ import ru.granit.diary.data.AppClock
 import ru.granit.diary.data.BackupZipHelper
 import ru.granit.diary.data.ConfigExchangeHelper
 import ru.granit.diary.data.CrashReporter
-import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
@@ -63,6 +64,8 @@ import ru.granit.diary.sync.NotificationHelper
 import ru.granit.diary.sync.SyncScheduler
 import ru.granit.diary.widget.WidgetDataReader
 import ru.granit.diary.widget.WidgetUpdater
+
+internal data class RemovedBellProfile(val date: LocalDate, val profileId: String, val message: String)
 
 data class SettingsUiState(
     val preferences: UserPreferences = UserPreferences(),
@@ -98,6 +101,8 @@ class SettingsViewModel(
 
     private val _cacheCleared = MutableStateFlow(false)
     private val _loggedOut = MutableStateFlow(false)
+    private val _removedBellProfile = MutableStateFlow<RemovedBellProfile?>(null)
+    internal val removedBellProfile = _removedBellProfile.asStateFlow()
     private val _statusMessage = MutableStateFlow<String?>(null)
     private val _pendingExport = MutableStateFlow<ExportedFile?>(null)
     private val _exportingKey = MutableStateFlow<String?>(null)
@@ -212,7 +217,7 @@ class SettingsViewModel(
     }
 
     fun setRoundingThreshold(threshold: Double) {
-        viewModelScope.launch { preferencesStore.setRoundingThreshold(threshold.coerceIn(4.01, 4.99)) }
+        viewModelScope.launch { preferencesStore.setRoundingThreshold(threshold) }
     }
 
     private val bellSettingsCoordinator by lazy {
@@ -252,9 +257,7 @@ class SettingsViewModel(
 
     fun toggleHiddenTab(tabName: String) {
         viewModelScope.launch {
-            val current = preferencesStore.getPreferences().hiddenTabs
-            val updated = if (tabName in current) current - tabName else current + tabName
-            preferencesStore.setHiddenTabs(updated)
+            preferencesStore.toggleHiddenTab(tabName)
         }
     }
 
@@ -290,7 +293,11 @@ class SettingsViewModel(
     }
 
     fun shiftBellSlot(number: Int, deltaMinutes: Int) {
-        viewModelScope.launch { bellSettingsCoordinator.shiftBellSlot(number, deltaMinutes) }
+        viewModelScope.launch {
+            if (!bellSettingsCoordinator.shiftBellSlot(number, deltaMinutes)) {
+                _statusMessage.value = appContext.getString(ru.granit.diary.R.string.bells_overlap)
+            }
+        }
     }
 
     fun setNotificationsEnabled(enabled: Boolean) {
@@ -306,7 +313,11 @@ class SettingsViewModel(
     }
 
     fun setBellDurations(lessonMinutes: Int, breakMinutes: Int) {
-        viewModelScope.launch { bellSettingsCoordinator.setBellDurations(lessonMinutes, breakMinutes) }
+        viewModelScope.launch {
+            if (!bellSettingsCoordinator.setBellDurations(lessonMinutes, breakMinutes)) {
+                _statusMessage.value = appContext.getString(ru.granit.diary.R.string.bells_too_long)
+            }
+        }
     }
 
     fun setQuietHours(startMinutes: Int, endMinutes: Int) {
@@ -369,12 +380,18 @@ class SettingsViewModel(
             val studentId = uiState.value.activeStudent?.id ?: return@launch
             _exportingKey.value = "zip"
             _backupZipProgress.value = 0
-            val exported = backupCoordinator.exportBackupZip(studentId) { pct ->
-                _backupZipProgress.value = pct
+            try {
+                _pendingExport.value = backupCoordinator.exportBackupZip(studentId) { pct ->
+                    _backupZipProgress.value = pct
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _statusMessage.value = "Не удалось создать архив. Проверьте свободное место и доступность фотографий"
+            } finally {
+                _backupZipProgress.value = null
+                _exportingKey.value = null
             }
-            _backupZipProgress.value = null
-            _exportingKey.value = null
-            _pendingExport.value = exported
         }
     }
 
@@ -513,7 +530,7 @@ class SettingsViewModel(
             val studentId = student?.id ?: return@launch
             _exportingKey.value = if (options.orientation == ScheduleImageOrientation.VERTICAL) "wp_v" else "wp_h"
             val exported = withContext(Dispatchers.IO) {
-                val (byDate, weekLabel) = loadWeekLessonsForExport(studentId, options.useNextWeek)
+                val (byDate, weekLabel) = exportCoordinator.loadWeekLessonsForExport(studentId, options.useNextWeek)
                     ?: return@withContext null
                 ExportManager.exportScheduleImagePng(
                     context = appContext,
@@ -534,41 +551,6 @@ class SettingsViewModel(
             }
             _pendingExport.value = exported
         }
-    }
-
-    /**
-     * Загружает уроки на всю неделю (Пн–Вс) и автоматически включает субботу (и воскресенье),
-     * если на них есть уроки — даже если в настройках выбран 5-дневный режим.
-     */
-    private suspend fun loadWeekLessonsForExport(
-        studentId: String,
-        useNextWeek: Boolean,
-    ): Pair<LinkedHashMap<LocalDate, List<ru.granit.diary.core.model.entity.Lesson>>, String>? {
-        val prefs = preferencesStore.getPreferences()
-        val today = AppClock.today.value
-        val baseMonday = DateFormatting.mondayOf(today).let { m ->
-            if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) m.plusWeeks(1) else m
-        }
-        val monday = if (useNextWeek) baseMonday.plusWeeks(1) else baseMonday
-        val sunday = monday.plusDays(6)
-        val lessons = repository.getLessonsInRange(studentId, monday, sunday)
-        if (lessons.isEmpty()) return null
-        val saturday = monday.plusDays(5)
-        val hasSaturdayLessons = lessons.any { it.date == saturday }
-        val hasSundayLessons = lessons.any { it.date == sunday }
-        val daysCount = when {
-            prefs.showSunday || hasSundayLessons -> 7
-            prefs.weekDays == 6 || hasSaturdayLessons -> 6
-            else -> 5
-        }
-        val endDay = monday.plusDays((daysCount - 1).toLong())
-        val byDate = linkedMapOf<LocalDate, List<ru.granit.diary.core.model.entity.Lesson>>()
-        (0 until daysCount).forEach { offset ->
-            val d = monday.plusDays(offset.toLong())
-            byDate[d] = lessons.filter { it.date == d }.sortedBy { it.number }
-        }
-        val weekLabel = "${DateFormatting.dayMonthShort(monday)} — ${DateFormatting.dayMonthShort(endDay)}"
-        return byDate to weekLabel
     }
 
     fun setAutoCheckUpdates(enabled: Boolean) {
@@ -592,15 +574,15 @@ class SettingsViewModel(
                 _statusMessage.value = "Нет активной сессии портала для экспорта"
                 return@launch
             }
-            if (password.length < 4) {
-                _statusMessage.value = "Пароль должен содержать минимум 4 символа"
+            if (password.length < 12) {
+                _statusMessage.value = appContext.getString(ru.granit.diary.R.string.session_password_minimum)
                 return@launch
             }
             val exported = withContext(Dispatchers.IO) {
                 try {
                     val encrypted = SessionBackupCrypto.encrypt(session, password)
                     val dir = File(appContext.cacheDir, "exports").apply { mkdirs() }
-                    val file = File(dir, "granit_session_${AppClock.today.value}.granit-session")
+                    val file = File(dir, "granit_session_${AppClock.today.value}_${java.util.UUID.randomUUID()}.granit-session")
                     file.writeText(encrypted, Charsets.UTF_8)
                     val uri = androidx.core.content.FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file)
                     ExportManager.exportedFromUri(file, uri, "application/octet-stream", "Зашифрованная сессия")
@@ -620,7 +602,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             val raw = withContext(Dispatchers.IO) {
                 try {
-                    appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ru.granit.diary.data.FileSaveHelper.readText(appContext, uri, 1024 * 1024)
                 } catch (_: Exception) {
                     null
                 }
@@ -629,14 +611,16 @@ class SettingsViewModel(
                 _statusMessage.value = "Не удалось прочитать файл сессии"
                 return@launch
             }
-            val decrypted = SessionBackupCrypto.decrypt(raw, password)
+            val decrypted = withContext(Dispatchers.Default) { SessionBackupCrypto.decrypt(raw, password) }
             decrypted.fold(
                 onSuccess = { creds ->
-                    repository.saveSession(creds)
-                    creds.selectedStudentId?.let { sid ->
-                        repository.bootstrapStudent(sid, force = true)
+                    val sid = creds.selectedStudentId
+                    if (creds.isDemoMode || sid.isNullOrBlank() || repository.authenticate(creds).isFailure) {
+                        _statusMessage.value = "Не удалось подтвердить сессию. Проверьте подключение и повторите вход"
+                        return@launch
                     }
-                    _statusMessage.value = "Сессия восстановлена — повторный вход не нужен"
+                    val error = repository.bootstrapStudent(sid, force = true)
+                    _statusMessage.value = if (error == null) "Сессия восстановлена" else "Сессия восстановлена, но данные обновлены не полностью"
                 },
                 onFailure = {
                     _statusMessage.value = "Неверный пароль или повреждённый файл сессии"
@@ -672,17 +656,21 @@ class SettingsViewModel(
     fun setBellProfileForDate(date: LocalDate, profileId: String?) {
         viewModelScope.launch {
             val previous = uiState.value.bellProfileDates[date.toEpochDay()]
-            _statusMessage.value = bellSettingsCoordinator.setBellProfileForDate(date, profileId, previous)
+            val message = bellSettingsCoordinator.setBellProfileForDate(date, profileId)
+            if (profileId == null && previous != null) {
+                _removedBellProfile.value = RemovedBellProfile(date, previous, message)
+            } else {
+                _removedBellProfile.value = null
+                _statusMessage.value = message
+            }
         }
     }
 
-    fun undoRemoveBellProfileDate(): Boolean {
-        val (date, profileId) = bellSettingsCoordinator.takeLastRemoved() ?: return false
-        setBellProfileForDate(date, profileId)
-        return true
+    internal fun finishBellRemoval(removal: RemovedBellProfile, undo: Boolean) {
+        if (_removedBellProfile.compareAndSet(removal, null) && undo) {
+            setBellProfileForDate(removal.date, removal.profileId)
+        }
     }
-
-    fun consumeRemovedBellProfileUndo(): Boolean = bellSettingsCoordinator.hasUndo()
 
     fun setBellProfileForToday(profileId: String?) = setBellProfileForDate(AppClock.today.value, profileId)
 
@@ -774,7 +762,13 @@ class SettingsViewModel(
     fun exportBackupJson() {
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
-            _pendingExport.value = backupCoordinator.exportBackupJson(studentId)
+            try {
+                _pendingExport.value = backupCoordinator.exportBackupJson(studentId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _statusMessage.value = "Не удалось создать резервную копию"
+            }
         }
     }
 
@@ -863,6 +857,7 @@ class SettingsViewModel(
     fun clearCache() {
         viewModelScope.launch {
             repository.clearCacheOnly()
+            WidgetUpdater.refreshAll(appContext)
             _cacheCleared.value = true
         }
     }
@@ -875,6 +870,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             repository.clearSessionAndCache()
             clearWebViewData()
+            WidgetUpdater.refreshAll(appContext)
             _loggedOut.value = true
         }
     }

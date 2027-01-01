@@ -28,6 +28,33 @@ class Phase2BackupAndMarkdownTest {
     }
 
     @Test
+    fun markdownPreservesHeadingsSeparatorsAndReminders() {
+        val text = "## Тема\n---\n> Напоминание: пример\n<!-- granit-reminder:12000 -->\n\\строка"
+        val note = LessonNoteEntity("l1", text, 1_000L, 9_000L)
+        val parsed = NotesMarkdownExporter.parseMarkdown(NotesMarkdownExporter.buildMarkdown(mapOf("l1" to note)))
+        assertEquals(text, parsed.single().text)
+        assertEquals(9_000L, parsed.single().reminderAtEpochMillis)
+    }
+
+    @Test
+    fun backupRequiresOwnerAndValidDates() {
+        val json = Json { encodeDefaults = true }
+        val payload = GranitBackupPayload(studentId = "a", providerId = "test")
+        assertEquals(payload, DiaryBackupManager.decode(json.encodeToString(payload)))
+        assertTrue(runCatching { DiaryBackupManager.decode("{}") }.isFailure)
+        val broken = payload.copy(dayNotes = listOf(BackupDayNoteItem(Long.MAX_VALUE, "Заметка", 1)))
+        assertTrue(runCatching { DiaryBackupManager.decode(json.encodeToString(broken)) }.isFailure)
+    }
+
+    @Test
+    fun crashReportExcludesExceptionMessages() {
+        val error = IllegalStateException("private-test-value", IllegalArgumentException("private-cause"))
+        val report = CrashReporter.safeStack(error)
+        assertTrue("IllegalStateException" in report && "IllegalArgumentException" in report)
+        assertTrue("private-" !in report)
+    }
+
+    @Test
     fun zipSlipTargetProtection() {
         val tmpRoot = Files.createTempDirectory("granit-zip-test").toFile()
         try {
@@ -36,11 +63,8 @@ class Phase2BackupAndMarkdownTest {
             assertEquals("abc.jpg", safe.name)
             assertTrue(safe.canonicalPath.startsWith(tmpRoot.canonicalPath + File.separator))
 
-            val traversal = BackupZipHelper.isSafeZipEntryTarget(tmpRoot, "photos/../../evil.sh")
-            assertNotNull(traversal)
-            assertEquals("evil.sh", traversal.name)
-            assertTrue(traversal.canonicalPath.startsWith(tmpRoot.canonicalPath + File.separator))
-
+            assertNull(BackupZipHelper.isSafeZipEntryTarget(tmpRoot, "photos/../../evil.jpg"))
+            assertNull(BackupZipHelper.isSafeZipEntryTarget(tmpRoot, "photos/evil.sh"))
             assertNull(BackupZipHelper.isSafeZipEntryTarget(tmpRoot, "../outside.txt"))
             assertNull(BackupZipHelper.isSafeZipEntryTarget(tmpRoot, "photos/.."))
         } finally {
@@ -49,7 +73,7 @@ class Phase2BackupAndMarkdownTest {
     }
 
     @Test
-    fun backupPayloadV3RoundTripPreservesAllUserSettingsAndTypedNotes() {
+    fun backupPayloadV4RoundTripPreservesAllUserSettingsAndTypedNotes() {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         val payload = GranitBackupPayload(
             personalHomeworks = listOf(
@@ -87,8 +111,8 @@ class Phase2BackupAndMarkdownTest {
 
     @Test
     fun releaseNotesContainsCurrentVersion() {
-        val entry = ReleaseNotes.forVersion("0.1.10")
-        assertEquals("0.1.10", entry.version)
+        val entry = ReleaseNotes.forVersion("0.1.11")
+        assertEquals("0.1.11", entry.version)
         assertTrue(entry.highlights.isNotEmpty())
     }
 

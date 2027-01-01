@@ -2,6 +2,9 @@ package ru.granit.diary.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,6 +85,14 @@ fun HorizontalDayStrip(
                     .width(48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(bg)
+                    .semantics {
+                        selected = isSelected
+                        contentDescription = buildString {
+                            append(DateFormatting.weekdayAndDate(date))
+                            if (hasPrimary) append(", есть оценки")
+                            if (hasSecondary) append(", есть домашнее задание")
+                        }
+                    }
                     .clickable { onSelectDate(date) }
                     .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -169,6 +180,14 @@ fun EqualWidthWeekStrip(
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(bg)
+                    .semantics {
+                        selected = isSelected
+                        contentDescription = buildString {
+                            append(DateFormatting.weekdayAndDate(date))
+                            if (hasPrimary) append(", есть оценки")
+                            if (hasSecondary) append(", есть домашнее задание")
+                        }
+                    }
                     .clickable { onSelectDate(date) }
                     .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

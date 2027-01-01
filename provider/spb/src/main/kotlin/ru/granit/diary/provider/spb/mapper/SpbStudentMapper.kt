@@ -106,7 +106,10 @@ internal object SpbStudentMapper {
             .getOrNull() ?: return 1
         val dataNode = (root as? JsonObject)?.get("data") as? JsonObject ?: return 1
         return with(SpbJsonHelpers) {
-            dataNode.pickStr("total_pages", "last").toIntOrNull()?.coerceAtLeast(1) ?: 1
+            if ("total_pages" !in dataNode && "last" !in dataNode) return 1
+            requireNotNull(dataNode.pickStr("total_pages", "last").toIntOrNull()?.takeIf { it >= 0 }) {
+                "Некорректное число страниц"
+            }.coerceAtLeast(1)
         }
     }
 

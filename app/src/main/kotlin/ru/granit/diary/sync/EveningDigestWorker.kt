@@ -33,9 +33,12 @@ class EveningDigestWorker(
 
         val session = repository.getSession()
         val studentId = session?.selectedStudentId
-        if (studentId != null) {
+        val quiet = QuietHoursChecker.isQuietTime(
+            AppClock.nowTime.value, prefs.quietHoursEnabled, prefs.quietHoursStartMinutes, prefs.quietHoursEndMinutes,
+        )
+        if (studentId != null && !quiet && prefs.notificationsEnabled) {
             val today = AppClock.today.value
-            val nextDay = DateFormatting.nextSchoolDay(today, prefs.weekDays)
+            val nextDay = DateFormatting.nextSchoolDay(today, if (prefs.showSunday) 7 else prefs.weekDays)
             val lessons = repository.getLessonsForDate(studentId, nextDay)
                 .filter { !it.isCancelled }
             val hw = repository.getHomeworksForDate(studentId, nextDay)

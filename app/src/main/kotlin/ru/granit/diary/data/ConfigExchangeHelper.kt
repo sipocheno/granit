@@ -55,12 +55,24 @@ object ConfigExchangeHelper {
     }
 
     fun parseConfig(rawJson: String): Result<SharedSchoolConfig> = runCatching {
-        json.decodeFromString<SharedSchoolConfig>(rawJson)
+        val fields = json.parseToJsonElement(rawJson) as? kotlinx.serialization.json.JsonObject
+            ?: error("Неверный формат настроек")
+        require(fields.keys.containsAll(setOf("version", "roundingThreshold", "workTypeWeights", "customBellsEnabled")))
+        json.decodeFromString<SharedSchoolConfig>(rawJson).also { cfg ->
+            require(cfg.version == 1 && cfg.roundingThreshold in 4.50..4.85)
+            require(cfg.workTypeWeights.all { (key, weight) -> key.isNotBlank() && weight in 0.5..5.0 })
+            require(cfg.customBellDurationMinutes in 25..60 && cfg.customBreakDurationMinutes in 5..30)
+            fun validSlots(slots: List<BellSlot>): Boolean =
+                slots.all { it.number > 0 && it.startMinutes in 0..1438 && it.endMinutes in (it.startMinutes + 1)..1439 } &&
+                    slots.distinctBy { it.number }.size == slots.size &&
+                    slots.sortedBy { it.number }.zipWithNext().all { (first, next) -> first.endMinutes <= next.startMinutes }
+
+            require(validSlots(cfg.customBells) && cfg.bellProfiles.all { validSlots(it.slots) })
+        }
     }
 
     fun readFromUri(context: Context, uri: Uri): Result<SharedSchoolConfig> = runCatching {
-        val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            ?: error("Пустой файл")
-        json.decodeFromString<SharedSchoolConfig>(text)
+        val text = FileSaveHelper.readText(context, uri, 1024 * 1024)
+        parseConfig(text).getOrThrow()
     }
 }

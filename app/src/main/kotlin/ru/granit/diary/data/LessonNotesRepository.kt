@@ -1,5 +1,6 @@
 package ru.granit.diary.data
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import ru.granit.diary.core.storage.db.UserDatabase
@@ -43,10 +44,12 @@ internal class LessonNotesRepository(
         }
     }
 
-    suspend fun importLessonNotes(notes: List<LessonNoteEntity>) {
-        if (notes.isNotEmpty()) {
-            userDatabase.lessonNoteDao().upsertAll(notes)
-        }
+    suspend fun importLessonNotes(notes: List<LessonNoteEntity>): Int = userDatabase.withTransaction {
+        val dao = userDatabase.lessonNoteDao()
+        val existing = dao.getAll().map { it.lessonId }.toSet()
+        val fresh = notes.distinctBy { it.lessonId }.filterNot { it.lessonId in existing }
+        if (fresh.isNotEmpty()) dao.upsertAll(fresh)
+        fresh.size
     }
 
     fun observeDayNotes(studentId: String): Flow<Map<Long, String>> =

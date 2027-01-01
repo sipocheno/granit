@@ -29,6 +29,12 @@ interface StudentDao {
     @Query("DELETE FROM students WHERE providerId = :providerId")
     suspend fun deleteByProvider(providerId: String)
 
+    @Transaction
+    suspend fun replaceForProvider(providerId: String, items: List<StudentEntity>) {
+        deleteByProvider(providerId)
+        upsertAll(items)
+    }
+
     @Query("DELETE FROM students")
     suspend fun deleteAll()
 }
@@ -68,6 +74,12 @@ interface LessonDao {
         "SELECT * FROM lessons WHERE studentId = :studentId AND dateEpochDay = :dateEpochDay ORDER BY number ASC",
     )
     suspend fun getLessonsForDate(studentId: String, dateEpochDay: Long): List<LessonEntity>
+
+    @Query("SELECT id FROM lessons WHERE studentId = :studentId")
+    suspend fun getLessonIds(studentId: String): List<String>
+
+    @Query("SELECT * FROM lessons WHERE studentId = :studentId AND id IN (:lessonIds)")
+    suspend fun getLessonsByIds(studentId: String, lessonIds: List<String>): List<LessonEntity>
 
     @Query(
         "SELECT * FROM lessons WHERE studentId = :studentId AND dateEpochDay BETWEEN :fromEpochDay AND :toEpochDay ORDER BY dateEpochDay ASC, number ASC, startTimeMinutes ASC, subjectName ASC",
@@ -150,8 +162,16 @@ interface GradeDao {
         periodId: String?,
     ): Flow<List<GradeEntity>>
 
-    @Query("SELECT id FROM grades WHERE studentId = :studentId AND periodId = :periodId")
-    suspend fun getGradeIdsForPeriod(studentId: String, periodId: String): List<String>
+    @Query("SELECT * FROM grades WHERE studentId = :studentId AND subjectId = :subjectId AND dateEpochDay BETWEEN :fromEpochDay AND :toEpochDay ORDER BY dateEpochDay ASC, id ASC")
+    fun observeGradesForSubjectInRange(
+        studentId: String, subjectId: String, fromEpochDay: Long, toEpochDay: Long,
+    ): Flow<List<GradeEntity>>
+
+    @Query("SELECT id FROM grades WHERE studentId = :studentId")
+    suspend fun getGradeIds(studentId: String): List<String>
+
+    @Query("SELECT id FROM grades WHERE studentId = :studentId AND dateEpochDay BETWEEN :fromEpochDay AND :toEpochDay")
+    suspend fun getGradeIdsInRange(studentId: String, fromEpochDay: Long, toEpochDay: Long): List<String>
 
     @Query(
         "SELECT * FROM grades WHERE studentId = :studentId AND dateEpochDay BETWEEN :fromEpochDay AND :toEpochDay ORDER BY dateEpochDay ASC, id ASC",
@@ -192,6 +212,12 @@ interface GradeDao {
     suspend fun deleteYearlyFinalGrades(studentId: String)
 
     @Transaction
+    suspend fun replaceInRange(studentId: String, fromEpochDay: Long, toEpochDay: Long, items: List<GradeEntity>) {
+        deleteInRange(studentId, fromEpochDay, toEpochDay)
+        insertAll(items)
+    }
+
+    @Transaction
     suspend fun replaceForPeriod(studentId: String, periodId: String, items: List<GradeEntity>) {
         deleteForPeriod(studentId, periodId)
         insertAll(items)
@@ -225,6 +251,9 @@ interface GradeDao {
 
 @Dao
 interface HomeworkDao {
+    @Query("SELECT id FROM homeworks WHERE studentId = :studentId")
+    suspend fun getHomeworkIds(studentId: String): List<String>
+
     @Query(
         "SELECT * FROM homeworks WHERE studentId = :studentId ORDER BY dateEpochDay ASC, subjectName ASC",
     )

@@ -19,6 +19,9 @@ class InMemorySessionStorage : SessionStorage {
     override val sessionFlow: Flow<SessionCredentials?> = flow
     override suspend fun getSession(): SessionCredentials? = flow.value
     override suspend fun saveSession(session: SessionCredentials) { flow.value = session }
+    override suspend fun compareAndSet(expected: SessionCredentials?, replacement: SessionCredentials?): Boolean =
+        flow.compareAndSet(expected, replacement)
+
     override suspend fun updateSelectedStudent(studentId: String) {
         flow.value = flow.value?.copy(selectedStudentId = studentId)
     }

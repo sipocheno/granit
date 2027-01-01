@@ -7,6 +7,7 @@ import androidx.datastore.core.Serializer
 import androidx.datastore.dataStoreFile
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,19 +75,14 @@ class EncryptedSessionStore(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : SessionStorage {
 
-    @Volatile
-    private var keyInvalidated: Boolean = false
+    private val keyInvalidated = AtomicBoolean()
 
-    fun consumeKeyInvalidatedFlag(): Boolean {
-        val value = keyInvalidated
-        keyInvalidated = false
-        return value
-    }
+    fun consumeKeyInvalidatedFlag(): Boolean = keyInvalidated.getAndSet(false)
 
     private val dataStore: DataStore<StoredSessionPayload?> = DataStoreFactory.create(
         serializer = EncryptedSessionSerializer(
             cryptoManager = cryptoManager,
-            onKeyInvalidated = { keyInvalidated = true },
+            onKeyInvalidated = { keyInvalidated.set(true) },
         ),
         scope = scope,
         produceFile = { context.applicationContext.dataStoreFile(SESSION_FILE_NAME) },
@@ -100,6 +96,15 @@ class EncryptedSessionStore(
 
     override suspend fun saveSession(session: SessionCredentials) {
         dataStore.updateData { session.toPayload() }
+    }
+
+    override suspend fun compareAndSet(expected: SessionCredentials?, replacement: SessionCredentials?): Boolean {
+        var changed = false
+        dataStore.updateData { current ->
+            changed = current?.toDomain() == expected
+            if (changed) replacement?.toPayload() else current
+        }
+        return changed
     }
 
     override suspend fun updateSelectedStudent(studentId: String) {

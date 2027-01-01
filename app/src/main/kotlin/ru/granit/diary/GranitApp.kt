@@ -16,7 +16,7 @@ import ru.granit.diary.sync.SyncScheduler
 
 class GranitApp : Application() {
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val preferencesStore: UserPreferencesStore by inject()
     private val notificationHelper: NotificationHelper by inject()
 

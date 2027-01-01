@@ -102,10 +102,10 @@ fun AttachmentPreviewDialog(
                                 if (total <= 0) return@withContext Triple(null, 0, "PDF пуст")
                                 val safeIdx = pageIndex.coerceIn(0, total - 1)
                                 renderer.openPage(safeIdx).use { page ->
-                                    val scale = (1280f / page.width.coerceAtLeast(1)).coerceIn(1f, 3f)
+                                    val scale = (2048f / maxOf(page.width, page.height).coerceAtLeast(1)).coerceAtMost(3f)
                                     val bmp = createBitmap(
-                                        (page.width * scale).toInt(),
-                                        (page.height * scale).toInt(),
+                                        (page.width * scale).toInt().coerceAtLeast(1),
+                                        (page.height * scale).toInt().coerceAtLeast(1),
                                         Bitmap.Config.ARGB_8888,
                                     )
                                     bmp.eraseColor(android.graphics.Color.WHITE)
@@ -116,7 +116,14 @@ fun AttachmentPreviewDialog(
                         }
                     }
                     attachment.isImage -> {
-                        val bmp = BitmapFactory.decodeFile(attachment.localFile.absolutePath)
+                        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(attachment.localFile.absolutePath, options)
+                        val longest = maxOf(options.outWidth, options.outHeight)
+                        var sample = 1
+                        while (longest / sample > 2048) sample *= 2
+                        options.inJustDecodeBounds = false
+                        options.inSampleSize = sample
+                        val bmp = BitmapFactory.decodeFile(attachment.localFile.absolutePath, options)
                         if (bmp != null) Triple(bmp, 1, null) else Triple(null, 0, "Не удалось декодировать изображение")
                     }
                     else -> Triple(null, 0, "Встроенный просмотр доступен для PDF и изображений")

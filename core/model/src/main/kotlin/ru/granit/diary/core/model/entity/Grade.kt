@@ -68,3 +68,11 @@ data class FinalGrade(
     val estimateTypeCode: String? = null,
     val estimateTypeName: String? = null,
 )
+
+val FinalGrade.certificatePriority: Int
+    get() = when (estimateTypeCode) {
+        "3013" -> 0
+        "3012", "5544" -> 1
+        "3011" -> 2
+        else -> 3
+    }

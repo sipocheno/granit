@@ -47,7 +47,15 @@ data class PortalAuthConfig(
     val appSectionMarkers: Set<String> = emptySet(),
     val authCookieMarkers: Set<String> = emptySet(),
     val interactiveRedirectHosts: Set<String> = emptySet(),
-)
+) {
+    fun isPortalUrl(url: String): Boolean = runCatching {
+        val origin = java.net.URI(baseUrl)
+        val target = java.net.URI(url)
+        target.scheme.equals("https", true) && target.host != null && target.host.equals(origin.host, true) &&
+            target.userInfo == null && (if (target.port == -1) 443 else target.port) ==
+            (if (origin.port == -1) 443 else origin.port)
+    }.getOrDefault(false)
+}
 
 data class DownloadedFile(
     val fileName: String,
@@ -74,6 +82,8 @@ interface PortalAttachmentDownloader {
     suspend fun download(url: String, fallbackName: String): DiaryResult<DownloadedFile>
 }
 
+data class ValidatedSession(val session: SessionCredentials, val students: List<ru.granit.diary.core.model.entity.Student>)
+
 /**
  * Единая точка подключения портала (источник данных, загрузчик файлов, конфиг авторизации).
  * Для добавления нового портала (например, МЭШ или Дневник.ру) достаточно реализовать
@@ -84,6 +94,10 @@ interface PortalProvider {
     val remoteSource: DiaryRemoteSource
     val authConfig: PortalAuthConfig? get() = null
     val attachmentDownloader: PortalAttachmentDownloader? get() = null
+
+    /** Проверяет новый вход изолированно от действующей сессии. */
+    suspend fun validateSession(candidate: SessionCredentials): DiaryResult<ValidatedSession> =
+        DiaryResult.Failure(DiaryError.SessionExpired)
 }
 
 /**
@@ -94,7 +108,10 @@ class PortalRegistry(
     val defaultPortalId: String = PortalIds.SPB,
 ) {
     private val map: LinkedHashMap<String, PortalProvider> = LinkedHashMap<String, PortalProvider>().apply {
-        providers.forEach { put(it.descriptor.id, it) }
+        require(providers.isNotEmpty()) { "Нет зарегистрированных порталов" }
+        providers.forEach {
+            require(put(it.descriptor.id, it) == null) { "Повторный идентификатор портала" }
+        }
     }
 
     fun all(): List<PortalProvider> = map.values.toList()

@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +60,7 @@ fun GradesScreen(
     onOpenSubject: (subjectId: String, subjectName: String, periodId: String?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var isSearchVisible by remember { mutableStateOf(false) }
+    var isSearchVisible by rememberSaveable { mutableStateOf(false) }
     var showAllYearsMatrix by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -206,7 +207,7 @@ fun GradesScreen(
                                 )
                             }
                             val certResult = ru.granit.diary.core.model.calculator.HonorCertificateCalculator.evaluate(
-                                state.archiveFinalRows.associate { it.subjectName to it.finals },
+                                state.allArchiveFinalRows.associate { it.subjectName to it.finals },
                             )
                             if (certResult.status != ru.granit.diary.core.model.calculator.CertificateStatus.NO_DATA) {
                                 item(key = "honor_certificate") {
@@ -214,7 +215,7 @@ fun GradesScreen(
                                     HonorCertificateCard(
                                         result = certResult,
                                         yearLabel = ys?.let { "$it/${it + 1}" },
-                                        rows = state.archiveFinalRows,
+                                        rows = state.allArchiveFinalRows,
                                     )
                                 }
                             }

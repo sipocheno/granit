@@ -2,7 +2,6 @@ package ru.granit.diary.feature.diary
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,7 +63,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
@@ -77,7 +77,7 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.drop
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.granit.diary.R
 import ru.granit.diary.data.DateFormatting
@@ -124,9 +124,16 @@ fun DiaryScreen(
     }
     val liveNowTime by ru.granit.diary.data.AppClock.nowTime.collectAsStateWithLifecycle()
     val liveToday by ru.granit.diary.data.AppClock.today.collectAsStateWithLifecycle()
-    val pageDates = remember(state.showSunday, liveToday) {
-        val today = liveToday
-        val start = if (!state.showSunday && today.dayOfWeek == java.time.DayOfWeek.SUNDAY) {
+    var centerDate by remember { mutableStateOf(liveToday) }
+    LaunchedEffect(state.selectedDate) {
+        if (kotlin.math.abs(state.selectedDate.toEpochDay() - centerDate.toEpochDay()) > PAGER_CENTER_INDEX) {
+            centerDate = state.selectedDate
+        }
+    }
+    val showSunday = state.showSunday || state.selectedDate.dayOfWeek == java.time.DayOfWeek.SUNDAY
+    val pageDates = remember(showSunday, centerDate) {
+        val today = centerDate
+        val start = if (!showSunday && today.dayOfWeek == java.time.DayOfWeek.SUNDAY) {
             today.plusDays(1)
         } else {
             today
@@ -135,7 +142,7 @@ fun DiaryScreen(
         val before = ArrayDeque<LocalDate>()
         var cursor = start.minusDays(1)
         while (before.size < PAGER_CENTER_INDEX) {
-            if (state.showSunday || cursor.dayOfWeek != java.time.DayOfWeek.SUNDAY) {
+            if (showSunday || cursor.dayOfWeek != java.time.DayOfWeek.SUNDAY) {
                 before.addFirst(cursor)
             }
             cursor = cursor.minusDays(1)
@@ -144,7 +151,7 @@ fun DiaryScreen(
         list.add(start)
         cursor = start.plusDays(1)
         while (list.size < PAGER_TOTAL_PAGES) {
-            if (state.showSunday || cursor.dayOfWeek != java.time.DayOfWeek.SUNDAY) {
+            if (showSunday || cursor.dayOfWeek != java.time.DayOfWeek.SUNDAY) {
                 list.add(cursor)
             }
             cursor = cursor.plusDays(1)
@@ -154,21 +161,23 @@ fun DiaryScreen(
     val dateToPage = remember(pageDates) {
         pageDates.withIndex().associate { (idx, d) -> d to idx }
     }
+    val isWideScreen = ru.granit.diary.ui.theme.rememberIsWideWindow()
     val pagerState = rememberPagerState(
-        initialPage = PAGER_CENTER_INDEX,
+        initialPage = dateToPage[state.selectedDate] ?: PAGER_CENTER_INDEX,
         pageCount = { pageDates.size },
     )
-    val coroutineScope = rememberCoroutineScope()
     // Мгновенная подсветка выбранного дня в полосе сверху без ожидания settledPage.
     val visibleDate = pageDates.getOrNull(pagerState.currentPage) ?: state.selectedDate
 
     // Синхронизация свайпа ленты уроков → выбранной даты во ViewModel (только после остановки, чтобы не спамить запросами)
+    val selectedDate by androidx.compose.runtime.rememberUpdatedState(state.selectedDate)
     LaunchedEffect(pagerState, pageDates) {
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
+            .drop(1)
             .collect { page ->
                 val date = pageDates.getOrNull(page) ?: return@collect
-                if (date != state.selectedDate) {
+                if (date != selectedDate) {
                     viewModel.selectDate(date)
                 }
             }
@@ -177,8 +186,8 @@ fun DiaryScreen(
     // Синхронизация внешнего изменения даты (кнопки «Сегодня» / «Показать завтра») → позиции пейджера
     LaunchedEffect(state.selectedDate, dateToPage) {
         val targetPage = dateToPage[state.selectedDate] ?: return@LaunchedEffect
-        if (!pagerState.isScrollInProgress && pagerState.currentPage != targetPage) {
-            pagerState.animateScrollToPage(targetPage)
+        if (pagerState.currentPage != targetPage) {
+            pagerState.scrollToPage(targetPage)
         }
     }
 
@@ -391,16 +400,16 @@ fun DiaryScreen(
                 dates = weekDates,
                 selectedDate = visibleDate,
                 today = state.today,
-                onSelectDate = { date ->
-                    viewModel.selectDate(date)
-                    val targetPage = dateToPage[date]
-                    if (targetPage != null) {
-                        coroutineScope.launch { pagerState.animateScrollToPage(targetPage) }
-                    }
-                },
+                onSelectDate = viewModel::selectDate,
                 primaryDotDates = gradeDates,
                 secondaryDotDates = hwDates,
             )
+
+            if (state.showTomorrowSuggestion) {
+                TextButton(onClick = viewModel::jumpToNextSchoolDay) {
+                    Text(stringResource(R.string.diary_next_school_day))
+                }
+            }
 
             StatusBanner(
                 error = state.syncError,
@@ -491,8 +500,8 @@ fun DiaryScreen(
                 onRefresh = viewModel::refresh,
                 modifier = Modifier.weight(1f),
             ) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val isWide = maxWidth >= 840.dp
+                Box(modifier = Modifier.fillMaxSize()) {
+                    val isWide = isWideScreen
                     Row(modifier = Modifier.fillMaxSize()) {
                         HorizontalPager(
                             state = pagerState,
@@ -636,6 +645,7 @@ fun DiaryScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
                                             .padding(20.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
@@ -735,7 +745,6 @@ fun DiaryScreen(
         }
     }
 
-    val isWideScreen = ru.granit.diary.ui.theme.rememberIsWideWindow()
     if (!isWideScreen) {
         state.selectedLesson?.let { lesson ->
             LessonDetailsSheet(
@@ -756,10 +765,14 @@ fun DiaryScreen(
         }
     }
 
-    if (state.isSearchOpen) {
+    val search by viewModel.searchState.collectAsStateWithLifecycle()
+    if (search.isOpen && search.studentId == state.activeStudentId) {
         DiarySearchSheet(
-            query = state.searchQuery,
-            results = state.searchResults,
+            resultQuery = search.query,
+            isSearching = search.isSearching,
+            searchFailed = search.failed,
+            onRetry = viewModel::retrySearch,
+            results = search.results,
             onQueryChange = viewModel::updateSearchQuery,
             onSelectHit = { hit ->
                 if (!hit.lessonId.isNullOrBlank() && hit.date != null) {

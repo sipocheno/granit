@@ -2,6 +2,8 @@ package ru.granit.diary.feature.analytics
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -147,6 +149,7 @@ internal fun ActivityHeatmapCard(activity: List<DailyActivityPoint>) {
     val palette = LocalGradePalette.current
     var mode by remember { mutableStateOf(HeatmapMode.GRADES) }
     val activityByDate = remember(activity) { activity.associateBy { it.date } }
+    val lastDay = if (activity.any { it.date.dayOfWeek == java.time.DayOfWeek.SUNDAY }) 6 else 5
     val startMonday = remember(activity) {
         val minDate = activity.minOf { it.date }
         DateFormatting.mondayOf(minDate)
@@ -185,7 +188,7 @@ internal fun ActivityHeatmapCard(activity: List<DailyActivityPoint>) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items(weeks, key = { it.toEpochDay() }) { monday ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (dayOffset in 0..5) {
+                    for (dayOffset in 0..lastDay) {
                         val date = monday.plusDays(dayOffset.toLong())
                         val pt = activityByDate[date]
                         val value = when (mode) {
@@ -203,7 +206,8 @@ internal fun ActivityHeatmapCard(activity: List<DailyActivityPoint>) {
                         }
                         Box(
                             modifier = Modifier
-                                .size(14.dp)
+                                .size(32.dp)
+                                .semantics { contentDescription = "${DateFormatting.weekdayAndDate(date)}, ${mode.label}: $value" }
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(cellColor)
                                 .then(

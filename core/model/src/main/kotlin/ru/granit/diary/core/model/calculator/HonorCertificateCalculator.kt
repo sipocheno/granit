@@ -1,6 +1,7 @@
 package ru.granit.diary.core.model.calculator
 
 import ru.granit.diary.core.model.entity.FinalGrade
+import ru.granit.diary.core.model.entity.certificatePriority
 
 enum class CertificateStatus {
     RED_EXCELLENT,   // Все итоговые «5» (аттестат с отличием)
@@ -41,7 +42,7 @@ object HonorCertificateCalculator {
         for ((subjectName, list) in finalsBySubject) {
             val best = list
                 .filter { it.value != null }
-                .minByOrNull { codePriorityForCertificate(it.estimateTypeCode) }
+                .minByOrNull { it.certificatePriority }
                 ?: continue
             when (best.value) {
                 5 -> fives++
@@ -85,10 +86,4 @@ object HonorCertificateCalculator {
         )
     }
 
-    private fun codePriorityForCertificate(code: String?): Int = when (code) {
-        "3013" -> 0 // Итоговая в аттестат
-        "3012", "5544" -> 1 // Экзамен
-        "3011" -> 2 // Годовая
-        else -> 3
-    }
 }

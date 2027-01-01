@@ -27,6 +27,9 @@ class ConfigExchangeAndNotesTest {
         assertEquals(15, parsed.customBreakDurationMinutes)
 
         assertTrue(ConfigExchangeHelper.parseConfig("{broken json").isFailure)
+        assertTrue(ConfigExchangeHelper.parseConfig("{}").isFailure)
+        assertTrue(ConfigQrHelper.decodePayload("{}").isFailure)
+        assertTrue(ConfigExchangeHelper.parseConfig(raw.replace("1,", "99,")).isFailure)
     }
 
     @Test

@@ -42,6 +42,10 @@ internal class NotificationSettingsCoordinator(
         preferencesStore.setNotificationsEnabled(enabled)
         val interval = preferencesStore.getPreferences().syncIntervalMinutes
         SyncScheduler.schedule(appContext, enabled = enabled, intervalMinutes = interval)
+        val prefs = preferencesStore.getPreferences()
+        EveningDigestScheduler.schedule(appContext, enabled && prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
+        LessonAlarmScheduler.scheduleNext(appContext)
+        if (!enabled) NotificationHelper(appContext).cancelLessonTimerNotification()
     }
 
     suspend fun setSyncIntervalMinutes(minutes: Int) {
@@ -53,13 +57,13 @@ internal class NotificationSettingsCoordinator(
     suspend fun setEveningDigest(enabled: Boolean, minutes: Int? = null) {
         preferencesStore.setEveningDigest(enabled, minutes)
         val prefs = preferencesStore.getPreferences()
-        EveningDigestScheduler.schedule(appContext, prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
+        EveningDigestScheduler.schedule(appContext, prefs.notificationsEnabled && prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
     }
 
     suspend fun setLessonTimerAccentArgb(argb: Int) {
         preferencesStore.setLessonTimerAccentArgb(argb)
         val prefs = preferencesStore.getPreferences()
-        if (prefs.liveLessonTimerEnabled) {
+        if (prefs.liveLessonTimerEnabled && prefs.notificationsEnabled) {
             val snap = WidgetDataReader.loadNextLesson()
             val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
             if (snap.isInProgress || progress != null) {
@@ -71,21 +75,13 @@ internal class NotificationSettingsCoordinator(
     suspend fun setLiveLessonTimer(enabled: Boolean): String? {
         preferencesStore.setLiveLessonTimerEnabled(enabled)
         val helper = NotificationHelper(appContext)
-        return if (enabled) {
-            val snap = WidgetDataReader.loadNextLesson()
-            val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
-            val msg = if (snap.isInProgress || progress != null) {
-                val accent = preferencesStore.getPreferences().lessonTimerAccentArgb
-                helper.updateLessonTimerNotification(snap, progress, accent)
-                null
-            } else {
-                helper.cancelLessonTimerNotification()
-                "Таймер включён — появится во время урока"
-            }
-            LessonAlarmScheduler.scheduleNext(appContext)
-            msg
+        LessonAlarmScheduler.scheduleNext(appContext)
+        LessonAlarmScheduler.refreshTimerIfNeeded(appContext, helper)
+        return if (enabled && preferencesStore.getPreferences().notificationsEnabled &&
+            !WidgetDataReader.loadNextLesson().isInProgress
+        ) {
+            "Таймер включён — появится во время урока"
         } else {
-            helper.cancelLessonTimerNotification()
             null
         }
     }

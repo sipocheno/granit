@@ -124,15 +124,13 @@ fun HomeworkScreen(
     var showShareSheet by remember { mutableStateOf(false) }
     var showArchiveSheet by remember { mutableStateOf(false) }
     var seriesDeleteCandidate by remember { mutableStateOf<Homework?>(null) }
-    var photoTargetHomeworkId by remember { mutableStateOf<String?>(null) }
+    var photoTargetHomeworkId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
+    val undoLabel = stringResource(R.string.action_undo)
     LaunchedEffect(state.deletedHomeworkNotice) {
         val msg = state.deletedHomeworkNotice ?: return@LaunchedEffect
-        val res = snackbarHostState.showSnackbar(message = msg, actionLabel = "Отменить")
-        if (res == SnackbarResult.ActionPerformed) {
-            viewModel.undoDeletePersonalHomework()
-        }
-        viewModel.consumeDeletedNotice()
+        val res = snackbarHostState.showSnackbar(message = msg, actionLabel = undoLabel)
+        viewModel.finishDeletion(res == SnackbarResult.ActionPerformed)
     }
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),

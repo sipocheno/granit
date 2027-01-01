@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
-import java.time.LocalDate
+import java.util.UUID
 import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 
 /**
@@ -23,10 +23,17 @@ object NotesMarkdownExporter {
             nonEmpty.forEach { note ->
                 appendLine("## ${note.lessonId}")
                 appendLine()
-                appendLine(note.text.trim())
+                note.text.trim().lineSequence().forEach { line ->
+                    if (line.startsWith("## ") || line.trim() == "---" ||
+                        line.trimStart().startsWith("> Напоминание:") ||
+                        line.startsWith("<!-- granit-reminder:") || line.startsWith("\\")
+                    ) append('\\')
+                    appendLine(line)
+                }
                 note.reminderAtEpochMillis?.let {
                     appendLine()
                     appendLine("> Напоминание: ${DateFormatting.formatEpochMillisTime(it)}")
+                    appendLine("<!-- granit-reminder:$it -->")
                 }
                 appendLine()
                 appendLine("---")
@@ -37,7 +44,7 @@ object NotesMarkdownExporter {
 
     fun exportToFile(context: Context, notes: Map<String, LessonNoteEntity>): ExportedFile {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_notes_${AppClock.today.value}.md")
+        val file = File(dir, "granit_notes_${AppClock.today.value}_${UUID.randomUUID()}.md")
         file.writeText(buildMarkdown(notes), Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
         return ExportManager.exportedFromUri(file, uri, "text/markdown", "Заметки (Markdown)")
@@ -50,12 +57,13 @@ object NotesMarkdownExporter {
         val result = mutableListOf<LessonNoteEntity>()
         var currentLessonId: String? = null
         val buffer = mutableListOf<String>()
+        var reminder: Long? = null
 
         fun flush() {
             val id = currentLessonId?.trim()?.takeIf { it.isNotBlank() } ?: return
             val cleaned = buffer
                 .dropLastWhile { it.isBlank() || it.trim() == "---" }
-                .filterNot { it.trimStart().startsWith("> Напоминание:") }
+                .map { it.removePrefix("\\") }
                 .joinToString("\n")
                 .trim()
             if (cleaned.isNotBlank()) {
@@ -63,11 +71,12 @@ object NotesMarkdownExporter {
                     lessonId = id,
                     text = cleaned,
                     updatedAtEpochMillis = nowEpochMillis,
-                    reminderAtEpochMillis = null,
+                    reminderAtEpochMillis = reminder,
                 )
             }
             buffer.clear()
             currentLessonId = null
+            reminder = null
         }
 
         rawMarkdown.lineSequence().forEach { line ->
@@ -77,7 +86,12 @@ object NotesMarkdownExporter {
             } else if (line.trim() == "---") {
                 flush()
             } else if (currentLessonId != null) {
-                buffer += line
+                when {
+                    line.startsWith("<!-- granit-reminder:") && line.endsWith(" -->") -> {
+                        reminder = line.removePrefix("<!-- granit-reminder:").removeSuffix(" -->").toLongOrNull()
+                    }
+                    !line.trimStart().startsWith("> Напоминание:") -> buffer += line
+                }
             }
         }
         flush()
@@ -85,8 +99,7 @@ object NotesMarkdownExporter {
     }
 
     fun readFromUri(context: Context, uri: Uri): Result<List<LessonNoteEntity>> = runCatching {
-        val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            ?: error("Пустой файл")
+        val text = FileSaveHelper.readText(context, uri, 16 * 1024 * 1024)
         parseMarkdown(text)
     }
 }

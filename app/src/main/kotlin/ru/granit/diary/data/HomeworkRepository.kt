@@ -1,5 +1,6 @@
 package ru.granit.diary.data
 
+import androidx.room.withTransaction
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -10,8 +11,14 @@ import ru.granit.diary.core.model.entity.Homework
 import ru.granit.diary.core.storage.db.DiaryDatabase
 import ru.granit.diary.core.storage.db.UserDatabase
 import ru.granit.diary.core.storage.db.entity.HomeworkCheckEntity
+import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
 import ru.granit.diary.core.storage.db.entity.PersonalHomeworkEntity
 import ru.granit.diary.core.storage.db.mapper.toDomain
+
+data class DeletedHomework(
+    val task: PersonalHomeworkEntity,
+    val attachments: List<PersonalAttachmentEntity>,
+)
 
 /**
  * Работа с объединённым потоком портальных и личных домашних заданий + галочек выполнения.
@@ -37,7 +44,7 @@ internal class HomeworkRepository(
     suspend fun getHomeworksForDate(studentId: String, date: LocalDate): List<Homework> {
         val day = date.toEpochDay()
         val portal = database.homeworkDao().getHomeworksSnapshot(studentId, day, day)
-        val personal = userDatabase.userHomeworkDao().getAllPersonalHomeworks(studentId).filter { it.dateEpochDay == day }
+        val personal = userDatabase.userHomeworkDao().getPersonalHomeworksForDate(studentId, day)
         val checks = userDatabase.userHomeworkDao().getAllChecks().associate { it.homeworkId to it.isCompleted }
         val combined = portal.map { it.toDomain(checks[it.id] == true) } +
             personal.map { it.toDomain(checks[it.id] == true) }
@@ -88,35 +95,31 @@ internal class HomeworkRepository(
         isInProgress: Boolean,
         isHighPriority: Boolean,
     ) {
-        userDatabase.userHomeworkDao().upsertPersonalHomework(
-            PersonalHomeworkEntity(
-                id = homework.id,
-                studentId = studentId,
-                subjectId = homework.subjectId,
-                subjectName = homework.subjectName,
-                dateEpochDay = homework.date.toEpochDay(),
-                text = homework.text,
-                createdAtEpochMillis = System.currentTimeMillis(),
-                isInProgress = isInProgress,
-                isHighPriority = isHighPriority,
-                seriesId = homework.seriesId,
-            ),
-        )
+        userDatabase.userHomeworkDao().updatePersonalStatus(homework.id, studentId, isInProgress, isHighPriority)
     }
 
     suspend fun movePersonalToDate(homeworkId: String, newDate: LocalDate) {
         userDatabase.userHomeworkDao().movePersonalHomeworkDate(homeworkId, newDate.toEpochDay())
     }
 
-    suspend fun deletePersonal(homeworkId: String) {
-        userDatabase.userHomeworkDao().deletePersonalHomework(homeworkId)
+    suspend fun deletePersonal(homeworkId: String): DeletedHomework? = userDatabase.withTransaction {
+        val dao = userDatabase.userHomeworkDao()
+        val task = dao.getPersonalHomework(homeworkId) ?: return@withTransaction null
+        val attachments = attachmentsRepository.getForOwner("homework", homeworkId)
+        dao.deletePersonalHomework(homeworkId)
         attachmentsRepository.deleteForOwner("homework", homeworkId)
+        DeletedHomework(task, attachments)
     }
 
-    suspend fun deletePersonalSeries(seriesId: String): Int {
+    suspend fun restorePersonal(snapshot: DeletedHomework) = userDatabase.withTransaction {
+        userDatabase.userHomeworkDao().insertPersonalHomework(snapshot.task)
+        snapshot.attachments.forEach { attachmentsRepository.restore(it) }
+    }
+
+    suspend fun deletePersonalSeries(seriesId: String): Int = userDatabase.withTransaction {
         val items = userDatabase.userHomeworkDao().getPersonalHomeworksBySeries(seriesId)
         items.forEach { attachmentsRepository.deleteForOwner("homework", it.id) }
         userDatabase.userHomeworkDao().deletePersonalHomeworkSeries(seriesId)
-        return items.size
+        items.size
     }
 }

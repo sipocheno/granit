@@ -12,7 +12,6 @@ import androidx.glance.GlanceTheme
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
@@ -148,6 +147,6 @@ class NextLessonWidget : GlanceAppWidget() {
     }
 }
 
-class NextLessonWidgetReceiver : GlanceAppWidgetReceiver() {
+class NextLessonWidgetReceiver : LessonWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = NextLessonWidget()
 }

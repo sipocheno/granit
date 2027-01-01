@@ -98,6 +98,10 @@ internal fun BackupAndExportSection(
         ) {
             Text("QR-код конфига звонков и весов", modifier = Modifier.fillMaxWidth())
         }
+        Text(
+            text = stringResource(R.string.settings_backup_scope),
+            style = MaterialTheme.typography.bodySmall.tabular(),
+        )
         ExportActionRow(
             label = stringResource(R.string.settings_export_backup),
             loading = false,

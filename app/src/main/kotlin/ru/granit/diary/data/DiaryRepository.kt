@@ -1,9 +1,16 @@
 package ru.granit.diary.data
 
+import androidx.room.withTransaction
+import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +33,7 @@ import ru.granit.diary.core.model.contract.PortalDescriptor
 import ru.granit.diary.core.model.contract.PortalRegistry
 import ru.granit.diary.core.model.contract.SessionCredentials
 import ru.granit.diary.core.model.contract.SessionStorage
+import ru.granit.diary.core.model.contract.map
 import ru.granit.diary.core.model.entity.BellPresets
 import ru.granit.diary.core.model.entity.BellProfile
 import ru.granit.diary.core.model.entity.FinalGrade
@@ -147,7 +155,7 @@ interface DiaryRepository {
     suspend fun getLessonsInRange(studentId: String, from: LocalDate, to: LocalDate): List<Lesson>
     suspend fun getHomeworksForDate(studentId: String, date: LocalDate): List<Homework>
     suspend fun getNotesWithReminders(): List<LessonNoteEntity>
-    suspend fun saveSession(session: SessionCredentials)
+    suspend fun authenticate(session: SessionCredentials): DiaryResult<List<Student>>
     suspend fun selectStudent(studentId: String)
     suspend fun clearSessionAndCache()
     suspend fun clearCacheOnly()
@@ -164,10 +172,12 @@ interface DiaryRepository {
 
     suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean)
     suspend fun setGradeWeightOverride(gradeId: String, weight: Double)
+    suspend fun setGradeWeightOverrides(gradeIds: Set<String>, weight: Double)
     suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long? = null)
     suspend fun saveDayNote(studentId: String, date: LocalDate, text: String)
     suspend fun saveGradeNote(gradeId: String, text: String)
-    suspend fun importLessonNotes(notes: List<LessonNoteEntity>)
+    suspend fun getLessonNotesForStudent(studentId: String): Map<String, LessonNoteEntity>
+    suspend fun importLessonNotes(notes: List<LessonNoteEntity>): Int
     suspend fun addPersonalAttachment(ownerKind: String, ownerId: String, localPath: String, displayName: String)
     suspend fun restorePersonalAttachment(entity: PersonalAttachmentEntity)
     suspend fun getAttachmentsForOwner(ownerKind: String, ownerId: String): List<PersonalAttachmentEntity>
@@ -176,9 +186,14 @@ interface DiaryRepository {
     suspend fun setBellProfileForDate(date: LocalDate, profileId: String?, studentId: String? = null)
     suspend fun movePersonalHomeworkToDate(homeworkId: String, newDate: LocalDate)
     suspend fun buildDiagnosticReport(studentId: String?): String
-    suspend fun exportBackupJson(studentId: String): String
-    suspend fun importBackupJson(studentId: String, rawJson: String): Result<Int>
-    suspend fun searchLocal(studentId: String, query: String): List<DiarySearchHit>
+    suspend fun exportBackupJson(studentId: String, includePhotos: Boolean = false): String
+    suspend fun importBackupJson(
+        studentId: String,
+        rawJson: String,
+        stagedPhotos: Map<String, File> = emptyMap(),
+        photoDir: File? = null,
+    ): Result<BackupImportResult>
+    suspend fun loadSearchIndex(studentId: String): DiarySearchIndex
     suspend fun addPersonalHomework(
         studentId: String,
         subjectId: String,
@@ -191,13 +206,18 @@ interface DiaryRepository {
         seriesId: String? = null,
     )
 
+    suspend fun addPersonalHomeworkSeries(
+        studentId: String, subjectId: String, subjectName: String, dates: List<LocalDate>, text: String,
+    )
+
     suspend fun updatePersonalHomeworkStatus(
         studentId: String,
         homework: Homework,
         isInProgress: Boolean,
         isHighPriority: Boolean,
     )
-    suspend fun deletePersonalHomework(homeworkId: String)
+    suspend fun deletePersonalHomework(homeworkId: String): DeletedHomework?
+    suspend fun restorePersonalHomework(snapshot: DeletedHomework)
     suspend fun deletePersonalHomeworkSeries(seriesId: String): Int
 }
 
@@ -214,6 +234,28 @@ class DiaryRepositoryImpl(
     private val preferencesStore: UserPreferencesStore,
     private val portalRegistry: PortalRegistry,
 ) : DiaryRepository {
+
+    private val syncMutex = Mutex()
+    private val bootstrapMutex = Mutex()
+    @Volatile
+    private var runningSync: Job? = null
+    @Volatile
+    private var sessionGeneration = 0L
+
+    private suspend fun <T> syncOperation(stale: T, operation: suspend () -> T): T {
+        val generation = sessionGeneration
+        return syncMutex.withLock {
+            if (generation != sessionGeneration || sessionStorage.getSession() == null) return@withLock stale
+            coroutineScope {
+                runningSync = coroutineContext.job
+                try {
+                    operation()
+                } finally {
+                    runningSync = null
+                }
+            }
+        }
+    }
 
     private val notesRepository = LessonNotesRepository(userDatabase)
     private val attachmentsRepository = AttachmentsRepository(userDatabase)
@@ -270,7 +312,7 @@ class DiaryRepositoryImpl(
             val filtered = if (activeProviderId != null) {
                 list.filter { it.providerId == activeProviderId }
             } else {
-                list
+                emptyList()
             }
             filtered.map { it.toDomain() }
         }
@@ -316,37 +358,8 @@ class DiaryRepositoryImpl(
             }
             .distinctUntilChanged()
 
-    override fun observeLessonsForDate(studentId: String, date: LocalDate): Flow<List<Lesson>> {
-        val epochDay = date.toEpochDay()
-        val settingsTriple = combine(
-            observeGradeWeightOverrides(),
-            observeLessonPrefsSlice(),
-            observeBellProfileDates(studentId),
-        ) { w, p, bd -> Triple(w, p, bd) }
-
-        return combine(
-            database.lessonDao().observeLessonsForDate(studentId, epochDay),
-            database.gradeDao().observeGradesInRange(studentId, epochDay, epochDay),
-            database.homeworkDao().observeHomeworksInRange(studentId, epochDay, epochDay),
-            userDatabase.userHomeworkDao().observeChecks(),
-            settingsTriple,
-        ) { lessons, grades, homeworks, checks, (overrides, prefs, bellDates) ->
-            val checkMap = checks.associate { it.homeworkId to it.isCompleted }
-            val hwByLesson = homeworks.filter { it.lessonId != null }.associateBy { it.lessonId }
-            val hwBySubject = homeworks.associateBy { it.subjectId }
-            val mapped = lessons.map { lesson ->
-                val lessonGrades = grades
-                    .filter { it.lessonId == lesson.id || (it.lessonId == null && it.subjectId == lesson.subjectId) }
-                    .map { g -> g.toDomain().applyWeights(overrides, prefs.workTypeWeights) }
-                val matchedHw = hwByLesson[lesson.id] ?: hwBySubject[lesson.subjectId]
-                lesson.toDomain(
-                    grades = lessonGrades,
-                    homework = matchedHw?.toDomain(isCompleted = checkMap[matchedHw.id] == true),
-                )
-            }
-            applyBellTiming(mapped, prefs.customBellsEnabled, prefs.customBells, prefs.bellProfiles, bellDates, prefs.saturdayProfileId)
-        }.flowOn(Dispatchers.Default)
-    }
+    override fun observeLessonsForDate(studentId: String, date: LocalDate): Flow<List<Lesson>> =
+        observeLessonsInRange(studentId, date, date)
 
     override fun observeLessonsInRange(
         studentId: String,
@@ -369,17 +382,18 @@ class DiaryRepositoryImpl(
             settingsTriple,
         ) { lessons, grades, homeworks, checks, (overrides, prefs, bellDates) ->
             val checkMap = checks.associate { it.homeworkId to it.isCompleted }
-            val gradesByDaySubject = grades.groupBy { it.dateEpochDay to it.subjectId }
-            val gradesByLesson = grades.filter { it.lessonId != null }.groupBy { it.lessonId }
-            val hwByLesson = homeworks.filter { it.lessonId != null }.associateBy { it.lessonId }
-            val hwByDaySubject = homeworks.associateBy { it.dateEpochDay to it.subjectId }
-
+            val uniqueLessons = lessons.groupBy { it.dateEpochDay to it.subjectId }
+                .mapValues { (_, entries) -> entries.singleOrNull()?.id }
+            val gradesByLesson = grades.groupBy {
+                it.lessonId ?: uniqueLessons[it.dateEpochDay to it.subjectId]
+            }
+            val homeworkByLesson = homeworks.groupBy {
+                it.lessonId ?: uniqueLessons[it.dateEpochDay to it.subjectId]
+            }
             val mapped = lessons.map { lesson ->
-                val lessonGrades = (gradesByLesson[lesson.id]
-                    ?: gradesByDaySubject[lesson.dateEpochDay to lesson.subjectId].orEmpty())
-                    .map { g -> g.toDomain().applyWeights(overrides, prefs.workTypeWeights) }
-                val matchedHw = hwByLesson[lesson.id]
-                    ?: hwByDaySubject[lesson.dateEpochDay to lesson.subjectId]
+                val lessonGrades = gradesByLesson[lesson.id].orEmpty()
+                    .map { it.toDomain().applyWeights(overrides, prefs.workTypeWeights) }
+                val matchedHw = homeworkByLesson[lesson.id]?.firstOrNull()
                 lesson.toDomain(
                     grades = lessonGrades,
                     homework = matchedHw?.toDomain(isCompleted = checkMap[matchedHw.id] == true),
@@ -484,11 +498,11 @@ class DiaryRepositoryImpl(
         to: LocalDate,
     ): Flow<List<Grade>> =
         combine(
-            database.gradeDao().observeGradesInRange(studentId, from.toEpochDay(), to.toEpochDay()),
+            database.gradeDao().observeGradesForSubjectInRange(studentId, subjectId, from.toEpochDay(), to.toEpochDay()),
             observeGradeWeightOverrides(),
             observeWorkTypeWeights(),
         ) { list, overrides, typeWeights ->
-            list.filter { it.subjectId == subjectId }.map { it.toDomain().applyWeights(overrides, typeWeights) }
+            list.map { it.toDomain().applyWeights(overrides, typeWeights) }
         }.flowOn(Dispatchers.Default)
 
     override fun observeFinalGrades(studentId: String, periodId: String): Flow<List<FinalGrade>> =
@@ -528,8 +542,39 @@ class DiaryRepositoryImpl(
     override suspend fun getNotesWithReminders(): List<LessonNoteEntity> =
         notesRepository.getNotesWithReminders()
 
-    override suspend fun saveSession(session: SessionCredentials) {
-        sessionStorage.saveSession(session)
+    override suspend fun authenticate(session: SessionCredentials): DiaryResult<List<Student>> {
+        val provider = portalRegistry.get(session.resolvedProviderId)
+            ?: return DiaryResult.Failure(DiaryError.SessionExpired)
+        val generation = sessionGeneration
+        val validated = if (session.isDemoMode) {
+            provider.remoteSource.fetchStudents().map { ru.granit.diary.core.model.contract.ValidatedSession(session, it) }
+        } else {
+            provider.validateSession(session)
+        }
+        if (validated is DiaryResult.Failure) return validated
+        val verified = requireNotNull(validated.getOrNull())
+        val students = verified.students
+        if (students.isEmpty() || session.selectedStudentId?.let { id -> students.none { it.id == id } } == true) {
+            return DiaryResult.Failure(DiaryError.SessionExpired)
+        }
+        if (generation != sessionGeneration) return DiaryResult.Failure(DiaryError.SessionExpired)
+        runningSync?.cancel()
+        return syncMutex.withLock {
+            if (generation != sessionGeneration) return@withLock DiaryResult.Failure(DiaryError.SessionExpired)
+            val previous = sessionStorage.getSession()
+            val oldIds = database.studentDao().getStudents().map { it.id }.toSet()
+            if (previous?.resolvedProviderId != session.resolvedProviderId || students.map { it.id }.toSet() != oldIds) {
+                database.clearCachedPortalData()
+            }
+            sessionGeneration++
+            lastBootstrappedStudentId = null
+            _selectedPeriodId.value = null
+            database.studentDao().replaceForProvider(provider.descriptor.id, students.map { it.toEntity() })
+            if (!sessionStorage.compareAndSet(previous, verified.session)) {
+                return@withLock DiaryResult.Failure(DiaryError.SessionExpired)
+            }
+            DiaryResult.Success(students)
+        }
     }
 
     override suspend fun selectStudent(studentId: String) {
@@ -538,26 +583,37 @@ class DiaryRepositoryImpl(
     }
 
     override suspend fun clearSessionAndCache() {
-        lastBootstrappedStudentId = null
-        lastBootstrapAtMillis = 0L
-        database.clearCachedPortalData()
-        sessionStorage.clearSession()
+        sessionGeneration++
+        runningSync?.cancel()
+        syncMutex.withLock {
+            sessionStorage.clearSession()
+            clearCache()
+        }
     }
 
     override suspend fun clearCacheOnly() {
+        sessionGeneration++
+        runningSync?.cancel()
+        syncMutex.withLock { clearCache() }
+    }
+
+    private suspend fun clearCache() {
         lastBootstrappedStudentId = null
         lastBootstrapAtMillis = 0L
+        _selectedPeriodId.value = null
         database.clearCachedPortalData()
     }
 
-    override suspend fun syncStudents(): DiaryResult<List<Student>> {
+    override suspend fun syncStudents(): DiaryResult<List<Student>> =
+        syncOperation(DiaryResult.Failure(DiaryError.SessionExpired)) { fetchStudents() }
+
+    private suspend fun fetchStudents(): DiaryResult<List<Student>> {
         val provider = activeProvider()
         val result = provider.remoteSource.fetchStudents()
         when (result) {
             is DiaryResult.Success -> {
                 if (result.data.isNotEmpty()) {
-                    database.studentDao().deleteByProvider(provider.descriptor.id)
-                    database.studentDao().upsertAll(result.data.map { it.toEntity() })
+                    database.studentDao().replaceForProvider(provider.descriptor.id, result.data.map { it.toEntity() })
                 }
                 recordSyncSuccess()
             }
@@ -566,7 +622,10 @@ class DiaryRepositoryImpl(
         return result
     }
 
-    override suspend fun syncTeachers(studentId: String, force: Boolean): DiaryResult<List<Teacher>> {
+    override suspend fun syncTeachers(studentId: String, force: Boolean): DiaryResult<List<Teacher>> =
+        syncOperation(DiaryResult.Failure(DiaryError.SessionExpired)) { fetchTeachers(studentId, force) }
+
+    private suspend fun fetchTeachers(studentId: String, force: Boolean): DiaryResult<List<Teacher>> {
         val provider = activeProvider()
         if (!provider.descriptor.capabilities.supportsTeachers) return DiaryResult.Success(emptyList())
         val key = "teachers:$studentId"
@@ -590,7 +649,10 @@ class DiaryRepositoryImpl(
         return result
     }
 
-    override suspend fun syncPeriods(studentId: String, force: Boolean): DiaryResult<List<Period>> {
+    override suspend fun syncPeriods(studentId: String, force: Boolean): DiaryResult<List<Period>> =
+        syncOperation(DiaryResult.Failure(DiaryError.SessionExpired)) { fetchPeriods(studentId, force) }
+
+    private suspend fun fetchPeriods(studentId: String, force: Boolean): DiaryResult<List<Period>> {
         val key = "periods:$studentId"
         if (!force && isFresh(key, TTL_PERIODS_MS)) {
             val cached = database.periodDao().getPeriods(studentId)
@@ -610,7 +672,10 @@ class DiaryRepositoryImpl(
         return result
     }
 
-    override suspend fun syncWeek(
+    override suspend fun syncWeek(studentId: String, weekStart: LocalDate, force: Boolean, detectChanges: Boolean): SyncWeekResult =
+        syncOperation(SyncWeekResult(DiaryError.SessionExpired)) { fetchWeek(studentId, weekStart, force, detectChanges) }
+
+    private suspend fun fetchWeek(
         studentId: String,
         weekStart: LocalDate,
         force: Boolean,
@@ -623,7 +688,10 @@ class DiaryRepositoryImpl(
         detectChangesEnabled = detectChanges,
     )
 
-    override suspend fun syncGrades(
+    override suspend fun syncGrades(studentId: String, period: Period, detectNewGrades: Boolean, force: Boolean): SyncGradesResult =
+        syncOperation(SyncGradesResult(DiaryError.SessionExpired, emptyList())) { fetchGrades(studentId, period, detectNewGrades, force) }
+
+    private suspend fun fetchGrades(
         studentId: String,
         period: Period,
         detectNewGrades: Boolean,
@@ -636,7 +704,10 @@ class DiaryRepositoryImpl(
         force = force,
     )
 
-    override suspend fun syncYearlyFinalGrades(
+    override suspend fun syncYearlyFinalGrades(studentId: String, force: Boolean): DiaryResult<List<FinalGrade>> =
+        syncOperation(DiaryResult.Failure(DiaryError.SessionExpired)) { fetchYearlyFinalGrades(studentId, force) }
+
+    private suspend fun fetchYearlyFinalGrades(
         studentId: String,
         force: Boolean,
     ): DiaryResult<List<FinalGrade>> = gradesSyncService.syncYearlyFinalGrades(
@@ -645,7 +716,10 @@ class DiaryRepositoryImpl(
         force = force,
     )
 
-    override suspend fun syncHomework(
+    override suspend fun syncHomework(studentId: String, from: LocalDate, to: LocalDate, force: Boolean, detectNew: Boolean): SyncHomeworkResult =
+        syncOperation(SyncHomeworkResult(DiaryError.SessionExpired)) { fetchHomework(studentId, from, to, force, detectNew) }
+
+    private suspend fun fetchHomework(
         studentId: String,
         from: LocalDate,
         to: LocalDate,
@@ -692,47 +766,66 @@ class DiaryRepositoryImpl(
     private var lastBootstrappedStudentId: String? = null
     private var lastBootstrapAtMillis: Long = 0L
 
-    override suspend fun bootstrapStudent(studentId: String, force: Boolean): DiaryError? {
+    override suspend fun bootstrapStudent(studentId: String, force: Boolean): DiaryError? =
+        bootstrapMutex.withLock {
+            if (sessionStorage.getSession()?.selectedStudentId != studentId) return@withLock DiaryError.SessionExpired
+            bootstrap(studentId, force)
+        }
+
+    private suspend fun bootstrap(studentId: String, force: Boolean): DiaryError? {
         val now = System.currentTimeMillis()
-        if (!force && lastBootstrappedStudentId == studentId && now - lastBootstrapAtMillis < 120_000L) {
+        if (!force && lastBootstrappedStudentId == studentId && now - lastBootstrapAtMillis in 0 until 120_000L) {
             return null
         }
-        lastBootstrappedStudentId = studentId
-        lastBootstrapAtMillis = now
+        val generation = sessionGeneration
         val periodsResult = syncPeriods(studentId, force = force)
         val periods = periodsResult.getOrNull().orEmpty().filter { it.type != PeriodType.VACATION }
         val periodsError = periodsResult.errorOrNull()
 
         val monday = DateFormatting.mondayOf(AppClock.today.value)
         val weekError = syncWeek(studentId, monday, force = force).error
-        syncWeek(studentId, monday.plusWeeks(1), force = force)
-        syncWeek(studentId, monday.minusWeeks(1), force = force)
+        val nextError = syncWeek(studentId, monday.plusWeeks(1), force = force).error
+        val prevError = syncWeek(studentId, monday.minusWeeks(1), force = force).error
 
         val currentPeriod = periods.firstOrNull { it.isCurrent } ?: periods.firstOrNull()
         val yearPeriod = periods.firstOrNull { it.type == PeriodType.YEAR }
         val gradesError = (yearPeriod ?: currentPeriod)?.let {
             syncGrades(studentId, it, detectNewGrades = false, force = force).error
         }
+        if (generation != sessionGeneration) return DiaryError.SessionExpired
         val provider = activeProvider()
-        if (provider.descriptor.capabilities.supportsFinalGrades && currentPeriod != null && currentPeriod.id != yearPeriod?.id) {
-            val finals = provider.remoteSource.fetchFinalGrades(
-                studentId = studentId,
-                periodId = currentPeriod.id,
-                from = currentPeriod.startDate,
-                to = currentPeriod.endDate,
-            )
-            if (finals is DiaryResult.Success && finals.data.isNotEmpty()) {
-                database.gradeDao().replaceFinalForPeriod(
+        val finalsError = if (provider.descriptor.capabilities.supportsFinalGrades && currentPeriod != null && currentPeriod.id != yearPeriod?.id) {
+            syncOperation<DiaryError?>(DiaryError.SessionExpired) {
+                val finals = provider.remoteSource.fetchFinalGrades(
                     studentId = studentId,
                     periodId = currentPeriod.id,
-                    items = finals.data.map { it.toEntity(studentId) },
+                    from = currentPeriod.startDate,
+                    to = currentPeriod.endDate,
                 )
+                if (finals is DiaryResult.Success) {
+                    database.gradeDao().replaceFinalForPeriod(
+                        studentId = studentId,
+                        periodId = currentPeriod.id,
+                        items = finals.data.map { it.toEntity(studentId) },
+                    )
+                }
+                finals.errorOrNull()
             }
+        } else {
+            null
         }
         val hwError = syncHomework(studentId, monday.minusDays(14), monday.plusDays(21), force = force).error
-        syncYearlyFinalGrades(studentId, force = force)
-        syncTeachers(studentId, force = force)
-        return weekError ?: gradesError ?: hwError ?: periodsError
+        val archiveError = syncYearlyFinalGrades(studentId, force = force).errorOrNull()
+        val teachersError = syncTeachers(studentId, force = force).errorOrNull()
+        val error = listOfNotNull(weekError, gradesError, hwError, periodsError, finalsError, archiveError, teachersError, nextError, prevError)
+            .let { errors -> errors.firstOrNull { it is DiaryError.SessionExpired } ?: errors.firstOrNull() }
+        if (generation != sessionGeneration) return DiaryError.SessionExpired
+        if (error != null) syncOperation(Unit) { recordSyncError(error) }
+        if (error == null) {
+            lastBootstrappedStudentId = studentId
+            lastBootstrapAtMillis = System.currentTimeMillis()
+        }
+        return error
     }
 
     override suspend fun markScheduleChangesRead(studentId: String) {
@@ -742,15 +835,13 @@ class DiaryRepositoryImpl(
     override suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean) =
         homeworkRepository.toggleCompleted(homeworkId, isCompleted)
 
-    override suspend fun setGradeWeightOverride(gradeId: String, weight: Double) {
+    override suspend fun setGradeWeightOverride(gradeId: String, weight: Double) =
+        setGradeWeightOverrides(setOf(gradeId), weight)
+
+    override suspend fun setGradeWeightOverrides(gradeIds: Set<String>, weight: Double) {
         val safeWeight = weight.coerceIn(0.5, 5.0)
-        userDatabase.gradeWeightDao().upsert(
-            GradeWeightOverrideEntity(
-                gradeId = gradeId,
-                weight = safeWeight,
-                updatedAtEpochMillis = System.currentTimeMillis(),
-            ),
-        )
+        val now = System.currentTimeMillis()
+        userDatabase.gradeWeightDao().upsertAll(gradeIds.map { GradeWeightOverrideEntity(it, safeWeight, now) })
     }
 
     override suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long?) =
@@ -762,8 +853,17 @@ class DiaryRepositoryImpl(
     override suspend fun saveGradeNote(gradeId: String, text: String) =
         notesRepository.saveGradeNote(gradeId, text)
 
-    override suspend fun importLessonNotes(notes: List<LessonNoteEntity>) =
-        notesRepository.importLessonNotes(notes)
+    override suspend fun getLessonNotesForStudent(studentId: String): Map<String, LessonNoteEntity> {
+        val lessonIds = database.lessonDao().getLessonIds(studentId).toSet()
+        return userDatabase.lessonNoteDao().getAll().filter { it.lessonId in lessonIds }.associateBy { it.lessonId }
+    }
+
+    override suspend fun importLessonNotes(notes: List<LessonNoteEntity>): Int {
+        val studentId = getSession()?.selectedStudentId ?: return 0
+        val lessonIds = database.lessonDao().getLessonIds(studentId).toSet()
+        val owned = notes.filter { it.lessonId in lessonIds }
+        return notesRepository.importLessonNotes(owned)
+    }
 
     override suspend fun addPersonalAttachment(
         ownerKind: String,
@@ -826,14 +926,29 @@ class DiaryRepositoryImpl(
         }
     }
 
-    override suspend fun exportBackupJson(studentId: String): String =
-        DiaryBackupManager.exportJson(userDatabase, preferencesStore, studentId)
+    override suspend fun exportBackupJson(studentId: String, includePhotos: Boolean): String {
+        val session = requireNotNull(getSession())
+        require(session.selectedStudentId == studentId)
+        return DiaryBackupManager.exportJson(
+            database, userDatabase, preferencesStore, studentId, session.resolvedProviderId, includePhotos,
+        )
+    }
 
-    override suspend fun importBackupJson(studentId: String, rawJson: String): Result<Int> =
-        DiaryBackupManager.importJson(userDatabase, preferencesStore, studentId, rawJson)
+    override suspend fun importBackupJson(
+        studentId: String,
+        rawJson: String,
+        stagedPhotos: Map<String, File>,
+        photoDir: File?,
+    ): Result<BackupImportResult> {
+        val session = getSession()
+        if (session?.selectedStudentId != studentId) return Result.failure(IllegalStateException())
+        return DiaryBackupManager.importJson(
+            userDatabase, preferencesStore, studentId, session.resolvedProviderId, rawJson, stagedPhotos, photoDir,
+        )
+    }
 
-    override suspend fun searchLocal(studentId: String, query: String): List<DiarySearchHit> =
-        DiarySearchEngine.search(database, userDatabase, studentId, query)
+    override suspend fun loadSearchIndex(studentId: String): DiarySearchIndex =
+        DiarySearchEngine.load(database, userDatabase, studentId)
 
     private fun Grade.applyWeights(
         overrides: Map<String, Double>,
@@ -890,6 +1005,17 @@ class DiaryRepositoryImpl(
                 )
             }
         }
+        for ((key, previousLesson) in prevMap) {
+            if (key !in nextMap && !previousLesson.isCancelled) {
+                changes += ScheduleChange(
+                    date = previousLesson.date,
+                    lessonNumber = previousLesson.number,
+                    subjectId = previousLesson.subjectId,
+                    subjectName = previousLesson.subjectName,
+                    description = "Урок удалён: ${previousLesson.subjectName}",
+                )
+            }
+        }
         return changes
     }
 
@@ -907,6 +1033,17 @@ class DiaryRepositoryImpl(
         studentId, subjectId, subjectName, date, text, existingId, isInProgress, isHighPriority, seriesId,
     )
 
+    override suspend fun addPersonalHomeworkSeries(
+        studentId: String, subjectId: String, subjectName: String, dates: List<LocalDate>, text: String,
+    ) {
+        val seriesId = if (dates.size > 1) "series-${UUID.randomUUID()}" else null
+        userDatabase.withTransaction {
+            dates.forEach { date ->
+                homeworkRepository.addPersonal(studentId, subjectId, subjectName, date, text, seriesId = seriesId)
+            }
+        }
+    }
+
     override suspend fun updatePersonalHomeworkStatus(
         studentId: String,
         homework: Homework,
@@ -917,13 +1054,16 @@ class DiaryRepositoryImpl(
     override suspend fun deletePersonalHomework(homeworkId: String) =
         homeworkRepository.deletePersonal(homeworkId)
 
+    override suspend fun restorePersonalHomework(snapshot: DeletedHomework) =
+        homeworkRepository.restorePersonal(snapshot)
+
     override suspend fun deletePersonalHomeworkSeries(seriesId: String): Int =
         homeworkRepository.deletePersonalSeries(seriesId)
 
     private suspend fun isFresh(key: String, ttlMillis: Long): Boolean {
         val meta = database.syncMetaDao().getMeta(key) ?: return false
         val lastOk = meta.lastSuccessEpochMillis ?: return false
-        return System.currentTimeMillis() - lastOk < ttlMillis
+        return System.currentTimeMillis() - lastOk in 0 until ttlMillis
     }
 
     private suspend fun recordSyncSuccess(key: String? = null) {

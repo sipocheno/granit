@@ -2,6 +2,8 @@ package ru.granit.diary.sync
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -17,6 +19,9 @@ import org.koin.core.component.inject
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.AppClock
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.widget.DayScheduleWidgetReceiver
+import ru.granit.diary.widget.LessonCountdownWidgetReceiver
+import ru.granit.diary.widget.NextLessonWidgetReceiver
 import ru.granit.diary.widget.WidgetDataReader
 import ru.granit.diary.widget.WidgetUpdater
 
@@ -32,7 +37,20 @@ object LessonAlarmScheduler : KoinComponent {
 
     suspend fun scheduleNext(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val studentId = repository.getSession()?.selectedStudentId ?: return
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE,
+            Intent(context, LessonAlarmReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val prefs = preferencesStore.getPreferences()
+        val studentId = repository.getSession()?.selectedStudentId
+        val timerActive = prefs.liveLessonTimerEnabled && prefs.notificationsEnabled
+        if (studentId == null || (!timerActive && !hasLessonWidgets(context))) {
+            alarmManager.cancel(pendingIntent)
+            return
+        }
         val today = AppClock.today.value
         val now = AppClock.nowTime.value
         val lessons = repository.getLessonsForDate(studentId, today)
@@ -57,13 +75,6 @@ object LessonAlarmScheduler : KoinComponent {
             .toInstant()
             .toEpochMilli()
 
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            REQUEST_CODE,
-            Intent(context, LessonAlarmReceiver::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
         try {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
         } catch (_: SecurityException) {
@@ -71,9 +82,18 @@ object LessonAlarmScheduler : KoinComponent {
         }
     }
 
+    private fun hasLessonWidgets(context: Context): Boolean {
+        val manager = AppWidgetManager.getInstance(context)
+        return listOf(
+            DayScheduleWidgetReceiver::class.java,
+            NextLessonWidgetReceiver::class.java,
+            LessonCountdownWidgetReceiver::class.java,
+        ).any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+    }
+
     suspend fun refreshTimerIfNeeded(context: Context, notificationHelper: NotificationHelper) {
         val prefs = preferencesStore.getPreferences()
-        if (!prefs.liveLessonTimerEnabled) {
+        if (!prefs.liveLessonTimerEnabled || !prefs.notificationsEnabled) {
             notificationHelper.cancelLessonTimerNotification()
             return
         }
@@ -114,13 +134,13 @@ class LessonAlarmReceiver : BroadcastReceiver(), KoinComponent {
 object LessonNoteReminderScheduler {
     fun schedule(context: Context, lessonId: String, text: String, triggerAtMillis: Long) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, LessonNoteReminderReceiver::class.java).apply {
+        val intent = reminderIntent(context, lessonId).apply {
             putExtra(EXTRA_LESSON_ID, lessonId)
             putExtra(EXTRA_NOTE_TEXT, text)
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
-            requestCodeFor(lessonId),
+            6000,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -134,10 +154,10 @@ object LessonNoteReminderScheduler {
 
     fun cancel(context: Context, lessonId: String) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, LessonNoteReminderReceiver::class.java)
+        val intent = reminderIntent(context, lessonId)
         val pendingIntent = PendingIntent.getBroadcast(
             context,
-            requestCodeFor(lessonId),
+            6000,
             intent,
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -146,7 +166,10 @@ object LessonNoteReminderScheduler {
         }
     }
 
-    private fun requestCodeFor(lessonId: String): Int = 6000 + (lessonId.hashCode() and 0x0FFF)
+    private fun reminderIntent(context: Context, lessonId: String) =
+        Intent(context, LessonNoteReminderReceiver::class.java).apply {
+            data = android.net.Uri.Builder().scheme("granit").authority("reminder").appendPath(lessonId).build()
+        }
 
     const val EXTRA_LESSON_ID = "extra_lesson_id"
     const val EXTRA_NOTE_TEXT = "extra_note_text"
@@ -181,7 +204,7 @@ class BootCompletedReceiver : BroadcastReceiver(), KoinComponent {
                 if (isBootOrUpdate) {
                     val prefs = preferencesStore.getPreferences()
                     SyncScheduler.schedule(context, prefs.notificationsEnabled, prefs.syncIntervalMinutes)
-                    EveningDigestScheduler.schedule(context, prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
+                    EveningDigestScheduler.schedule(context, prefs.notificationsEnabled && prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
                     val now = System.currentTimeMillis()
                     repository.getNotesWithReminders()
                         .forEach { note ->

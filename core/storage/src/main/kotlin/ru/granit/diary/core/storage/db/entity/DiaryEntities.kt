@@ -21,10 +21,10 @@ data class StudentEntity(
 
 @Entity(
     tableName = "periods",
-    indices = [Index(value = ["studentId"])],
+    primaryKeys = ["studentId", "id"],
 )
 data class PeriodEntity(
-    @PrimaryKey val id: String,
+    val id: String,
     val studentId: String,
     val title: String,
     val fullTitle: String,
@@ -131,10 +131,10 @@ data class SyncMetaEntity(
 
 @Entity(
     tableName = "teachers",
-    indices = [Index(value = ["studentId"])],
+    primaryKeys = ["studentId", "id"],
 )
 data class TeacherEntity(
-    @PrimaryKey val id: String,
+    val id: String,
     val studentId: String,
     val fullName: String,
     val positionName: String?,

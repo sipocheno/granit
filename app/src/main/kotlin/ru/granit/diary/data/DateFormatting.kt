@@ -88,7 +88,7 @@ object DateFormatting {
 
     fun nextSchoolDay(after: LocalDate, weekDays: Int): LocalDate {
         var cursor = after.plusDays(1)
-        val maxDow = if (weekDays == 6) 6 else 5
+        val maxDow = weekDays.coerceIn(5, 7)
         while (cursor.dayOfWeek.value > maxDow) {
             cursor = cursor.plusDays(1)
         }

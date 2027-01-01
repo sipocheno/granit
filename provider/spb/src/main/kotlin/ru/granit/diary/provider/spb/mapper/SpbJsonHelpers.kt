@@ -30,7 +30,8 @@ internal object SpbJsonHelpers {
             is JsonObject -> (dataNode["items"] as? JsonArray) ?: (dataNode["list"] as? JsonArray)
             else -> null
         }
-        return arrayNode?.mapNotNull { it as? JsonObject }.orEmpty()
+        requireNotNull(arrayNode) { "Неизвестный формат списка" }
+        return arrayNode.map { requireNotNull(it as? JsonObject) { "Неверная запись списка" } }
     }
 
     fun JsonObject.pickStr(vararg keys: String): String {

@@ -35,6 +35,18 @@ interface UserHomeworkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPersonalHomework(item: PersonalHomeworkEntity)
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPersonalHomework(item: PersonalHomeworkEntity)
+
+    @Query("SELECT * FROM personal_homeworks WHERE studentId = :studentId AND dateEpochDay = :day ORDER BY createdAtEpochMillis DESC")
+    suspend fun getPersonalHomeworksForDate(studentId: String, day: Long): List<PersonalHomeworkEntity>
+
+    @Query("UPDATE personal_homeworks SET isInProgress = :inProgress, isHighPriority = :highPriority WHERE id = :id AND studentId = :studentId")
+    suspend fun updatePersonalStatus(id: String, studentId: String, inProgress: Boolean, highPriority: Boolean)
+
+    @Query("SELECT * FROM personal_homeworks WHERE id = :id")
+    suspend fun getPersonalHomework(id: String): PersonalHomeworkEntity?
+
     @Query("DELETE FROM personal_homeworks WHERE id = :id")
     suspend fun deletePersonalHomework(id: String)
 
@@ -136,6 +148,9 @@ interface GradeNoteDao {
 interface PersonalAttachmentDao {
     @Query("SELECT * FROM personal_attachments WHERE ownerKind = :ownerKind AND ownerId = :ownerId ORDER BY createdAtEpochMillis ASC")
     fun observeForOwner(ownerKind: String, ownerId: String): Flow<List<PersonalAttachmentEntity>>
+
+    @Query("SELECT * FROM personal_attachments")
+    suspend fun getAll(): List<PersonalAttachmentEntity>
 
     @Query("SELECT * FROM personal_attachments")
     fun observeAll(): Flow<List<PersonalAttachmentEntity>>

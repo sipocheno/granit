@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.calculator.ImportantWorkDetector
 import ru.granit.diary.core.model.contract.DiaryError
@@ -69,9 +71,6 @@ data class DiaryUiState(
     val lessonNoteReminders: Map<String, Long?> = emptyMap(),
     val downloadingAttachmentId: String? = null,
     val previewAttachment: PreviewableAttachment? = null,
-    val isSearchOpen: Boolean = false,
-    val searchQuery: String = "",
-    val searchResults: List<DiarySearchHit> = emptyList(),
     val scheduleHint: String? = null,
     val vacations: List<Period> = emptyList(),
     val students: List<Student> = emptyList(),
@@ -95,16 +94,17 @@ class DiaryViewModel(
     private val preferencesStore: UserPreferencesStore,
     private val silentEsiaRefresher: SilentEsiaRefresher,
     private val updateManager: UpdateManager,
+    private val savedStateHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
 
-    private val _selectedDate = MutableStateFlow(AppClock.today.value)
+    private val _selectedDate = MutableStateFlow(savedStateHandle.get<Long>("diaryDate")?.let(LocalDate::ofEpochDay) ?: AppClock.today.value)
     private val _isRefreshing = MutableStateFlow(false)
     private val _selectedLessonId = MutableStateFlow<String?>(null)
     private val _downloadingAttachmentId = MutableStateFlow<String?>(null)
     private val _previewAttachment = MutableStateFlow<PreviewableAttachment?>(null)
     private val _isSearchOpen = MutableStateFlow(false)
     private val _searchQuery = MutableStateFlow("")
-    private val _searchResults = MutableStateFlow<List<DiarySearchHit>>(emptyList())
+    private val searchAttempt = MutableStateFlow(0)
     private val _undoNotice = MutableStateFlow<String?>(null)
     private var lastDeletedNote: Triple<String, String, Long?>? = null
     private var lastDeletedAttachment: PersonalAttachmentEntity? = null
@@ -154,10 +154,32 @@ class DiaryViewModel(
         val existingNote = uiState.value.lessonNotes[item.lesson.id].orEmpty()
         val noteText = existingNote.ifBlank { "${item.label}: ${item.lesson.subjectName}" }
         saveLessonNote(item.lesson.id, noteText, triggerMillis)
-        loadUpcomingImportantWorks()
     }
 
     private val activeStudentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
+    val searchState: StateFlow<DiarySearchState> = combine(activeStudentIdFlow, _isSearchOpen, searchAttempt) { studentId, open, _ ->
+        DiarySearchState(studentId, open, _searchQuery.value)
+    }.transformLatest { search ->
+        emit(search)
+        val studentId = search.studentId ?: return@transformLatest
+        if (!search.isOpen) return@transformLatest
+
+        val index = try {
+            repository.loadSearchIndex(studentId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emit(search.copy(isSearching = false, failed = true))
+            return@transformLatest
+        }
+        _searchQuery.collect { query ->
+            emit(search.copy(query = query, results = index.search(query), isSearching = false))
+        }
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(),
+        initialValue = DiarySearchState(null, false, ""),
+    )
 
     private val activeWeekMondayFlow = _selectedDate
         .map { DateFormatting.mondayOf(it) }
@@ -169,6 +191,20 @@ class DiaryViewModel(
         if (studentId == null) flowOf(emptyList())
         else repository.observeLessonsInRange(studentId, from, to)
     }
+
+    private val lessonGroups = loadedRangeFlow.map { lessons ->
+        val grouped = lessons.groupBy { it.date }
+        val indicators = grouped.mapValues { (_, dayLessons) ->
+            DayIndicator(
+                hasGrades = dayLessons.any { it.grades.isNotEmpty() },
+                hasUndoneHomework = dayLessons.any {
+                    val hw = it.homework
+                    hw != null && hw.isMeaningful && !hw.isCompleted
+                },
+            )
+        }
+        Triple(grouped, indicators, lessons.associateBy { it.id })
+    }.flowOn(Dispatchers.Default)
 
     private val currentPeriodIdFlow = activeStudentIdFlow.flatMapLatest { studentId ->
         if (studentId == null) flowOf(null)
@@ -182,6 +218,9 @@ class DiaryViewModel(
         else repository.observeVacations(studentId)
     }
 
+    private val unreadChangesFlow = activeStudentIdFlow.flatMapLatest { studentId ->
+        if (studentId == null) flowOf(0) else repository.observeUnreadChangesCount(studentId)
+    }
     private val scheduleChangesFlow = activeStudentIdFlow.flatMapLatest { studentId ->
         if (studentId == null) flowOf(emptyList())
         else repository.observeScheduleChanges(studentId)
@@ -196,9 +235,11 @@ class DiaryViewModel(
     }
 
     val uiState: StateFlow<DiaryUiState> = combine(
-        _selectedDate,
+        combine(_selectedDate, AppClock.today, AppClock.nowTime, unreadChangesFlow) { selected, today, time, unread ->
+            Triple(selected, today, time) to unread
+        },
         preferencesStore.preferencesFlow,
-        loadedRangeFlow,
+        lessonGroups,
         combine(
             repository.observeSyncStatus(),
             combine(repository.observeLessonNoteEntities(), dayNotesFlow) { n, dn -> n to dn },
@@ -208,18 +249,12 @@ class DiaryViewModel(
             },
             combine(
                 _previewAttachment,
-                _isSearchOpen,
-                _searchQuery,
-                _searchResults,
                 combine(updateManager.state, _undoNotice, _sessionExpiredHint, _importantWorks) { u, un, h, iw ->
                     ExtraSignals(u, un, h, iw)
                 },
-            ) { pa, open, q, res, extra ->
+            ) { pa, extra ->
                 DiaryExtraUi(
                     previewAttachment = pa,
-                    isSearchOpen = open,
-                    searchQuery = q,
-                    searchResults = res,
                     availableUpdate = if (extra.update.showBanner) extra.update.availableUpdate else null,
                     updateDownloadProgress = extra.update.downloadProgress,
                     updateStatusMessage = extra.update.statusMessage,
@@ -240,19 +275,8 @@ class DiaryViewModel(
         ) { r, sel, pid, sid, dl ->
             DiaryControls(r, sel, pid, sid, dl)
         },
-    ) { selectedDate, prefs, lessons, meta, ctrl ->
-        val today = AppClock.today.value
-        val nowTime = AppClock.nowTime.value
-        val grouped = lessons.groupBy { it.date }
-        val indicators = grouped.mapValues { (_, dayLessons) ->
-            DayIndicator(
-                hasGrades = dayLessons.any { it.grades.isNotEmpty() },
-                hasUndoneHomework = dayLessons.any {
-                    val hw = it.homework
-                    hw != null && hw.isMeaningful && !hw.isCompleted
-                },
-            )
-        }
+    ) { (dates, unread), prefs, (grouped, indicators, byId), meta, ctrl ->
+        val (selectedDate, today, nowTime) = dates
         val todayLessons = grouped[today].orEmpty().filter { !it.isCancelled }
         val lastLessonEnd = todayLessons.maxOfOrNull { it.endTime }
         val afterLessons = (lastLessonEnd != null && nowTime.isAfter(lastLessonEnd)) ||
@@ -280,7 +304,7 @@ class DiaryViewModel(
             lessonsByDate = grouped,
             indicators = indicators,
             isRefreshing = ctrl.isRefreshing,
-            selectedLesson = ctrl.selectedLessonId?.let { id -> lessons.firstOrNull { it.id == id } },
+            selectedLesson = ctrl.selectedLessonId?.let { byId[it] },
             syncError = meta.syncStatus.lastError,
             lastSyncEpochMillis = meta.syncStatus.lastSuccessEpochMillis,
             showTomorrowSuggestion = selectedDate == today && afterLessons,
@@ -290,16 +314,13 @@ class DiaryViewModel(
             lessonNoteReminders = meta.notes.mapValues { it.value.reminderAtEpochMillis },
             downloadingAttachmentId = ctrl.downloadingAttachmentId,
             previewAttachment = meta.extra.previewAttachment,
-            isSearchOpen = meta.extra.isSearchOpen,
-            searchQuery = meta.extra.searchQuery,
-            searchResults = meta.extra.searchResults,
             scheduleHint = BellPresets.detectScheduleHint(grouped[selectedDate].orEmpty()),
             vacations = meta.vacations,
             students = meta.students,
             activeStudentId = ctrl.activeStudentId,
             nextSchoolDayDate = nextWithLessons,
             scheduleChanges = meta.changes,
-            unreadChangesCount = meta.changes.count { !it.isRead },
+            unreadChangesCount = unread,
             personalAttachments = meta.noteAttachments,
             availableUpdate = meta.extra.availableUpdate,
             updateDownloadProgress = meta.extra.updateDownloadProgress,
@@ -348,6 +369,7 @@ class DiaryViewModel(
         val prevMonday = DateFormatting.mondayOf(_selectedDate.value)
         val newMonday = DateFormatting.mondayOf(date)
         _selectedDate.value = date
+        savedStateHandle["diaryDate"] = date.toEpochDay()
         if (prevMonday != newMonday) {
             viewModelScope.launch {
                 val studentId = repository.getSession()?.selectedStudentId ?: return@launch
@@ -377,7 +399,11 @@ class DiaryViewModel(
                 _undoNotice.value = "Заметка удалена"
             }
             repository.saveLessonNote(lessonId, text, reminderAtEpochMillis)
-            if (reminderAtEpochMillis != null && reminderAtEpochMillis > System.currentTimeMillis()) {
+            val hasReminder = reminderAtEpochMillis != null && reminderAtEpochMillis > System.currentTimeMillis()
+            _importantWorks.value = _importantWorks.value.map { item ->
+                if (item.lesson.id == lessonId) item.copy(hasReminder = hasReminder) else item
+            }
+            if (hasReminder) {
                 LessonNoteReminderScheduler.schedule(
                     context = appContext,
                     lessonId = lessonId,
@@ -395,33 +421,44 @@ class DiaryViewModel(
         if (_downloadingAttachmentId.value != null) return
         viewModelScope.launch {
             _downloadingAttachmentId.value = attachment.id
-            when (val res = repository.downloadAttachment(attachment.url, attachment.title)) {
-                is DiaryResult.Success -> {
-                    val (file, uri, mime) = ExportManager.saveAttachmentToFile(appContext, res.data)
-                    val preview = PreviewableAttachment(res.data.fileName, file, uri, mime)
-                    if (preview.isPdf || preview.isImage) {
-                        _previewAttachment.value = preview
-                    } else if (!ExportManager.openUri(appContext, uri, mime)) {
-                        Toast.makeText(appContext, "Не найдено приложение для открытия файла", Toast.LENGTH_SHORT).show()
+            try {
+                when (val res = repository.downloadAttachment(attachment.url, attachment.title)) {
+                    is DiaryResult.Success -> {
+                        val (file, uri, mime) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            ExportManager.saveAttachmentToFile(appContext, res.data)
+                        }
+                        val preview = PreviewableAttachment(res.data.fileName, file, uri, mime)
+                        if (preview.isPdf || preview.isImage) {
+                            _previewAttachment.value = preview
+                        } else if (!ExportManager.openUri(appContext, uri, mime)) {
+                            Toast.makeText(appContext, "Не найдено приложение для открытия файла", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    is DiaryResult.Failure -> {
+                        val msg = when (val e = res.error) {
+                            DiaryError.SessionExpired -> "Сессия истекла — войдите заново"
+                            DiaryError.NetworkUnavailable -> "Нет подключения к сети"
+                            is DiaryError.Unknown -> e.message ?: "Не удалось скачать файл"
+                            else -> "Не удалось скачать файл"
+                        }
+                        Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
-                is DiaryResult.Failure -> {
-                    val msg = when (val e = res.error) {
-                        DiaryError.SessionExpired -> "Сессия истекла — войдите заново"
-                        DiaryError.NetworkUnavailable -> "Нет подключения к сети"
-                        is DiaryError.Unknown -> e.message ?: "Не удалось скачать файл"
-                        else -> "Не удалось скачать файл"
-                    }
-                    Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
-                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(appContext, "Не удалось сохранить вложение", Toast.LENGTH_SHORT).show()
+            } finally {
+                _downloadingAttachmentId.value = null
             }
-            _downloadingAttachmentId.value = null
         }
     }
 
     fun dismissAttachmentPreview() {
         _previewAttachment.value = null
     }
+
+    fun retrySearch() { searchAttempt.value++ }
 
     fun openSearch() {
         _isSearchOpen.value = true
@@ -433,10 +470,6 @@ class DiaryViewModel(
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
-        viewModelScope.launch {
-            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
-            _searchResults.value = repository.searchLocal(studentId, query)
-        }
     }
 
     fun refreshOnResume() {
@@ -447,8 +480,10 @@ class DiaryViewModel(
     }
 
     fun selectStudent(studentId: String) {
+        closeSearch()
         viewModelScope.launch {
             repository.selectStudent(studentId)
+            ru.granit.diary.widget.WidgetUpdater.refreshAll(appContext)
             repository.bootstrapStudent(studentId, force = true)
             LessonAlarmScheduler.scheduleNext(appContext)
         }
@@ -536,7 +571,10 @@ class DiaryViewModel(
     }
 
     override fun onCleared() {
-        lastDeletedAttachment?.localPath?.let { ru.granit.diary.data.LocalPhotoStore.deleteFile(it) }
+        val path = lastDeletedAttachment?.localPath ?: return
+        (appContext.applicationContext as ru.granit.diary.GranitApp).appScope.launch(Dispatchers.IO) {
+            ru.granit.diary.data.LocalPhotoStore.deleteFile(path)
+        }
     }
 
     fun openPersonalAttachment(entity: PersonalAttachmentEntity) {
@@ -572,19 +610,28 @@ class DiaryViewModel(
     private suspend fun refreshWeek(studentId: String, date: LocalDate, showIndicator: Boolean, force: Boolean) {
         if (showIndicator) _isRefreshing.value = true
         val monday = DateFormatting.mondayOf(date)
-        val result = repository.syncWeek(studentId, monday, force = force)
-        if (result.error is DiaryError.SessionExpired && silentEsiaRefresher.tryRefresh()) {
-            repository.syncWeek(studentId, monday, force = true)
+        try {
+            val result = repository.syncWeek(studentId, monday, force = force)
+            if (result.error is DiaryError.SessionExpired && silentEsiaRefresher.tryRefresh()) {
+                repository.syncWeek(studentId, monday, force = true)
+            }
+        } finally {
+            if (showIndicator) _isRefreshing.value = false
         }
-        if (showIndicator) _isRefreshing.value = false
     }
 }
 
+data class DiarySearchState(
+    val studentId: String?,
+    val isOpen: Boolean,
+    val query: String,
+    val isSearching: Boolean = isOpen,
+    val failed: Boolean = false,
+    val results: List<DiarySearchHit> = emptyList(),
+)
+
 private data class DiaryExtraUi(
     val previewAttachment: PreviewableAttachment?,
-    val isSearchOpen: Boolean,
-    val searchQuery: String,
-    val searchResults: List<DiarySearchHit>,
     val availableUpdate: AppUpdateInfo?,
     val updateDownloadProgress: Int?,
     val updateStatusMessage: String?,

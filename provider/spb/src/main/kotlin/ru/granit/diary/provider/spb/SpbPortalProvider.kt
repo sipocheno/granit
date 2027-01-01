@@ -9,6 +9,7 @@ import ru.granit.diary.core.model.contract.PortalDescriptor
 import ru.granit.diary.core.model.contract.PortalIds
 import ru.granit.diary.core.model.contract.PortalProvider
 import ru.granit.diary.core.model.contract.SessionStorage
+import ru.granit.diary.core.model.contract.SessionCredentials
 import ru.granit.diary.provider.spb.api.SpbApiClient
 import ru.granit.diary.provider.spb.api.SpbFileDownloader
 import ru.granit.diary.provider.spb.session.SpbSessionConfig
@@ -46,7 +47,10 @@ class SpbPortalProvider(
         ),
     )
 
-    override val remoteSource: DiaryRemoteSource = SpbApiClient(sessionStorage)
+    private val apiClient = SpbApiClient(sessionStorage)
+    override val remoteSource: DiaryRemoteSource = apiClient
+
+    override suspend fun validateSession(candidate: SessionCredentials) = apiClient.validateSession(candidate)
 
     override val attachmentDownloader: PortalAttachmentDownloader = SpbFileDownloader(sessionStorage)
 

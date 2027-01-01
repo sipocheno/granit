@@ -24,6 +24,12 @@ class SpbMappersEdgeCasesTest {
     }
 
     @Test
+    fun unknownEnvelopeAndMalformedItemsAreNotEmptySnapshots() {
+        assertTrue(runCatching { SpbMappers.parseHomeworkJson("""{"data":{"other":[]}}""") }.isFailure)
+        assertTrue(runCatching { SpbMappers.parseScheduleJson("""{"data":{"items":[null]}}""") }.isFailure)
+    }
+
+    @Test
     fun periodsParserHandlesEmptyItemsSafely() {
         val periods = SpbMappers.parsePeriodsJson("""{"data":{"items":[]}}""")
         assertTrue(periods.isEmpty())

@@ -36,14 +36,14 @@ internal fun CustomThresholdDialog(
     onDismiss: () -> Unit,
 ) {
     var input by remember { mutableStateOf(initialFormatted) }
-    val parsed = input.replace(',', '.').toDoubleOrNull()?.takeIf { it in 4.01..4.99 }
+    val parsed = input.replace(',', '.').toDoubleOrNull()?.takeIf { it in 4.50..4.85 }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_svoy_porog_okrugleniya)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = stringResource(R.string.ui_vvedite_znachenie_ot_4_01_do_4_99_na),
+                    text = stringResource(R.string.settings_rounding_threshold_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -85,12 +85,11 @@ internal fun SessionPasswordDialog(
     val password = passwordState.text.toString()
     val confirmation = confirmationState.text.toString()
     val mismatch = requireConfirmation && confirmation.isNotEmpty() && password != confirmation
-    val isValid = password.length >= 4 && (!requireConfirmation || password == confirmation)
-    val strengthLabel = when {
-        !requireConfirmation || password.isEmpty() -> null
-        password.length < 6 -> "Слабый пароль — лучше от 8 символов"
-        password.length < 10 -> "Нормальный пароль"
-        else -> "Надёжный пароль"
+    val isValid = if (requireConfirmation) password.length >= 12 && password == confirmation else password.isNotEmpty()
+    val strengthLabel = if (requireConfirmation && password.length < 12) {
+        stringResource(R.string.session_password_minimum)
+    } else {
+        null
     }
     AlertDialog(
         onDismissRequest = onDismiss,

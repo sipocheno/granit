@@ -112,7 +112,7 @@ fun SettingsScreen(
     var showBellDatePicker by remember { mutableStateOf(false) }
     var pendingBellDate by remember { mutableStateOf<LocalDate?>(null) }
     var subjectSoundsExpanded by remember { mutableStateOf(false) }
-    var ringtoneTargetSubjectId by remember { mutableStateOf<String?>(null) }
+    var ringtoneTargetSubjectId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var showExportSessionDialog by remember { mutableStateOf(false) }
     var pendingImportSessionUri by remember { mutableStateOf<Uri?>(null) }
     var showCustomThresholdDialog by remember { mutableStateOf(false) }
@@ -199,16 +199,20 @@ fun SettingsScreen(
         }
     }
 
+    val removedProfile by viewModel.removedBellProfile.collectAsStateWithLifecycle()
+    val undoLabel = stringResource(R.string.action_undo)
+    LaunchedEffect(removedProfile) {
+        val removal = removedProfile ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = removal.message,
+            actionLabel = undoLabel,
+        )
+        viewModel.finishBellRemoval(removal, result == androidx.compose.material3.SnackbarResult.ActionPerformed)
+    }
+
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
-        val isBellRemoval = msg.startsWith("Удалён профиль на") && viewModel.consumeRemovedBellProfileUndo()
-        val result = snackbarHostState.showSnackbar(
-            message = msg,
-            actionLabel = if (isBellRemoval) "Отменить" else null,
-        )
-        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed && isBellRemoval) {
-            viewModel.undoRemoveBellProfileDate()
-        }
+        snackbarHostState.showSnackbar(message = msg)
         viewModel.consumeStatusMessage()
     }
 

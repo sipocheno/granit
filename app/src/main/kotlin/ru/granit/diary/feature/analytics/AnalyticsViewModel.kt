@@ -53,10 +53,6 @@ class AnalyticsViewModel(
 
     private val _isRefreshing = MutableStateFlow(false)
     private val _selectedSection = MutableStateFlow(AnalyticsSection.OVERVIEW)
-    @Volatile
-    private var cachedReportKey: Int? = null
-    @Volatile
-    private var cachedReport: AnalyticsReport? = null
 
     private val studentIdFlow = DiarySnapshots.activeStudentIdFlow(repository)
     private val periodSelectionFlow = DiarySnapshots.academicPeriodSelectionFlow(repository, studentIdFlow)
@@ -117,34 +113,16 @@ class AnalyticsViewModel(
             homeworks
         }
         val report = if (active != null) {
-            val cacheKey = listOf(
-                active.id,
-                grades.hashCode(),
-                prevGrades.hashCode(),
-                finals.hashCode(),
-                lessons.size,
-                filteredHomeworks.hashCode(),
-                teachersCount,
-                prefs.roundingThreshold.hashCode(),
-                prefs.workTypeWeights.hashCode(),
-            ).hashCode()
-            if (cachedReportKey == cacheKey && cachedReport != null) {
-                cachedReport
-            } else {
-                AnalyticsCalculator.compute(
-                    grades = grades,
-                    finalGrades = finals,
-                    lessons = lessons,
-                    homeworks = filteredHomeworks,
-                    teachersCount = teachersCount,
-                    roundingThreshold = prefs.roundingThreshold,
-                    previousPeriodLabel = prev?.title,
-                    previousPeriodGrades = prevGrades,
-                ).also {
-                    cachedReportKey = cacheKey
-                    cachedReport = it
-                }
-            }
+            AnalyticsCalculator.compute(
+                grades = grades,
+                finalGrades = finals,
+                lessons = lessons,
+                homeworks = filteredHomeworks,
+                teachersCount = teachersCount,
+                roundingThreshold = prefs.roundingThreshold,
+                previousPeriodLabel = prev?.title,
+                previousPeriodGrades = prevGrades,
+            )
         } else {
             null
         }

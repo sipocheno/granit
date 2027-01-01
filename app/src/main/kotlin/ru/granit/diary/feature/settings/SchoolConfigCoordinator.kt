@@ -55,7 +55,7 @@ internal class SchoolConfigCoordinator(
     ): String = res.fold(
         onSuccess = { cfg ->
             if (cfg.roundingThreshold.isFinite()) {
-                preferencesStore.setRoundingThreshold(cfg.roundingThreshold.coerceIn(4.01, 4.99))
+                preferencesStore.setRoundingThreshold(cfg.roundingThreshold)
             }
             preferencesStore.resetWorkTypeWeights()
             cfg.workTypeWeights.forEach { (k, v) ->

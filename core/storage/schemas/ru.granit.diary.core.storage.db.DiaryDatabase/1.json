@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "c6bb036ec6cfc55ac51c04db81c9b86a",
+    "identityHash": "01636d87cdc4ee8bbe576faa81e284b7",
     "entities": [
       {
         "tableName": "students",
@@ -71,7 +71,7 @@
       },
       {
         "tableName": "periods",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `studentId` TEXT NOT NULL, `title` TEXT NOT NULL, `fullTitle` TEXT NOT NULL, `type` TEXT NOT NULL, `startDateEpochDay` INTEGER NOT NULL, `endDateEpochDay` INTEGER NOT NULL, `isCurrent` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `studentId` TEXT NOT NULL, `title` TEXT NOT NULL, `fullTitle` TEXT NOT NULL, `type` TEXT NOT NULL, `startDateEpochDay` INTEGER NOT NULL, `endDateEpochDay` INTEGER NOT NULL, `isCurrent` INTEGER NOT NULL, PRIMARY KEY(`studentId`, `id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -125,20 +125,10 @@
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
+            "studentId",
             "id"
           ]
-        },
-        "indices": [
-          {
-            "name": "index_periods_studentId",
-            "unique": false,
-            "columnNames": [
-              "studentId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_periods_studentId` ON `${TABLE_NAME}` (`studentId`)"
-          }
-        ]
+        }
       },
       {
         "tableName": "lessons",
@@ -565,7 +555,7 @@
       },
       {
         "tableName": "teachers",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `studentId` TEXT NOT NULL, `fullName` TEXT NOT NULL, `positionName` TEXT, `subjectsJson` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `studentId` TEXT NOT NULL, `fullName` TEXT NOT NULL, `positionName` TEXT, `subjectsJson` TEXT NOT NULL, PRIMARY KEY(`studentId`, `id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -600,25 +590,15 @@
         "primaryKey": {
           "autoGenerate": false,
           "columnNames": [
+            "studentId",
             "id"
           ]
-        },
-        "indices": [
-          {
-            "name": "index_teachers_studentId",
-            "unique": false,
-            "columnNames": [
-              "studentId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_teachers_studentId` ON `${TABLE_NAME}` (`studentId`)"
-          }
-        ]
+        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c6bb036ec6cfc55ac51c04db81c9b86a')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '01636d87cdc4ee8bbe576faa81e284b7')"
     ]
   }
 }

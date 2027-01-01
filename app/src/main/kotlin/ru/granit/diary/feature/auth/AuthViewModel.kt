@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,6 +94,8 @@ class AuthViewModel(
     fun openStudentPickerFromExisting() {
         viewModelScope.launch {
             _uiState.update { it.copy(step = AuthStep.STUDENT_PICKER, isLoading = true, errorMessage = null) }
+            val cached = repository.observeStudents().first()
+            _uiState.update { it.copy(students = cached, isLoading = cached.isEmpty()) }
             when (val result = repository.syncStudents()) {
                 is DiaryResult.Success -> _uiState.update {
                     it.copy(students = result.data, isLoading = false)
@@ -106,102 +109,38 @@ class AuthViewModel(
 
     fun enterDemoMode() {
         if (!ru.granit.diary.di.DemoSourceProvider.isAvailable) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repository.clearCacheOnly()
-            repository.saveSession(
-                SessionCredentials(
-                    providerId = PortalIds.DEMO,
-                    isDemoMode = true,
-                    updatedAtEpochMillis = System.currentTimeMillis(),
-                ),
-            )
-            when (val result = repository.syncStudents()) {
-                is DiaryResult.Success -> {
-                    val students = result.data
-                    if (students.size == 1) {
-                        selectStudent(students.first())
-                    } else {
-                        _uiState.update {
-                            it.copy(
-                                step = AuthStep.STUDENT_PICKER,
-                                students = students,
-                                isLoading = false,
-                            )
-                        }
-                    }
-                }
-                is DiaryResult.Failure -> _uiState.update {
-                    it.copy(isLoading = false, errorMessage = errorText(result.error))
-                }
-            }
-        }
+        authenticate(SessionCredentials(providerId = PortalIds.DEMO))
     }
 
     fun onCookiesCaptured(cookies: Map<String, String>, userAgent: String) {
-        if (_uiState.value.isLoading) return
-        val portalId = _uiState.value.selectedPortalId
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val previousSession = repository.getSession()
-            // Сначала проверяем новые куки, не очищая кэш и не затирая прежнюю рабочую сессию при ошибке
-            repository.saveSession(
-                SessionCredentials(
-                    providerId = portalId,
-                    cookies = cookies,
-                    userAgent = userAgent,
-                    isDemoMode = false,
-                    updatedAtEpochMillis = System.currentTimeMillis(),
-                ),
-            )
-            when (val result = repository.syncStudents()) {
-                is DiaryResult.Success -> {
-                    val students = result.data
-                    if (students.isEmpty()) {
-                        restoreOrClearSession(previousSession)
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                step = AuthStep.WELCOME,
-                                errorMessage = "Не удалось найти привязанных учеников в профиле.",
-                            )
-                        }
-                    } else {
-                        if (previousSession != null && (previousSession.isDemoMode || previousSession.resolvedProviderId != portalId)) {
-                            repository.clearCacheOnly()
-                        }
-                        if (students.size == 1) {
-                            selectStudent(students.first())
-                        } else {
-                            _uiState.update {
-                                it.copy(
-                                    step = AuthStep.STUDENT_PICKER,
-                                    students = students,
-                                    isLoading = false,
-                                )
-                            }
-                        }
-                    }
-                }
-                is DiaryResult.Failure -> {
-                    restoreOrClearSession(previousSession)
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            step = AuthStep.WELCOME,
-                            errorMessage = errorText(result.error),
-                        )
-                    }
-                }
-            }
-        }
+        authenticate(
+            SessionCredentials(
+                providerId = _uiState.value.selectedPortalId,
+                cookies = cookies,
+                userAgent = userAgent,
+                updatedAtEpochMillis = System.currentTimeMillis(),
+            ),
+        )
     }
 
-    private suspend fun restoreOrClearSession(previous: SessionCredentials?) {
-        if (previous != null) {
-            repository.saveSession(previous)
-        } else {
-            repository.clearSessionAndCache()
+    private fun authenticate(session: SessionCredentials) {
+        if (_uiState.value.isLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            when (val result = repository.authenticate(session)) {
+                is DiaryResult.Success -> {
+                    val student = result.data.singleOrNull()
+                        ?: result.data.firstOrNull { it.id == session.selectedStudentId }
+                    if (student != null) {
+                        selectStudent(student)
+                    } else {
+                        _uiState.update { it.copy(step = AuthStep.STUDENT_PICKER, students = result.data, isLoading = false) }
+                    }
+                }
+                is DiaryResult.Failure -> _uiState.update {
+                    it.copy(isLoading = false, step = AuthStep.WELCOME, errorMessage = errorText(result.error))
+                }
+            }
         }
     }
 
@@ -209,6 +148,7 @@ class AuthViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repository.selectStudent(student.id)
+            ru.granit.diary.widget.WidgetUpdater.refreshAll(appContext)
             repository.bootstrapStudent(student.id)
             _uiState.update { it.copy(isLoading = false, isCompleted = true) }
         }
@@ -219,7 +159,7 @@ class AuthViewModel(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val raw = withContext(Dispatchers.IO) {
                 try {
-                    appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ru.granit.diary.data.FileSaveHelper.readText(appContext, uri, 1024 * 1024)
                 } catch (_: Exception) {
                     null
                 }
@@ -228,16 +168,14 @@ class AuthViewModel(
                 _uiState.update { it.copy(isLoading = false, errorMessage = "Не удалось прочитать файл сессии.") }
                 return@launch
             }
-            val decrypted = SessionBackupCrypto.decrypt(raw, password)
+            val decrypted = withContext(Dispatchers.Default) { SessionBackupCrypto.decrypt(raw, password) }
             decrypted.fold(
                 onSuccess = { creds ->
-                    repository.saveSession(creds)
-                    val sid = creds.selectedStudentId
-                    if (!sid.isNullOrBlank()) {
-                        repository.bootstrapStudent(sid, force = true)
-                        _uiState.update { it.copy(isLoading = false, isCompleted = true) }
+                    _uiState.update { it.copy(isLoading = false) }
+                    if (creds.isDemoMode) {
+                        _uiState.update { it.copy(errorMessage = "Демосессию нельзя восстановить из файла") }
                     } else {
-                        openStudentPickerFromExisting()
+                        authenticate(creds)
                     }
                 },
                 onFailure = {

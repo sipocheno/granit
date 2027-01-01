@@ -37,7 +37,7 @@ object ConfigQrHelper {
 
     private val compactJson = Json {
         ignoreUnknownKeys = true
-        encodeDefaults = false
+        encodeDefaults = true
         prettyPrint = false
     }
 
@@ -59,7 +59,7 @@ object ConfigQrHelper {
             require(trimmed.length <= MAX_DECOMPRESSED_CONFIG_BYTES) { "Конфиг превышает допустимый размер" }
             trimmed
         }
-        compactJson.decodeFromString<SharedSchoolConfig>(jsonText)
+        ConfigExchangeHelper.parseConfig(jsonText).getOrThrow()
     }
 
     private fun readUtf8Limited(input: java.io.InputStream, maxBytes: Int): String {

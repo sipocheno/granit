@@ -134,7 +134,6 @@ internal object SpbScheduleMapper {
 
             val dayList = dedupedActual.values.toMutableList()
             val occupiedNumbers = dayList.map { it.number }.toMutableSet()
-            val actualSubjects = dayList.map { it.subjectName.lowercase(RU_LOCALE) }.toSet()
 
             val dedupedTemplate = linkedMapOf<Pair<Int, String>, Lesson>()
             for (slot in template) {
@@ -142,8 +141,7 @@ internal object SpbScheduleMapper {
                 dedupedTemplate.putIfAbsent(key, slot)
             }
             for (slot in dedupedTemplate.values) {
-                val subjKey = slot.subjectName.lowercase(RU_LOCALE)
-                if (slot.number !in occupiedNumbers && subjKey !in actualSubjects) {
+                if (slot.number !in occupiedNumbers) {
                     dayList += slot
                 }
             }

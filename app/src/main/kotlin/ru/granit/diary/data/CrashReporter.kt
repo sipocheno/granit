@@ -3,8 +3,7 @@ package ru.granit.diary.data
 import android.content.Context
 import android.os.Build
 import java.io.File
-import java.io.PrintWriter
-import java.io.StringWriter
+import java.util.IdentityHashMap
 import java.net.URLEncoder
 import java.time.Instant
 import ru.granit.diary.BuildConfig
@@ -16,20 +15,29 @@ import ru.granit.diary.BuildConfig
  */
 object CrashReporter {
     private const val CRASH_DIR = "crashes"
-    private const val CRASH_FILE = "last_crash.txt"
+    private const val CRASH_FILE = "last_crash_v2.txt"
     private const val MAX_REPORT_CHARS = 12_000
     private const val GITHUB_NEW_ISSUE_URL = "https://github.com/sipocheno/granit/issues/new"
 
-    private val secretRegex = Regex(
-        pattern = "(?i)(cookie|authorization|x-jwt-token|sso-key|password|token)\\s*[:=]\\s*[^\\s,;\"']+",
-    )
+    internal fun safeStack(throwable: Throwable): String = buildString {
+        val seen = IdentityHashMap<Throwable, Boolean>()
+        var cause: Throwable? = throwable
+        while (cause != null && seen.put(cause, true) == null && length < MAX_REPORT_CHARS) {
+            appendLine(cause.javaClass.name)
+            for (frame in cause.stackTrace) {
+                if (length >= MAX_REPORT_CHARS) break
+                appendLine("  ${frame.className}.${frame.methodName}:${frame.lineNumber}")
+            }
+            cause = cause.cause
+        }
+    }.take(MAX_REPORT_CHARS)
 
     fun install(context: Context) {
         val appContext = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
-                writeCrash(appContext, thread.name, throwable)
+                writeCrash(appContext, throwable)
             } catch (_: Exception) {
                 // Не мешаем стандартной обработке сбоя
             } finally {
@@ -38,20 +46,14 @@ object CrashReporter {
         }
     }
 
-    private fun writeCrash(context: Context, threadName: String, throwable: Throwable) {
-        val sw = StringWriter()
-        throwable.printStackTrace(PrintWriter(sw))
-        val sanitizedStack = sw.toString()
-            .replace(secretRegex, "$1=<redacted>")
-            .take(MAX_REPORT_CHARS)
+    private fun writeCrash(context: Context, throwable: Throwable) {
         val report = buildString {
             appendLine("time: ${Instant.now()}")
             appendLine("app: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL}")
-            appendLine("thread: $threadName")
             appendLine("---")
-            append(sanitizedStack)
+            append(safeStack(throwable))
         }
         val dir = File(context.filesDir, CRASH_DIR).apply { mkdirs() }
         File(dir, CRASH_FILE).writeText(report, Charsets.UTF_8)
@@ -73,6 +75,7 @@ object CrashReporter {
     fun clearLastCrash(context: Context) {
         val file = File(File(context.filesDir, CRASH_DIR), CRASH_FILE)
         if (file.exists()) file.delete()
+        File(file.parentFile, "last_crash.txt").delete()
     }
 
     fun buildGithubIssueUrl(context: Context): String {

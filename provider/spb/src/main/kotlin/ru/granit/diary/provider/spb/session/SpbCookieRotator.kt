@@ -2,6 +2,7 @@ package ru.granit.diary.provider.spb.session
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import ru.granit.diary.core.model.contract.SessionCredentials
 import ru.granit.diary.core.model.contract.SessionStorage
 
 /**
@@ -13,12 +14,13 @@ internal object SpbCookieRotator {
 
     suspend fun persist(
         sessionStorage: SessionStorage,
+        requested: SessionCredentials,
         setCookieHeaders: List<String>,
     ): Boolean {
         if (setCookieHeaders.isEmpty()) return false
         return mutex.withLock {
             val current = sessionStorage.getSession() ?: return@withLock false
-            if (current.isDemoMode) return@withLock false
+            if (current.isDemoMode || current.copy(selectedStudentId = requested.selectedStudentId) != requested) return@withLock false
 
             val updates = mutableMapOf<String, String>()
             for (rawHeader in setCookieHeaders) {
@@ -36,13 +38,13 @@ internal object SpbCookieRotator {
             }
             if (updates.isEmpty()) return@withLock false
 
-            sessionStorage.saveSession(
+            sessionStorage.compareAndSet(
+                current,
                 current.copy(
                     cookies = current.cookies + updates,
                     updatedAtEpochMillis = System.currentTimeMillis(),
                 ),
             )
-            true
         }
     }
 }

@@ -83,7 +83,15 @@ class GradesSyncWorker(
 
         // Предзагрузка соседних недель по Wi-Fi, чтобы перелистывание в «Дневнике» было мгновенным
         if (isUnmeteredWifi(applicationContext)) {
-            repository.syncWeek(studentId = studentId, weekStart = monday.plusWeeks(1), force = false)
+            val nextWeek = repository.syncWeek(
+                studentId = studentId,
+                weekStart = monday.plusWeeks(1),
+                force = false,
+                detectChanges = prefs.notificationsEnabled && prefs.notifyScheduleChanges,
+            )
+            if (!quiet && nextWeek.changes.isNotEmpty()) {
+                notificationHelper.showScheduleChangesNotification(nextWeek.changes, studentLabel = studentLabel)
+            }
             repository.syncWeek(studentId = studentId, weekStart = monday.minusWeeks(1), force = false)
         }
 
@@ -140,7 +148,7 @@ class GradesSyncWorker(
             maybeSendMorningBriefing(studentId, today, prefs.morningBriefingMinutesBefore, studentLabel)
         }
 
-        if (prefs.liveLessonTimerEnabled) {
+        if (prefs.liveLessonTimerEnabled && prefs.notificationsEnabled) {
             val snap = WidgetDataReader.loadNextLesson()
             val progress = WidgetDataReader.computeCurrentLessonProgressPercent()
             if (snap.isInProgress || progress != null) {

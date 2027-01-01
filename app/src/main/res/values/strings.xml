@@ -39,6 +39,8 @@
     <string name="action_reset">Сбросить</string>
     <string name="action_save">Сохранить</string>
     <string name="action_cancel">Отмена</string>
+    <string name="action_undo">Отменить</string>
+    <string name="homework_restore_failed">Не удалось восстановить запись. Повторите отмену</string>
     <string name="action_delete">Удалить</string>
     <string name="action_done">Выполнено</string>
     <string name="action_close">Закрыть</string>
@@ -182,6 +184,9 @@
     <string name="settings_section_export">Экспорт и бэкап</string>
     <string name="settings_export_pdf">Сводка оценок (PDF)</string>
     <string name="settings_export_ics">Расписание в календарь (.ics)</string>
+    <string name="bells_overlap">Уроки пересекаются. Выберите другое время</string>
+    <string name="bells_too_long">Уроки не помещаются до 23:00. Сократите уроки или перемены</string>
+    <string name="settings_backup_scope">Импорт поддерживает только копии версии 4 для выбранного ученика. Перед экспортом загрузите нужные периоды. Заметки, отметки о выполнении и веса для записей вне кэша могут отсутствовать в копии. Для сохранения фотографий выберите ZIP.</string>
     <string name="settings_export_backup">Сохранить бэкап (JSON)</string>
     <string name="settings_import_backup">Восстановить из бэкапа (JSON)</string>
 
@@ -190,6 +195,11 @@
     <string name="shortcut_add_hw_long">Добавить личное ДЗ</string>
     <string name="shortcut_search_short">Поиск</string>
     <string name="shortcut_search_long">Поиск по дневнику</string>
+    <string name="diary_search_failed">Не удалось загрузить данные для поиска</string>
+    <string name="diary_search_minimum">Введите минимум 2 символа</string>
+    <string name="diary_search_scope">Ищем по темам уроков, ДЗ, заметкам и комментариям учителей</string>
+    <string name="diary_search_empty">Ничего не найдено</string>
+    <string name="diary_search_in_progress">Ищем…</string>
     <string name="attendance_filter_special">Зачёты</string>
     <string name="diary_changes_title">Изменения расписания</string>
     <string name="diary_changes_empty">За последнюю неделю изменений не было</string>
@@ -207,6 +217,7 @@
     <string name="ui_bez_propuska">Без пропуска</string>
     <string name="ui_vosstanovlenie_sessii">Восстановление сессии</string>
     <string name="ui_vvedite_parol_ukazannyy_pri_eksporte">Введите пароль, указанный при экспорте файла .granit-session.</string>
+    <string name="session_password_minimum">Используйте пароль из 12 или более символов</string>
     <string name="ui_parol">Пароль</string>
     <string name="ui_vosstanovit">Восстановить</string>
     <string name="ui_vosstanovit_sessiyu_iz_fayla">Восстановить сессию из файла</string>
@@ -250,7 +261,7 @@
     <string name="ui_porog_okrugleniya_otsenki">Порог округления оценки</string>
     <string name="ui_granit_mozhet_lokalno_soobschat_o_no">«Гранит» может локально сообщать о новых оценках, замечаниях, изменениях расписания и невыполненных заданиях. Все проверки происходят прямо на телефоне — без сторонних серверов.</string>
     <string name="ui_svoy_porog_okrugleniya">Свой порог округления</string>
-    <string name="ui_vvedite_znachenie_ot_4_01_do_4_99_na">Введите значение от 4,01 до 4,99 (например, 4,55 или 4,67).</string>
+    <string name="settings_rounding_threshold_hint">Введите значение от 4,50 до 4,85 (например, 4,55 или 4,67).</string>
     <string name="ui_porog">Порог</string>
     <string name="ui_povtorite_parol">Повторите пароль</string>
     <string name="ui_paroli_ne_sovpadayut">Пароли не совпадают</string>

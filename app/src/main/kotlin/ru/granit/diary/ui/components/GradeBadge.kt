@@ -67,6 +67,8 @@ fun GradeBadge(
     val a11yLabel = when {
         rawValue.trim() == "!" -> "Замечание"
         rawValue.trim().equals("н", ignoreCase = true) -> "Пропуск"
+        rawValue.trim().equals("б", ignoreCase = true) -> "Болезнь"
+        rawValue.trim().equals("уп", ignoreCase = true) -> "Уважительная причина"
         rawValue.trim().equals("о", ignoreCase = true) -> "Опоздание"
         rawValue.trim().startsWith("зач", ignoreCase = true) || rawValue.trim().equals("зч", ignoreCase = true) -> "Зачёт"
         rawValue.trim().startsWith("незач", ignoreCase = true) || rawValue.trim().equals("нз", ignoreCase = true) -> "Незачёт"

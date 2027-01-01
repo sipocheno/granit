@@ -37,7 +37,9 @@ internal class GradesSyncService(
         }
         val source = provider.remoteSource
         val previousIds = if (detectNewGrades) {
-            database.gradeDao().getGradeIdsForPeriod(studentId, period.id).toSet()
+            database.gradeDao().getGradeIdsInRange(
+                studentId, period.startDate.toEpochDay(), period.endDate.toEpochDay(),
+            ).toSet()
         } else {
             emptySet()
         }
@@ -59,12 +61,10 @@ internal class GradesSyncService(
                 } else {
                     emptyList()
                 }
-                database.gradeDao().deleteInRange(
+                database.gradeDao().replaceInRange(
                     studentId = studentId,
                     fromEpochDay = period.startDate.toEpochDay(),
                     toEpochDay = period.endDate.toEpochDay(),
-                )
-                database.gradeDao().insertAll(
                     items = incoming.map { it.toEntity(studentId, fallbackPeriodId = period.id) },
                 )
                 if (provider.descriptor.capabilities.supportsFinalGrades && !period.id.startsWith("arch_")) {
@@ -74,6 +74,10 @@ internal class GradesSyncService(
                         from = period.startDate,
                         to = period.endDate,
                     )
+                    if (finalsResult is DiaryResult.Failure) {
+                        recordError(finalsResult.error, key)
+                        return SyncGradesResult(finalsResult.error, newNumeric, newRemarks)
+                    }
                     if (finalsResult is DiaryResult.Success) {
                         database.gradeDao().replaceFinalForPeriod(
                             studentId = studentId,

@@ -2,6 +2,7 @@ package ru.granit.diary.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -12,6 +13,21 @@ import java.io.File
  * и очистка устаревших временных кэшей.
  */
 object FileSaveHelper {
+    fun readText(context: Context, uri: Uri, maxBytes: Int): String {
+        val input = requireNotNull(context.contentResolver.openInputStream(uri))
+        return input.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                require(output.size() + count <= maxBytes) { "Файл слишком большой" }
+                output.write(buffer, 0, count)
+            }
+            output.toString(Charsets.UTF_8.name())
+        }
+    }
+
     fun saveToDevice(context: Context, exported: ExportedFile): String? {
         return try {
             val resolver = context.contentResolver

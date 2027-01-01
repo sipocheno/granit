@@ -94,7 +94,7 @@ object ExportManager {
 
     fun exportBackupJson(context: Context, json: String): ExportedFile {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_backup_${AppClock.today.value}.json")
+        val file = File(dir, "granit_backup_${AppClock.today.value}_${java.util.UUID.randomUUID()}.json")
         file.writeText(json, Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, authority(context), file)
         return exportedFromUri(file, uri, "application/json", "Бэкап «Гранита» (JSON)")
@@ -119,8 +119,13 @@ object ExportManager {
 
     fun saveAttachmentToFile(context: Context, file: DownloadedFile): Triple<File, Uri, String> {
         val dir = File(context.cacheDir, "attachments").apply { mkdirs() }
-        val out = File(dir, file.fileName)
-        out.writeBytes(file.bytes)
+        val out = File.createTempFile("attachment-", ".${file.fileName.substringAfterLast('.', "bin")}", dir)
+        try {
+            out.writeBytes(file.bytes)
+        } catch (e: Exception) {
+            out.delete()
+            throw e
+        }
         val uri = FileProvider.getUriForFile(context, authority(context), out)
         val ext = out.extension.lowercase()
         val mime = file.contentType

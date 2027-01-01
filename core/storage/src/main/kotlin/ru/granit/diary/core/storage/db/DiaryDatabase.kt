@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
@@ -51,7 +52,7 @@ abstract class DiaryDatabase : RoomDatabase() {
     abstract fun syncMetaDao(): SyncMetaDao
     abstract fun teacherDao(): TeacherDao
 
-    suspend fun clearCachedPortalData() {
+    suspend fun clearCachedPortalData() = withTransaction {
         studentDao().deleteAll()
         periodDao().deleteAll()
         lessonDao().deleteAll()

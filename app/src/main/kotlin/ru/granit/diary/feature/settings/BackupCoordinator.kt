@@ -3,6 +3,8 @@ package ru.granit.diary.feature.settings
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import ru.granit.diary.data.BackupImportResult
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import ru.granit.diary.data.BackupZipHelper
@@ -28,7 +30,7 @@ internal class BackupCoordinator(
     suspend fun importBackupJsonFromUri(studentId: String, uri: Uri): String {
         val text = withContext(Dispatchers.IO) {
             try {
-                appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ru.granit.diary.data.FileSaveHelper.readText(appContext, uri, 16 * 1024 * 1024)
             } catch (_: Exception) {
                 null
             }
@@ -39,8 +41,8 @@ internal class BackupCoordinator(
         }
         WidgetUpdater.refreshAll(appContext)
         return res.fold(
-            onSuccess = { count -> "Восстановлено записей: $count" },
-            onFailure = { "Файл бэкапа повреждён или имеет неверный формат" },
+            onSuccess = { importMessage(it) },
+            onFailure = { "Файл повреждён, устарел или принадлежит другому ученику" },
         )
     }
 
@@ -48,7 +50,7 @@ internal class BackupCoordinator(
         studentId: String,
         onProgress: (Int) -> Unit,
     ): ExportedFile = withContext(Dispatchers.IO) {
-        val json = repository.exportBackupJson(studentId)
+        val json = repository.exportBackupJson(studentId, includePhotos = true)
         BackupZipHelper.exportZip(appContext, json, onProgress)
     }
 
@@ -56,29 +58,26 @@ internal class BackupCoordinator(
         studentId: String,
         uri: Uri,
         onProgress: (Int) -> Unit,
-    ): Pair<String, Pair<Int, Long>> {
-        val (jsonText, photosRestored) = withContext(Dispatchers.IO) {
-            try {
-                BackupZipHelper.extractZip(appContext, uri, onProgress)
-            } catch (_: Exception) {
-                null to 0
-            }
+    ): Pair<String, Pair<Int, Long>> = withContext(Dispatchers.IO) {
+        val result = try {
+            BackupZipHelper.importZip(appContext, uri, repository, studentId, onProgress)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
-        if (jsonText.isNullOrBlank()) {
-            val stats = withContext(Dispatchers.IO) { LocalPhotoStore.storageSummary(appContext) }
-            return "Архив не содержит backup.json или повреждён" to stats
-        }
-        val res = withContext(Dispatchers.IO) {
-            repository.importBackupJson(studentId, jsonText)
-        }
-        repository.pruneMissingAttachments()
-        val stats = withContext(Dispatchers.IO) { LocalPhotoStore.storageSummary(appContext) }
-        WidgetUpdater.refreshAll(appContext)
-        val message = res.fold(
-            onSuccess = { count -> "Восстановлено записей: $count · фото: $photosRestored" },
-            onFailure = { "Файл бэкапа повреждён или имеет неверный формат" },
+        if (result.isSuccess) WidgetUpdater.refreshAll(appContext)
+        val message = result.fold(
+            onSuccess = { importMessage(it) },
+            onFailure = { "Архив повреждён, устарел или принадлежит другому ученику" },
         )
-        return message to stats
+        message to LocalPhotoStore.storageSummary(appContext)
+    }
+
+    private fun importMessage(result: BackupImportResult): String = buildString {
+        append("Восстановлено записей: ${result.records}")
+        if (result.photos > 0) append(" · фото: ${result.photos}")
+        if (!result.settingsRestored) append(" · настройки не восстановлены")
     }
 
     suspend fun importNotesMarkdownFromUri(uri: Uri): String {
@@ -90,8 +89,8 @@ internal class BackupCoordinator(
                 if (notes.isEmpty()) {
                     "В файле Markdown не найдено заметок"
                 } else {
-                    repository.importLessonNotes(notes)
-                    "Импортировано заметок: ${notes.size}"
+                    val count = repository.importLessonNotes(notes)
+                    "Импортировано заметок: $count · пропущено: ${notes.size - count}"
                 }
             },
             onFailure = { "Не удалось прочитать файл заметок Markdown" },

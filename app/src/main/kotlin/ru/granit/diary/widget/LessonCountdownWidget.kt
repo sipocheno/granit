@@ -11,7 +11,6 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
@@ -115,6 +114,6 @@ class LessonCountdownWidget : GlanceAppWidget() {
     }
 }
 
-class LessonCountdownWidgetReceiver : GlanceAppWidgetReceiver() {
+class LessonCountdownWidgetReceiver : LessonWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = LessonCountdownWidget()
 }

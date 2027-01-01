@@ -25,7 +25,7 @@
           </svg>
         </span>
         <span class="brand-name">Гранит</span>
-        <span class="brand-ver mono">v0.1.10</span>
+        <span class="brand-ver mono">v0.1.11</span>
       </a>
 
       <nav class="nav" aria-label="Разделы">
@@ -66,7 +66,7 @@
           <div class="hero-actions">
             <a class="btn-primary" data-apk-link href="https://github.com/sipocheno/granit/releases/latest/download/app-release.apk" rel="noopener">
               <span>Скачать APK</span>
-              <span class="btn-meta mono" id="heroApkSize">v0.1.10</span>
+              <span class="btn-meta mono" id="heroApkSize">v0.1.11</span>
             </a>
             <a class="btn-secondary" href="#simulator">Попробовать калькулятор</a>
           </div>
@@ -276,7 +276,7 @@
             </ul>
           </div>
           <div class="compare-col is-accent">
-            <h3 class="mono">Гранит · v0.1.10</h3>
+            <h3 class="mono">Гранит · v0.1.11</h3>
             <ul>
               <li>Тихий рефреш и шифрованный перенос сессии файлом</li>
               <li>Полный офлайн в двух разделённых базах Room</li>
@@ -369,18 +369,18 @@
       </div>
     </section>
 
-    <!-- ЧТО НОВОГО В 0.1.10 -->
+    <!-- ЧТО НОВОГО В 0.1.11 -->
     <section class="section rule-top" id="whatsnew">
       <div class="wrap">
         <div class="section-head">
-          <h2>Что нового в 0.1.10</h2>
-          <p>Стабилизация хранилища, раздельные таблицы заметок, единый DataStore, атомарный импорт бэкапов и серии личных ДЗ.</p>
+          <h2>Что нового в 0.1.11</h2>
+          <p>Поиск в дневнике, восстановление фотографий и более надёжная синхронизация.</p>
         </div>
         <ul class="changelog-list">
-          <li><span class="tag-pill mono">ХРАНИЛИЩЕ</span> Таблица заметок разделена на <code>lesson_notes</code>, <code>day_notes</code> и <code>grade_notes</code> — поиск и экспорт в Markdown больше не смешивают записи. Все 5 разрозненных <code>SharedPreferences</code> перенесены в единый DataStore (<code>AppStateStore</code>).</li>
-          <li><span class="tag-pill mono">БЭКАПЫ</span> Импорт JSON/ZIP-бэкапов выполняется атомарно в транзакции Room с проверкой версии схемы и диапазонов весов. При очистке и импорте автоматически удаляются битые записи о фото без файла на диске.</li>
-          <li><span class="tag-pill mono">ДОМАШКА</span> Повторяющиеся личные задания объединяются общим <code>seriesId</code> — при удалении можно выбрать «Только это» или «Всю серию». Копирование ДЗ учитывает учебные дни (выходные/субботу) и защищено от дублей.</li>
-          <li><span class="tag-pill mono">ТОЧНОСТЬ</span> Исправлено сопоставление бейджей замен и переносов при нескольких уроках одного предмета в день, добавлен актуальный экран «Что нового» из единого <code>ReleaseNotes</code> и переведены все экспортеры и воркеры на <code>AppClock</code>.</li>
+          <li><span class="tag-pill mono">ДНЕВНИК</span> Поиск открывает нужный урок, в том числе в выходные. Выбрать ученика можно без сети.</li>
+          <li><span class="tag-pill mono">БЭКАПЫ</span> ZIP сохраняет связи фотографий с заданиями и заметками. Импорт принимает только копии версии 4 для выбранного ученика. Перед экспортом загрузите нужные периоды.</li>
+          <li><span class="tag-pill mono">ДОМАШКА</span> При отмене удаления личное задание возвращается вместе с фотографиями.</li>
+          <li><span class="tag-pill mono">СИНХРОНИЗАЦИЯ</span> При ошибке загрузки страницы сохраняются предыдущие данные.</li>
         </ul>
       </div>
     </section>
@@ -417,7 +417,7 @@
       <div class="wrap download-inner">
         <div>
           <p class="hero-kicker mono">Последний релиз</p>
-          <h2 id="dlTitle">Гранит v0.1.10</h2>
+          <h2 id="dlTitle">Гранит v0.1.11</h2>
           <p class="dl-meta mono" id="dlMeta">Android 8.0+ · R8 release build · проверка SHA-256</p>
           <div class="hero-actions">
             <a class="btn-primary" data-apk-link href="https://github.com/sipocheno/granit/releases/latest/download/app-release.apk" rel="noopener">

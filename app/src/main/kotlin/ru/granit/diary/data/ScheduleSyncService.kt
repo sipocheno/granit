@@ -81,12 +81,6 @@ internal class ScheduleSyncService(
                     toEpochDay = sunday.toEpochDay(),
                     items = lessons.map { it.toEntity(studentId) },
                 )
-                val nestedHomework = lessons.mapNotNull { it.homework }
-                if (nestedHomework.isNotEmpty()) {
-                    database.homeworkDao().insertHomeworks(
-                        nestedHomework.map { it.toEntity(studentId) },
-                    )
-                }
                 recordSuccess(key)
                 SyncWeekResult(error = null, changes = changes)
             }

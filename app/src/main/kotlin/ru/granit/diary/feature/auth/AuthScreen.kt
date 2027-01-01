@@ -478,7 +478,7 @@ private fun PortalWebViewContent(
                             private fun tryCaptureCookies(url: String?) {
                                 if (url == null || captured) return
                                 val lowerUrl = url.lowercase()
-                                val isPortalHost = url.startsWith(authConfig.baseUrl)
+                                val isPortalHost = authConfig.isPortalUrl(url)
                                 val isAuthFlow = authConfig.authFlowMarkers.any { it in lowerUrl }
                                 if (!isPortalHost || isAuthFlow) return
 

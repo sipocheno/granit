@@ -2,17 +2,20 @@ package ru.granit.diary.provider.spb.api
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
-import io.ktor.client.statement.readRawBytes
+import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import ru.granit.diary.core.model.contract.DiaryError
 import ru.granit.diary.core.model.contract.DiaryResult
 import ru.granit.diary.core.model.contract.DownloadedFile
 import ru.granit.diary.core.model.contract.PortalAttachmentDownloader
+import ru.granit.diary.core.model.contract.PortalIds
 import ru.granit.diary.core.model.contract.SessionStorage
 import ru.granit.diary.provider.spb.session.SessionExpiredDetector
 import ru.granit.diary.provider.spb.session.SpbCookieRotator
@@ -36,39 +39,29 @@ class SpbFileDownloader internal constructor(
         if (session.isDemoMode) {
             return DiaryResult.Failure(DiaryError.Unknown("Скачивание вложений недоступно в демо-режиме"))
         }
-        if (session.cookies.isEmpty()) {
+        if (session.resolvedProviderId != PortalIds.SPB || session.cookies.isEmpty()) {
             return DiaryResult.Failure(DiaryError.SessionExpired)
         }
-        val targetUrl = when {
-            url.startsWith("https://") || url.startsWith("http://") -> url
-            url.startsWith("/") -> "${SpbSessionConfig.BASE_URL}$url"
-            else -> "${SpbSessionConfig.BASE_URL}/$url"
-        }
-        val response = try {
-            val headers = SpbSessionConfig.buildDefaultHeaders(session.cookies, session.userAgent)
-            httpClient.get(targetUrl) {
-                headers.forEach { (k, v) ->
-                    if (!k.equals("Accept", ignoreCase = true)) header(k, v)
-                }
-                header("Accept", "*/*")
+        val targetUrl = portalUrl(url)
+            ?: return DiaryResult.Failure(DiaryError.Unknown("Вложение находится за пределами портала"))
+        val (response, bytes) = try {
+            when (val result = requestFile(targetUrl)) {
+                is DiaryResult.Failure -> return result
+                is DiaryResult.Success -> result.data
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: OversizedResponse) {
+            return DiaryResult.Failure(DiaryError.Unknown("Вложение превышает 32 МБ"))
         } catch (_: IOException) {
             return DiaryResult.Failure(DiaryError.NetworkUnavailable)
-        } catch (t: Throwable) {
-            return DiaryResult.Failure(DiaryError.Unknown(t.message))
+        } catch (_: Exception) {
+            return DiaryResult.Failure(DiaryError.Unknown("Не удалось скачать вложение"))
         }
 
-        SpbCookieRotator.persist(sessionStorage, response.headers.getAll(HttpHeaders.SetCookie).orEmpty())
-
         val contentType = response.headers[HttpHeaders.ContentType]
-        val finalUrl = response.call.request.url.toString().lowercase()
-        val redirectedToLogin = "/login" in finalUrl || "esia.gosuslugi.ru" in finalUrl
         if (response.status.value == 401 || response.status.value == 403 ||
-            redirectedToLogin ||
-            contentType?.contains("text/html", ignoreCase = true) == true ||
-            (response.status.value in 300..399 && response.headers[HttpHeaders.Location]?.contains("login") == true)
+            contentType?.contains("text/html", ignoreCase = true) == true
         ) {
             return DiaryResult.Failure(DiaryError.SessionExpired)
         }
@@ -82,11 +75,6 @@ class SpbFileDownloader internal constructor(
             return DiaryResult.Failure(detected ?: DiaryError.Unknown("Не удалось скачать файл (HTTP ${response.status.value})"))
         }
 
-        val bytes = try {
-            response.readRawBytes()
-        } catch (_: IOException) {
-            return DiaryResult.Failure(DiaryError.NetworkUnavailable)
-        }
         val disposition = response.headers[HttpHeaders.ContentDisposition]
         val resolvedName = extractFileName(disposition) ?: fallbackName.ifBlank { "attachment" }
         return DiaryResult.Success(
@@ -96,6 +84,35 @@ class SpbFileDownloader internal constructor(
                 bytes = bytes,
             ),
         )
+    }
+
+    private suspend fun requestFile(initialUrl: HttpUrl): DiaryResult<Pair<HttpResponse, ByteArray>> {
+        var url = initialUrl
+        repeat(MAX_REDIRECTS + 1) {
+            val session = sessionStorage.getSession()
+                ?: return DiaryResult.Failure(DiaryError.SessionExpired)
+            if (session.resolvedProviderId != PortalIds.SPB || session.cookies.isEmpty()) {
+                return DiaryResult.Failure(DiaryError.SessionExpired)
+            }
+            val headers = SpbSessionConfig.buildDefaultHeaders(session.cookies, session.userAgent)
+            val (response, bytes) = httpClient.prepareGet(url.toString()) {
+                headers.forEach { (key, value) ->
+                    if (key != HttpHeaders.Accept) header(key, value)
+                }
+                header(HttpHeaders.Accept, "*/*")
+            }.execute { response ->
+                val bytes = if (response.status.value in 200..299) response.readBoundedBytes(MAX_FILE_BYTES) else byteArrayOf()
+                response to bytes
+            }
+            SpbCookieRotator.persist(sessionStorage, session, response.headers.getAll(HttpHeaders.SetCookie).orEmpty())
+            if (response.status.value !in 300..399) return DiaryResult.Success(response to bytes)
+            val location = response.headers[HttpHeaders.Location]
+            val error = SessionExpiredDetector.detectHttpError(response.status.value, location, null, "")
+            if (error != null) return DiaryResult.Failure(error)
+            url = portalUrl(location.orEmpty(), url)
+                ?: return DiaryResult.Failure(DiaryError.Unknown("Недопустимый адрес перенаправления"))
+        }
+        return DiaryResult.Failure(DiaryError.Unknown("Слишком много перенаправлений"))
     }
 
     private fun extractFileName(disposition: String?): String? {
@@ -114,11 +131,25 @@ class SpbFileDownloader internal constructor(
         raw.replace(Regex("""[\\/:*?"<>|]"""), "_").trim().ifBlank { "attachment" }
 
     companion object {
+        private const val MAX_REDIRECTS = 5
+        private const val MAX_FILE_BYTES = 32 * 1024 * 1024L
+        private val portal = SpbSessionConfig.BASE_URL.toHttpUrl()
+
+        internal fun portalUrl(value: String, base: HttpUrl = portal): HttpUrl? {
+            if (value.isBlank()) return null
+            return base.resolve(value)?.takeIf {
+                it.isHttps && it.host == portal.host && it.port == portal.port &&
+                    it.username.isEmpty() && it.password.isEmpty()
+            }
+        }
+
         fun defaultClient(): HttpClient = HttpClient(OkHttp) {
-            followRedirects = true
+            followRedirects = false
             expectSuccess = false
             engine {
                 config {
+                    followRedirects(false)
+                    followSslRedirects(false)
                     connectTimeout(15, TimeUnit.SECONDS)
                     readTimeout(30, TimeUnit.SECONDS)
                 }

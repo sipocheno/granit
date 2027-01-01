@@ -10,6 +10,8 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +29,7 @@ import ru.granit.diary.core.model.entity.Homework
 import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
+import ru.granit.diary.data.DeletedHomework
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiarySnapshots
 import ru.granit.diary.data.ExportManager
@@ -76,9 +79,9 @@ class HomeworkViewModel(
     private val _selectedDate = MutableStateFlow<LocalDate?>(null)
     private val _selectedSubjectId = MutableStateFlow<String?>(savedStateHandle.get(KEY_SUBJECT))
     private val _searchQuery = MutableStateFlow("")
+    private val deletionMutex = Mutex()
     private val _deletedNotice = MutableStateFlow<String?>(null)
-    private var lastDeletedHomework: Homework? = null
-    private var lastDeletedAttachments: List<PersonalAttachmentEntity> = emptyList()
+    private var lastDeletedHomework: DeletedHomework? = null
     private var lastDeletedSingleAttachment: PersonalAttachmentEntity? = null
     private val _isRefreshing = MutableStateFlow(false)
     private val _isAddOpen = MutableStateFlow(false)
@@ -101,18 +104,20 @@ class HomeworkViewModel(
     val uiState: StateFlow<HomeworkUiState> = combine(
         homeworkFlow,
         subjectsFlow,
-        combine(_filter, _selectedDate, _selectedSubjectId) { a, b, c -> Triple(a, b, c) },
+        combine(_filter, _selectedDate, _selectedSubjectId, ru.granit.diary.data.AppClock.today) { a, b, c, day ->
+            (Triple(a, b, c) to day)
+        },
         combine(_isRefreshing, _isAddOpen, preferencesStore.preferencesFlow, _downloadingAttachmentId, _previewAttachment) { r, a, p, d, pa ->
             HwFlags(r, a, p, d, pa)
         },
         combine(repository.observeSyncStatus(), homeworkAttachmentsFlow, _searchQuery, _deletedNotice) { s, att, q, del ->
             HwMeta(s, att, q, del)
         },
-    ) { allItems, subjects, (filter, selectedDate, subjectId), flags, meta ->
+    ) { allItems, subjects, (filters, today), flags, meta ->
+        val (filter, selectedDate, subjectId) = filters
         val syncStatus = meta.syncStatus
         val personalAttachments = meta.personalAttachments
         val q = meta.searchQuery.trim().lowercase()
-        val today = ru.granit.diary.data.AppClock.today.value
         val stripDates = buildList {
             var d = today.minusDays(7)
             val end = today.plusDays(14)
@@ -186,7 +191,10 @@ class HomeworkViewModel(
 
     init {
         viewModelScope.launch {
+            var previousStudentId: String? = null
             studentIdFlow.collect { studentId ->
+                if (previousStudentId != null && previousStudentId != studentId) selectSubject(null)
+                previousStudentId = studentId
                 if (studentId != null && uiState.value.groupedByDate.isEmpty()) {
                     repository.bootstrapStudent(studentId)
                 }
@@ -226,14 +234,15 @@ class HomeworkViewModel(
 
     fun deleteHomeworkAttachment(attachmentId: String, localPath: String? = null) {
         viewModelScope.launch {
-            flushPendingDeletions()
-            val entity = uiState.value.personalAttachments.values.flatten()
-                .firstOrNull { it.id == attachmentId }
-            lastDeletedSingleAttachment = entity
-            lastDeletedHomework = null
-            lastDeletedAttachments = emptyList()
-            repository.deletePersonalAttachment(attachmentId)
-            _deletedNotice.value = "Фото удалено"
+            deletionMutex.withLock {
+                flushPendingDeletions()
+                val entity = uiState.value.personalAttachments.values.flatten()
+                    .firstOrNull { it.id == attachmentId }
+                lastDeletedSingleAttachment = entity
+                lastDeletedHomework = null
+                repository.deletePersonalAttachment(attachmentId)
+                _deletedNotice.value = "Фото удалено"
+            }
         }
     }
 
@@ -281,7 +290,7 @@ class HomeworkViewModel(
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
             val prefs = preferencesStore.getPreferences()
             val today = ru.granit.diary.data.AppClock.today.value
-            val targetDate = DateFormatting.nextSchoolDay(today, prefs.weekDays)
+            val targetDate = DateFormatting.nextSchoolDay(today, if (prefs.showSunday) 7 else prefs.weekDays)
             val existing = repository.getHomeworksForDate(studentId, targetDate)
             val normalizedText = homework.text.trim()
             val isDuplicate = existing.any {
@@ -306,7 +315,7 @@ class HomeworkViewModel(
                 isInProgress = false,
                 isHighPriority = homework.isHighPriority,
             )
-            _deletedNotice.value = "Скопировано на ${DateFormatting.dayMonthShort(targetDate)}: ${homework.subjectName}"
+            Toast.makeText(appContext, "Скопировано на ${DateFormatting.dayMonthShort(targetDate)}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -316,68 +325,53 @@ class HomeworkViewModel(
 
     fun deletePersonalHomework(homework: Homework) {
         viewModelScope.launch {
-            flushPendingDeletions()
-            val attachments = repository.getAttachmentsForOwner("homework", homework.id)
-            lastDeletedHomework = homework
-            lastDeletedAttachments = attachments
-            lastDeletedSingleAttachment = null
-            repository.deletePersonalHomework(homework.id)
-            _deletedNotice.value = "Удалено: ${homework.subjectName}"
+            deletionMutex.withLock {
+                flushPendingDeletions()
+                lastDeletedHomework = repository.deletePersonalHomework(homework.id) ?: return@withLock
+                _deletedNotice.value = "Удалено: ${homework.subjectName}"
+            }
         }
     }
 
     fun deletePersonalHomeworkSeries(seriesId: String, subjectName: String) {
         viewModelScope.launch {
-            flushPendingDeletions()
-            val removed = repository.deletePersonalHomeworkSeries(seriesId)
-            Toast.makeText(appContext, "Удалена серия ($removed): $subjectName", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    fun undoDeletePersonalHomework() {
-        val singleAttachment = lastDeletedSingleAttachment
-        if (singleAttachment != null) {
-            lastDeletedSingleAttachment = null
-            _deletedNotice.value = null
-            viewModelScope.launch {
-                repository.restorePersonalAttachment(singleAttachment)
+            deletionMutex.withLock {
+                flushPendingDeletions()
+                val removed = repository.deletePersonalHomeworkSeries(seriesId)
+                Toast.makeText(appContext, "Удалена серия ($removed): $subjectName", Toast.LENGTH_SHORT).show()
             }
-            return
-        }
-        val hw = lastDeletedHomework ?: return
-        val attachments = lastDeletedAttachments
-        lastDeletedHomework = null
-        lastDeletedAttachments = emptyList()
-        _deletedNotice.value = null
-        viewModelScope.launch {
-            val studentId = repository.getSession()?.selectedStudentId ?: return@launch
-            repository.addPersonalHomework(
-                studentId = studentId,
-                subjectId = hw.subjectId,
-                subjectName = hw.subjectName,
-                date = hw.date,
-                text = hw.text,
-                existingId = hw.id,
-                isInProgress = hw.isInProgress,
-                isHighPriority = hw.isHighPriority,
-                seriesId = hw.seriesId,
-            )
-            attachments.forEach { repository.restorePersonalAttachment(it) }
         }
     }
 
-    fun consumeDeletedNotice() {
-        _deletedNotice.value = null
-        viewModelScope.launch { flushPendingDeletions() }
+    fun finishDeletion(undo: Boolean) {
+        val scope = (appContext.applicationContext as ru.granit.diary.GranitApp).appScope
+        scope.launch(Dispatchers.Main.immediate) {
+            deletionMutex.withLock {
+                _deletedNotice.value = null
+                if (!undo) {
+                    flushPendingDeletions()
+                    return@withLock
+                }
+                try {
+                    lastDeletedSingleAttachment?.let { repository.restorePersonalAttachment(it) }
+                    lastDeletedHomework?.let { repository.restorePersonalHomework(it) }
+                    lastDeletedSingleAttachment = null
+                    lastDeletedHomework = null
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _deletedNotice.value = appContext.getString(ru.granit.diary.R.string.homework_restore_failed)
+                }
+            }
+        }
     }
 
     private suspend fun flushPendingDeletions() {
         val filesToRemove = buildList {
-            lastDeletedAttachments.forEach { add(it.localPath) }
+            lastDeletedHomework?.attachments?.forEach { add(it.localPath) }
             lastDeletedSingleAttachment?.let { add(it.localPath) }
         }
         lastDeletedHomework = null
-        lastDeletedAttachments = emptyList()
         lastDeletedSingleAttachment = null
         if (filesToRemove.isNotEmpty()) {
             withContext(Dispatchers.IO) {
@@ -387,38 +381,45 @@ class HomeworkViewModel(
     }
 
     override fun onCleared() {
-        val filesToRemove = buildList {
-            lastDeletedAttachments.forEach { add(it.localPath) }
-            lastDeletedSingleAttachment?.let { add(it.localPath) }
+        (appContext.applicationContext as ru.granit.diary.GranitApp).appScope.launch(Dispatchers.Main.immediate) {
+            deletionMutex.withLock { flushPendingDeletions() }
         }
-        filesToRemove.forEach { ru.granit.diary.data.LocalPhotoStore.deleteFile(it) }
     }
 
     fun downloadAndOpenAttachment(attachment: Attachment) {
         if (_downloadingAttachmentId.value != null) return
         viewModelScope.launch {
             _downloadingAttachmentId.value = attachment.id
-            when (val res = repository.downloadAttachment(attachment.url, attachment.title)) {
-                is DiaryResult.Success -> {
-                    val (file, uri, mime) = ExportManager.saveAttachmentToFile(appContext, res.data)
-                    val preview = PreviewableAttachment(res.data.fileName, file, uri, mime)
-                    if (preview.isPdf || preview.isImage) {
-                        _previewAttachment.value = preview
-                    } else if (!ExportManager.openUri(appContext, uri, mime)) {
-                        Toast.makeText(appContext, "Не найдено приложение для открытия файла", Toast.LENGTH_SHORT).show()
+            try {
+                when (val res = repository.downloadAttachment(attachment.url, attachment.title)) {
+                    is DiaryResult.Success -> {
+                        val (file, uri, mime) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            ExportManager.saveAttachmentToFile(appContext, res.data)
+                        }
+                        val preview = PreviewableAttachment(res.data.fileName, file, uri, mime)
+                        if (preview.isPdf || preview.isImage) {
+                            _previewAttachment.value = preview
+                        } else if (!ExportManager.openUri(appContext, uri, mime)) {
+                            Toast.makeText(appContext, "Не найдено приложение для открытия файла", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    is DiaryResult.Failure -> {
+                        val msg = when (val e = res.error) {
+                            DiaryError.SessionExpired -> "Сессия истекла — войдите заново"
+                            DiaryError.NetworkUnavailable -> "Нет подключения к сети"
+                            is DiaryError.Unknown -> e.message ?: "Не удалось скачать файл"
+                            else -> "Не удалось скачать файл"
+                        }
+                        Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
-                is DiaryResult.Failure -> {
-                    val msg = when (val e = res.error) {
-                        DiaryError.SessionExpired -> "Сессия истекла — войдите заново"
-                        DiaryError.NetworkUnavailable -> "Нет подключения к сети"
-                        is DiaryError.Unknown -> e.message ?: "Не удалось скачать файл"
-                        else -> "Не удалось скачать файл"
-                    }
-                    Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
-                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(appContext, "Не удалось сохранить вложение", Toast.LENGTH_SHORT).show()
+            } finally {
+                _downloadingAttachmentId.value = null
             }
-            _downloadingAttachmentId.value = null
         }
     }
 
@@ -451,17 +452,7 @@ class HomeworkViewModel(
                 HomeworkRepeatMode.TUE_THU -> (0..27).map { date.plusDays(it.toLong()) }
                     .filter { it.dayOfWeek in setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY) }
             }
-            val seriesId = if (dates.size > 1) "series-${java.util.UUID.randomUUID()}" else null
-            dates.forEach { d ->
-                repository.addPersonalHomework(
-                    studentId = studentId,
-                    subjectId = subject.id,
-                    subjectName = subject.name,
-                    date = d,
-                    text = text,
-                    seriesId = seriesId,
-                )
-            }
+            repository.addPersonalHomeworkSeries(studentId, subject.id, subject.name, dates, text)
             _isAddOpen.value = false
         }
     }
@@ -471,8 +462,11 @@ class HomeworkViewModel(
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
             val today = ru.granit.diary.data.AppClock.today.value
             _isRefreshing.value = true
-            repository.syncHomework(studentId, today.minusDays(7), today.plusDays(14), force = true)
-            _isRefreshing.value = false
+            try {
+                repository.syncHomework(studentId, today.minusDays(7), today.plusDays(14), force = true)
+            } finally {
+                _isRefreshing.value = false
+            }
         }
     }
 }

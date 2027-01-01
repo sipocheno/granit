@@ -225,6 +225,24 @@ class UserPreferencesStore(private val context: Context) {
 
     suspend fun getPreferences(): UserPreferences = preferencesFlow.first()
 
+    suspend fun restoreBackupSettings(
+        weights: Map<String, Double>,
+        priorities: Set<String>,
+        sounds: Map<String, String>,
+        targets: Map<String, Int>,
+    ) {
+        dataStore.edit { prefs ->
+            val currentWeights = decodeMap<Double>(prefs[KEY_WORK_TYPE_WEIGHTS])
+            prefs[KEY_WORK_TYPE_WEIGHTS] = prefsJson.encodeToString(weights + currentWeights)
+            val currentPriorities = prefs[KEY_PRIORITY_SUBJECTS]?.let { prefsJson.decodeFromString<Set<String>>(it) }.orEmpty()
+            prefs[KEY_PRIORITY_SUBJECTS] = prefsJson.encodeToString(priorities + currentPriorities)
+            val currentSounds = decodeMap<String>(prefs[KEY_SUBJECT_SOUNDS])
+            prefs[KEY_SUBJECT_SOUNDS] = prefsJson.encodeToString(sounds + currentSounds)
+            val currentTargets = decodeMap<Int>(prefs[KEY_SUBJECT_TARGETS])
+            prefs[KEY_SUBJECT_TARGETS] = prefsJson.encodeToString(targets + currentTargets)
+        }
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         dataStore.edit { it[KEY_THEME_MODE] = mode.name }
     }
@@ -445,8 +463,12 @@ class UserPreferencesStore(private val context: Context) {
         dataStore.edit { it[KEY_ADVANCED_MODE] = enabled }
     }
 
-    suspend fun setHiddenTabs(tabs: Set<String>) {
-        dataStore.edit { it[KEY_HIDDEN_TABS] = prefsJson.encodeToString(tabs.toList()) }
+    suspend fun toggleHiddenTab(tabName: String) {
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_HIDDEN_TABS]?.let { prefsJson.decodeFromString<Set<String>>(it) }.orEmpty()
+            val updated = if (tabName in current) current - tabName else current + tabName
+            prefs[KEY_HIDDEN_TABS] = prefsJson.encodeToString(updated)
+        }
     }
 
     suspend fun setLauncherIconPreset(preset: String) {

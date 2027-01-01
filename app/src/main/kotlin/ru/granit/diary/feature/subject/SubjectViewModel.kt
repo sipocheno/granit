@@ -23,6 +23,7 @@ import ru.granit.diary.core.model.calculator.GradeSummary
 import ru.granit.diary.core.model.calculator.VirtualGrade
 import ru.granit.diary.core.model.entity.FinalGrade
 import ru.granit.diary.core.model.entity.Grade
+import ru.granit.diary.core.model.entity.certificatePriority
 import ru.granit.diary.core.storage.prefs.AppStateStore
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DiaryRepository
@@ -124,14 +125,7 @@ class SubjectViewModel(
         else repository.observeFinalGrades(studentId, periodId).map { list ->
             list
                 .filter { it.subjectId == subjectId || it.subjectName.equals(subjectName, ignoreCase = true) }
-                .minByOrNull {
-                    when (it.estimateTypeCode) {
-                        "3013" -> 0 // Итоговая
-                        "3012", "5544" -> 1 // Экзамен
-                        "3011" -> 2 // Годовая
-                        else -> 3
-                    }
-                }
+                .minByOrNull { it.certificatePriority }
         }
     }
 
@@ -245,9 +239,7 @@ class SubjectViewModel(
     fun setGradesWeightBulk(gradeIds: Set<String>, weight: Double) {
         if (gradeIds.isEmpty()) return
         viewModelScope.launch {
-            gradeIds.forEach { id ->
-                repository.setGradeWeightOverride(id, weight)
-            }
+            repository.setGradeWeightOverrides(gradeIds, weight)
         }
     }
 

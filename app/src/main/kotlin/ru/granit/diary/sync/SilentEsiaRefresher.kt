@@ -7,12 +7,12 @@ import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.net.toUri
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import ru.granit.diary.core.model.contract.DiaryResult
 import ru.granit.diary.core.model.contract.PortalAuthConfig
 import ru.granit.diary.core.model.contract.PortalRegistry
 import ru.granit.diary.core.model.contract.SessionStorage
@@ -20,7 +20,7 @@ import ru.granit.diary.core.model.contract.SessionStorage
 /**
  * Однократный тихий рефреш кук активного портала через скрытый WebView,
  * если SSO-куки ещё активны в CookieManager.
- * После получения новых кук выполняет лёгкий проверочный запрос `checkSession()`,
+ * После получения новых кук выполняет лёгкий проверочный запрос в изолированной сессии,
  * чтобы не скрывать баннер повторного входа, если сессия всё равно невалидна.
  */
 class SilentEsiaRefresher(
@@ -40,7 +40,7 @@ class SilentEsiaRefresher(
     suspend fun tryRefresh(): Boolean {
         val session = sessionStorage.getSession() ?: return false
         if (session.isDemoMode) return false
-        val provider = portalRegistry.getOrDefault(session.resolvedProviderId)
+        val provider = portalRegistry.get(session.resolvedProviderId) ?: return false
         if (!provider.descriptor.capabilities.supportsSilentRefresh) return false
         val authConfig = provider.authConfig ?: return false
 
@@ -55,23 +55,15 @@ class SilentEsiaRefresher(
 
             val newCookies = loadSilently(authConfig)
             val refreshed = if (!newCookies.isNullOrEmpty() && newCookies != session.cookies) {
-                val previous = session
-                sessionStorage.saveSession(
-                    session.copy(
-                        cookies = session.cookies + newCookies,
-                        updatedAtEpochMillis = System.currentTimeMillis(),
-                    ),
+                val candidate = session.copy(
+                    cookies = session.cookies + newCookies,
+                    updatedAtEpochMillis = System.currentTimeMillis(),
                 )
-                if (provider.descriptor.capabilities.supportsSessionCheck) {
-                    val valid = provider.remoteSource.checkSession() is DiaryResult.Success
-                    if (!valid) {
-                        sessionStorage.saveSession(previous)
-                        false
-                    } else {
-                        true
-                    }
+                val verified = provider.validateSession(candidate).getOrNull()
+                if (verified != null && verified.students.any { it.id == session.selectedStudentId }) {
+                    sessionStorage.compareAndSet(session, verified.session)
                 } else {
-                    true
+                    false
                 }
             } else {
                 false
@@ -122,8 +114,8 @@ class SilentEsiaRefresher(
                     override fun onPageFinished(view: WebView?, url: String?) {
                         if (url == null) return
                         val lower = url.lowercase()
-                        val isPortal = url.startsWith(authConfig.baseUrl)
-                        val isInteractiveRedirect = authConfig.interactiveRedirectHosts.any { it in lower }
+                        val isPortal = authConfig.isPortalUrl(url)
+                        val isInteractiveRedirect = authConfig.interactiveRedirectHosts.any { it.equals(url.toUri().host, true) }
                         val isLogin = authConfig.authFlowMarkers.any { it in lower }
                         if (isPortal && !isLogin) {
                             val rawCookie = cookieManager.getCookie(authConfig.baseUrl).orEmpty()

@@ -131,7 +131,7 @@ class NotificationHelper(private val context: Context) {
                 .setContentIntent(openSubject)
                 .addAction(0, context.getString(R.string.notification_open_subject), openSubject)
                 .build()
-            safeNotify(notifId, n)
+            safeNotify(notifId, n, "grade:$studentTag:$subjectId")
         }
 
         if (bySubject.size > 1) {
@@ -169,7 +169,7 @@ class NotificationHelper(private val context: Context) {
                 .setContentIntent(openSubject)
                 .addAction(0, context.getString(R.string.notification_open_subject), openSubject)
                 .build()
-            safeNotify(notifId, n)
+            safeNotify(notifId, n, "remark:$studentTag:$subjectId")
         }
     }
 
@@ -309,7 +309,7 @@ class NotificationHelper(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(tabPendingIntent(notifId, TAB_DIARY))
             .build()
-        safeNotify(notifId, n)
+        safeNotify(notifId, n, "reminder:$lessonId")
     }
 
     fun canPostPromotedNotifications(): Boolean = liveTimerNotifier.canPostPromotedNotifications()
@@ -329,10 +329,10 @@ class NotificationHelper(private val context: Context) {
 
     fun cancelPomodoroNotification() = liveTimerNotifier.cancelPomodoroNotification()
 
-    private fun safeNotify(id: Int, notification: android.app.Notification) {
+    private fun safeNotify(id: Int, notification: android.app.Notification, tag: String? = null) {
         if (!canPostNotifications()) return
         try {
-            NotificationManagerCompat.from(context).notify(id, notification)
+            NotificationManagerCompat.from(context).notify(tag, id, notification)
         } catch (_: SecurityException) {
         }
     }
@@ -359,6 +359,7 @@ class NotificationHelper(private val context: Context) {
     ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            data = android.net.Uri.Builder().scheme("granit").authority("subject").appendPath(subjectId).build()
             putExtra(EXTRA_OPEN_SUBJECT_ID, subjectId)
             putExtra(EXTRA_OPEN_SUBJECT_NAME, subjectName)
         }
