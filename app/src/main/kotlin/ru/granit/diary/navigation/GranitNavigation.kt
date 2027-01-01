@@ -357,6 +357,7 @@ fun GranitNavHost(
                                         when (selectedTab) {
                                             MainTab.DIARY -> DiaryScreen(
                                                 viewModel = diaryVm,
+                                                isWideScreen = useRail,
                                                 onOpenSettings = { backStack.add(SettingsRoute) },
                                                 onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
                                                 onOpenSubject = { id, name, periodId ->

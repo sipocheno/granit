@@ -97,6 +97,7 @@ fun DiaryScreen(
     onOpenSettings: () -> Unit,
     onOpenAuth: () -> Unit,
     onOpenSubject: (subjectId: String, subjectName: String, periodId: String?) -> Unit,
+    isWideScreen: Boolean = ru.granit.diary.ui.theme.rememberIsWideWindow(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -161,7 +162,6 @@ fun DiaryScreen(
     val dateToPage = remember(pageDates) {
         pageDates.withIndex().associate { (idx, d) -> d to idx }
     }
-    val isWideScreen = ru.granit.diary.ui.theme.rememberIsWideWindow()
     val pagerState = rememberPagerState(
         initialPage = dateToPage[state.selectedDate] ?: PAGER_CENTER_INDEX,
         pageCount = { pageDates.size },
@@ -501,7 +501,6 @@ fun DiaryScreen(
                 modifier = Modifier.weight(1f),
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    val isWide = isWideScreen
                     Row(modifier = Modifier.fillMaxSize()) {
                         HorizontalPager(
                             state = pagerState,
@@ -618,7 +617,7 @@ fun DiaryScreen(
                                 }
                             }
                         }
-                        if (isWide) {
+                        if (isWideScreen) {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
