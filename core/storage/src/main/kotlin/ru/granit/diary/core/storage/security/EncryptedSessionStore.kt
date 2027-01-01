@@ -8,6 +8,7 @@ import androidx.datastore.dataStoreFile
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,12 +48,20 @@ private class EncryptedSessionSerializer(
     override suspend fun readFrom(input: InputStream): StoredSessionPayload? {
         val bytes = input.readBytes()
         if (bytes.isEmpty()) return null
-        return runCatching {
-            val decrypted = cryptoManager.decrypt(bytes)
-            sessionJson.decodeFromString<StoredSessionPayload>(decrypted.toString(Charsets.UTF_8))
-        }.onFailure {
+        val decrypted = try {
+            cryptoManager.decrypt(bytes)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             onKeyInvalidated()
-        }.getOrNull()
+            return null
+        }
+        return try {
+            sessionJson.decodeFromString<StoredSessionPayload>(decrypted.toString(Charsets.UTF_8))
+        } catch (_: IllegalArgumentException) {
+            // Включая SerializationException: повреждение JSON не означает сброс ключа.
+            null
+        }
     }
 
     override suspend fun writeTo(t: StoredSessionPayload?, output: OutputStream) {
