@@ -58,6 +58,7 @@ object GradeCalculator {
     const val DEFAULT_ROUNDING_THRESHOLD: Double = 4.50
     const val BORDER_ZONE_DELTA: Double = 0.15
     private const val EPSILON: Double = 1e-9
+    // Единый предел симуляции: потребность за пределом — null, запас на пределе — нижняя граница.
     private const val MAX_SIMULATION_COUNT: Int = 200
 
     /**
@@ -174,6 +175,7 @@ object GradeCalculator {
     /**
      * Вычисляет минимальное количество оценок [gradeToAdd] (весом 1.0),
      * необходимых для достижения целевой итоговой оценки [targetFinal].
+     * Если цель недостижима в пределах [MAX_SIMULATION_COUNT], возвращает null.
      */
     fun calculateNeeded(
         weightedSum: Double,
@@ -205,6 +207,7 @@ object GradeCalculator {
     /**
      * Вычисляет запас: сколько подряд оценок [droppingGradeValue] (весом 1.0)
      * можно получить без снижения текущей прогнозируемой итоговой оценки [currentFinal].
+     * Результат ограничен [MAX_SIMULATION_COUNT]; значение на пределе означает запас не меньше него.
      */
     fun calculateSafetyMargin(
         weightedSum: Double,
@@ -221,7 +224,7 @@ object GradeCalculator {
         if (droppingGradeValue >= minKeepAverage - EPSILON) return MAX_SIMULATION_COUNT
 
         val rawMargin = (weightedSum - minKeepAverage * totalWeight) / (minKeepAverage - droppingGradeValue)
-        var count = floor(rawMargin + EPSILON).toInt().coerceAtLeast(0)
+        var count = floor(rawMargin + EPSILON).toInt().coerceIn(0, MAX_SIMULATION_COUNT)
 
         while (count > 0 && (weightedSum + count * droppingGradeValue) / (totalWeight + count) < minKeepAverage - EPSILON) {
             count--
@@ -376,11 +379,12 @@ object GradeCalculator {
     ): String {
         if (projected == 5) {
             val margin = marginCount ?: 0
+            val marginPrefix = if (margin == MAX_SIMULATION_COUNT) "≥ " else ""
             return when {
                 margin == 0 -> "Пограничная 5: следующая четвёрка снизит итог до 4"
                 borderStatus == BorderStatus.RISK_DOWN ->
-                    "Балл рядом с порогом, запас: ${RussianPlural.fours(margin)}"
-                else -> "Уверенная 5, запас: ${RussianPlural.fours(margin)}"
+                    "Балл рядом с порогом, запас: $marginPrefix${RussianPlural.fours(margin)}"
+                else -> "Уверенная 5, запас: $marginPrefix${RussianPlural.fours(margin)}"
             }
         }
 
@@ -393,7 +397,8 @@ object GradeCalculator {
         }
 
         if (marginCount != null && marginGradeValue != null && marginCount > 0) {
-            return "Текущий прогноз — $projected, запас: ${RussianPlural.gradeName(marginGradeValue, marginCount)}"
+            val marginPrefix = if (marginCount == MAX_SIMULATION_COUNT) "≥ " else ""
+            return "Текущий прогноз — $projected, запас: $marginPrefix${RussianPlural.gradeName(marginGradeValue, marginCount)}"
         }
 
         return "Текущий прогноз — $projected"

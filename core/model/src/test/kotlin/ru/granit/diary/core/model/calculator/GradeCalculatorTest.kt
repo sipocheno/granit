@@ -87,6 +87,15 @@ class GradeCalculatorTest {
     }
 
     @Test
+    fun `safety margin is capped at simulation limit`() {
+        val grades = List(300) { grade(it.toString(), 5) }
+        val summary = GradeCalculator.summarize(grades, roundingThreshold = 4.50)
+        assertEquals(5, summary.projectedFinal)
+        assertEquals(200, summary.safetyMarginCount)
+        assertEquals("Уверенная 5, запас: ≥ 200 четвёрок", summary.hint)
+    }
+
+    @Test
     fun `borderline chance up and risk down statuses work within 0_15`() {
         assertEquals(BorderStatus.CHANCE_UP, GradeCalculator.borderStatus(4.35, 4.50))
         assertEquals(BorderStatus.CHANCE_UP, GradeCalculator.borderStatus(4.49, 4.50))
