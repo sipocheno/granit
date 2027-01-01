@@ -1,5 +1,6 @@
 package ru.granit.diary.feature.homework
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,8 +16,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,38 +47,45 @@ internal fun PomodoroDialog(
 ) {
     val context = LocalContext.current
     val helper = remember(context) { NotificationHelper(context.applicationContext) }
-    var totalSeconds by remember(homework.id) { mutableIntStateOf(25 * 60) }
-    var remainingSeconds by remember(homework.id) { mutableIntStateOf(25 * 60) }
-    var running by remember(homework.id) { mutableStateOf(false) }
+    var totalSeconds by rememberSaveable(homework.id) { mutableIntStateOf(25 * 60) }
+    var remainingMillis by rememberSaveable(homework.id) { mutableLongStateOf(25 * 60 * 1000L) }
+    var deadlineMillis by rememberSaveable(homework.id) { mutableStateOf<Long?>(null) }
+    val running = deadlineMillis != null
+    val currentOnComplete by rememberUpdatedState(onComplete)
 
+    val remainingSeconds = ((remainingMillis + 999L) / 1000L).toInt()
     val mm = (remainingSeconds / 60).toString().padStart(2, '0')
     val ss = (remainingSeconds % 60).toString().padStart(2, '0')
 
-    LaunchedEffect(running) {
-        if (!running) {
+    LaunchedEffect(homework.id, deadlineMillis) {
+        val deadline = deadlineMillis
+        if (deadline == null) {
             helper.cancelPomodoroNotification()
             return@LaunchedEffect
         }
-        while (running && remainingSeconds > 0) {
-            val pct = (((totalSeconds - remainingSeconds) * 100f) / totalSeconds.coerceAtLeast(1)).toInt()
-            val curMm = (remainingSeconds / 60).toString().padStart(2, '0')
-            val curSs = (remainingSeconds % 60).toString().padStart(2, '0')
+        while (deadlineMillis == deadline) {
+            val millis = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            remainingMillis = millis
+            if (millis == 0L) {
+                deadlineMillis = null
+                helper.cancelPomodoroNotification()
+                currentOnComplete()
+                return@LaunchedEffect
+            }
+            val seconds = ((millis + 999L) / 1000L).toInt()
+            val pct = (((totalSeconds - seconds) * 100f) / totalSeconds.coerceAtLeast(1)).toInt()
+            val curMm = (seconds / 60).toString().padStart(2, '0')
+            val curSs = (seconds % 60).toString().padStart(2, '0')
             helper.updatePomodoroNotification(
                 subjectName = homework.subjectName,
                 remainingText = "$curMm:$curSs",
                 progressPercent = pct,
             )
-            delay(1000L)
-            remainingSeconds -= 1
-            if (remainingSeconds == 0) {
-                running = false
-                helper.cancelPomodoroNotification()
-                onComplete()
-            }
+            delay((millis - 1L) % 1000L + 1L)
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(helper, homework.id) {
         onDispose {
             helper.cancelPomodoroNotification()
         }
@@ -106,10 +117,10 @@ internal fun PomodoroDialog(
                         FilterChip(
                             selected = totalSeconds == mins * 60,
                             onClick = {
-                                running = false
+                                deadlineMillis = null
                                 helper.cancelPomodoroNotification()
                                 totalSeconds = mins * 60
-                                remainingSeconds = mins * 60
+                                remainingMillis = mins * 60 * 1000L
                             },
                             label = { Text("$mins мин") },
                         )
@@ -118,7 +129,20 @@ internal fun PomodoroDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { running = !running }) {
+            Button(onClick = {
+                val now = SystemClock.elapsedRealtime()
+                val deadline = deadlineMillis
+                if (deadline != null) {
+                    remainingMillis = (deadline - now).coerceAtLeast(0L)
+                    deadlineMillis = null
+                    if (remainingMillis == 0L) {
+                        helper.cancelPomodoroNotification()
+                        currentOnComplete()
+                    }
+                } else if (remainingMillis > 0L) {
+                    deadlineMillis = now + remainingMillis
+                }
+            }) {
                 Text(if (running) "Пауза" else "Старт")
             }
         },
