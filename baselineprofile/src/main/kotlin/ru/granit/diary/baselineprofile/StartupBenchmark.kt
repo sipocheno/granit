@@ -34,6 +34,7 @@ class StartupBenchmark {
         ) {
             pressHome()
             startActivityAndWait()
+            device.requireDiary()
         }
     }
 }
