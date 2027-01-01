@@ -32,15 +32,27 @@ class ArchiveGradesCalculatorTest {
     fun `buildArchiveRows merges subjects case-insensitively and orders year-exam-final`() {
         val finals = listOf(
             FinalGrade(subjectId = "s1", subjectName = "Алгебра", periodId = "arch_2024_year", value = 5, rawValue = "5", date = LocalDate.of(2025, 5, 29), estimateTypeCode = "3013", estimateTypeName = "Итоговая"),
-            FinalGrade(subjectId = "s1_alt", subjectName = "алгебра ", periodId = "arch_2024_year", value = 4, rawValue = "4", date = LocalDate.of(2025, 5, 20), estimateTypeCode = "3011", estimateTypeName = "Годовая"),
+            FinalGrade(subjectId = "", subjectName = "алгебра ", periodId = "arch_2024_year", value = 4, rawValue = "4", date = LocalDate.of(2025, 5, 20), estimateTypeCode = "3011", estimateTypeName = "Годовая"),
             FinalGrade(subjectId = "s1", subjectName = "Алгебра", periodId = "arch_2024_year", value = 5, rawValue = "5", date = LocalDate.of(2025, 5, 25), estimateTypeCode = "3012", estimateTypeName = "Экзамен"),
-            FinalGrade(subjectId = "s1_dup", subjectName = "АЛГЕБРА", periodId = "arch_2024_year", value = 4, rawValue = "4", date = null, estimateTypeCode = "3011", estimateTypeName = "Годовая"),
+            FinalGrade(subjectId = "", subjectName = "АЛГЕБРА", periodId = "arch_2024_year", value = 4, rawValue = "4", date = null, estimateTypeCode = "3011", estimateTypeName = "Годовая"),
             FinalGrade(subjectId = "s2", subjectName = "Физика", periodId = "arch_2024_year", value = 5, rawValue = "5", date = LocalDate.of(2025, 5, 29), estimateTypeCode = "3011", estimateTypeName = "Годовая"),
         )
         val rows = ArchiveGradesCalculator.buildArchiveRows(finals)
         assertEquals(2, rows.size)
         assertEquals(listOf("3011", "3012", "3013"), rows[0].finals.map { it.estimateTypeCode })
         assertEquals(1, ArchiveGradesCalculator.buildArchiveRows(finals, query = "физ").size)
+    }
+
+    @Test
+    fun `archive follows a renamed subject by id and separates identical names`() {
+        val original = FinalGrade("s1", "Математика", "arch_2024_year", 5, "5", estimateTypeCode = "3011")
+        val renamed = original.copy(subjectName = "Алгебра", estimateTypeCode = "3012")
+        val other = renamed.copy(subjectId = "s2", subjectName = "АЛГЕБРА")
+
+        val rows = ArchiveGradesCalculator.buildArchiveRows(listOf(original, renamed, other))
+
+        assertEquals(2, rows.size)
+        assertEquals(listOf(original, renamed), rows.single { it.subjectId == "s1" }.finals)
     }
 
     @Test

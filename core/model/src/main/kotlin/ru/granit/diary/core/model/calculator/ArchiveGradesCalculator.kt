@@ -67,17 +67,27 @@ object ArchiveGradesCalculator {
             ys == yearStart
         }
 
-    /**
-     * Склеивает итоговые оценки с учётом `subjectId` и нормализованного названия предмета
-     * (`trim().lowercase(ru-RU)`), чтобы исключить дубли при смене регистра или переименовании.
-     */
+    /** Без ID связываем имя с предметом, только если оно однозначно. */
+    fun subjectKeys(finals: List<FinalGrade>): Map<FinalGrade, String> {
+        val idsByName = finals
+            .filter { it.subjectId.isNotBlank() }
+            .groupBy { normalizeSubjectKey(it.subjectName) }
+            .mapValues { (_, grades) -> grades.map { it.subjectId }.distinct().singleOrNull() }
+        return finals.associateWith { grade ->
+            val name = normalizeSubjectKey(grade.subjectName)
+            val id = grade.subjectId.takeIf { it.isNotBlank() } ?: idsByName[name]
+            if (id == null) "name:$name" else "id:$id"
+        }
+    }
+
     fun buildArchiveRows(
         yearFinals: List<FinalGrade>,
         query: String = "",
     ): List<ArchiveSubjectRow> {
         val q = query.trim().lowercase(RU_LOCALE)
+        val keys = subjectKeys(yearFinals)
         return yearFinals
-            .groupBy { normalizeSubjectKey(it.subjectName) }
+            .groupBy { keys.getValue(it) }
             .values
             .map { list ->
                 val displayName = list
@@ -92,7 +102,7 @@ object ArchiveGradesCalculator {
                     )
                     .distinctBy { it.estimateTypeCode ?: it.estimateTypeName.orEmpty().trim().lowercase(RU_LOCALE) }
                 ArchiveSubjectRow(
-                    subjectId = sorted.first().subjectId,
+                    subjectId = list.firstOrNull { it.subjectId.isNotBlank() }?.subjectId.orEmpty(),
                     subjectName = displayName,
                     finals = sorted,
                 )

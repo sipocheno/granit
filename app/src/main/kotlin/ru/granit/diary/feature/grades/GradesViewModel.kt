@@ -299,12 +299,13 @@ class GradesViewModel(
         val orderedPeriods = periods.sortedWith(
             compareBy<Period> { it.type.ordinal }.thenBy { it.startDate }.thenBy { it.id },
         )
+        val subjectKeys = ArchiveGradesCalculator.subjectKeys(allFinals)
         val matrixBySubject = linkedMapOf<String, MutableMap<Int, FinalGrade>>()
         allFinals.forEach { fg ->
             val ys = ArchiveGradesCalculator.parseArchiveYearFromPeriodId(fg.periodId)
                 ?: fg.date?.let(ArchiveGradesCalculator::academicYearStartOf)
                 ?: return@forEach
-            val key = fg.subjectName.trim().lowercase()
+            val key = subjectKeys.getValue(fg)
             val bucket = matrixBySubject.getOrPut(key) { mutableMapOf() }
             val existing = bucket[ys]
             if (existing == null || fg.certificatePriority < existing.certificatePriority) {
