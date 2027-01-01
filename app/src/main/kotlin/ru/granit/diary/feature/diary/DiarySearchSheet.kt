@@ -26,7 +26,10 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +59,11 @@ fun DiarySearchSheet(
     onDismiss: () -> Unit,
 ) {
     // Возвращаем введённый текст клавиатуре сразу, пока состояние дневника обновляется в фоне.
-    var query by remember { mutableStateOf(resultQuery) }
+    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(resultQuery, TextRange(resultQuery.length)))
+    }
+    val query = input.text.trim()
+    LaunchedEffect(Unit) { onQueryChange(query) }
     val sheetState = rememberBottomSheetState(
         SheetValue.Hidden,
         setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -81,10 +88,10 @@ fun DiarySearchSheet(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
             OutlinedTextField(
-                value = query,
+                value = input,
                 onValueChange = { value ->
-                    query = value
-                    onQueryChange(value)
+                    input = value
+                    onQueryChange(value.text.trim())
                 },
                 placeholder = { Text(stringResource(R.string.ui_temy_dz_zametki_kommentarii)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
@@ -92,18 +99,18 @@ fun DiarySearchSheet(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (query.trim().length < 2) {
+            if (query.length < 2) {
                 EmptyStateCard(
                     title = stringResource(R.string.diary_search_minimum),
                     subtitle = stringResource(R.string.diary_search_scope),
                 )
+            } else if (query != resultQuery || isSearching) {
+                Text(stringResource(R.string.diary_search_in_progress))
             } else if (searchFailed) {
                 Text(stringResource(R.string.diary_search_failed))
                 androidx.compose.material3.TextButton(onClick = onRetry) {
                     Text(stringResource(R.string.ui_povtorit))
                 }
-            } else if (query != resultQuery || isSearching) {
-                Text(stringResource(R.string.diary_search_in_progress))
             } else if (results.isEmpty()) {
                 EmptyStateCard(title = stringResource(R.string.diary_search_empty))
             } else {
@@ -148,7 +155,7 @@ fun DiarySearchSheet(
                                 }
                                 val highlightBg = MaterialTheme.colorScheme.primaryContainer
                                 val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
-                                val q = query.trim()
+                                val q = query
                                 val annotated = if (q.length >= 2) {
                                     buildAnnotatedString {
                                         append(hit.snippet)

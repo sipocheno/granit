@@ -112,7 +112,7 @@ class AuthViewModel(
         authenticate(SessionCredentials(providerId = PortalIds.DEMO))
     }
 
-    fun onCookiesCaptured(cookies: Map<String, String>, userAgent: String) {
+    fun onCookiesCaptured(cookies: Map<String, String>, userAgent: String, retryLogin: () -> Boolean) {
         authenticate(
             SessionCredentials(
                 providerId = _uiState.value.selectedPortalId,
@@ -120,10 +120,11 @@ class AuthViewModel(
                 userAgent = userAgent,
                 updatedAtEpochMillis = System.currentTimeMillis(),
             ),
+            retryLogin,
         )
     }
 
-    private fun authenticate(session: SessionCredentials) {
+    private fun authenticate(session: SessionCredentials, retryLogin: (() -> Boolean)? = null) {
         if (_uiState.value.isLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
@@ -137,8 +138,16 @@ class AuthViewModel(
                         _uiState.update { it.copy(step = AuthStep.STUDENT_PICKER, students = result.data, isLoading = false) }
                     }
                 }
-                is DiaryResult.Failure -> _uiState.update {
-                    it.copy(isLoading = false, step = AuthStep.WELCOME, errorMessage = errorText(result.error))
+                is DiaryResult.Failure -> {
+                    if (result.error == DiaryError.SessionExpired && retryLogin != null &&
+                        _uiState.value.step == AuthStep.WEB_LOGIN
+                    ) {
+                        _uiState.update { it.copy(isLoading = false) }
+                        if (retryLogin()) return@launch
+                    }
+                    _uiState.update {
+                        it.copy(isLoading = false, step = AuthStep.WELCOME, errorMessage = errorText(result.error))
+                    }
                 }
             }
         }
@@ -192,7 +201,7 @@ class AuthViewModel(
     }
 
     private fun errorText(error: DiaryError): String = when (error) {
-        DiaryError.SessionExpired -> "Сессия не подтвердилась. Попробуйте войти ещё раз."
+        DiaryError.SessionExpired -> appContext.getString(ru.granit.diary.R.string.auth_session_unconfirmed)
         DiaryError.NetworkUnavailable -> "Нет подключения к интернету."
         DiaryError.PortalMaintenance -> "Портал дневника временно недоступен."
         is DiaryError.ParseError -> "Не удалось разобрать ответ портала."

@@ -322,6 +322,8 @@
     <string name="ui_podelitsya">Поделиться</string>
     <string name="ui_otmenen">Отменён</string>
     <string name="backup_skipped"> · пропущено при совпадении: %1$d</string>
+    <string name="auth_ssl_error">Ошибка защищённого соединения (SSL). Вход остановлен для безопасности.</string>
+    <string name="auth_session_unconfirmed">Сессия не подтвердилась. Попробуйте войти ещё раз.</string>
     <string name="auth_renderer_gone">Страница входа закрылась из-за сбоя. Повторите попытку.</string>
     <string name="grades_search">Поиск оценок</string>
     <string name="grades_current_year">Текущий год</string>

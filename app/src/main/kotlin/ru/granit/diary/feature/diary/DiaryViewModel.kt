@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -169,10 +171,17 @@ class DiaryViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            emit(search.copy(isSearching = false, failed = true))
+            _searchQuery.collect { query ->
+                emit(search.copy(query = query, isSearching = false, failed = true))
+            }
             return@transformLatest
         }
-        _searchQuery.collect { query ->
+        _searchQuery.collectLatest { query ->
+            if (query.length < 2) {
+                emit(search.copy(query = query, isSearching = false))
+                return@collectLatest
+            }
+            delay(200)
             emit(search.copy(query = query, results = index.search(query), isSearching = false))
         }
     }.flowOn(Dispatchers.Default).stateIn(
@@ -466,6 +475,7 @@ class DiaryViewModel(
 
     fun closeSearch() {
         _isSearchOpen.value = false
+        _searchQuery.value = ""
     }
 
     fun updateSearchQuery(query: String) {
@@ -505,7 +515,7 @@ class DiaryViewModel(
     }
 
     fun openLessonFromSearch(hit: DiarySearchHit) {
-        _isSearchOpen.value = false
+        closeSearch()
         val targetDate = hit.date ?: return
         selectDate(targetDate)
         val lessonId = hit.lessonId

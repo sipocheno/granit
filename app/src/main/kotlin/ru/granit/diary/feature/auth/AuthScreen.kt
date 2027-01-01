@@ -398,11 +398,12 @@ private fun PortalWebViewContent(
     authConfig: PortalAuthConfig,
     portalName: String,
     onBack: () -> Unit,
-    onCookiesCaptured: (Map<String, String>, String) -> Unit,
+    onCookiesCaptured: (Map<String, String>, String, () -> Boolean) -> Unit,
 ) {
     var isPageLoading by remember { mutableStateOf(true) }
     var captured by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    val sslError = stringResource(R.string.auth_ssl_error)
     val rendererError = stringResource(R.string.auth_renderer_gone)
     var rendererGone by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -483,17 +484,28 @@ private fun PortalWebViewContent(
                         val ua = settings.userAgentString
 
                         webViewClient = object : WebViewClient() {
+                            private var failedSslUrl: String? = null
+                            private var visitedEsia = false
+                            private var retriedLogin = false
+
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                val host = url?.let { Uri.parse(it).host }
+                                if (authConfig.interactiveRedirectHosts.any { it.equals(host, ignoreCase = true) }) {
+                                    visitedEsia = true
+                                }
                                 isPageLoading = true
+                                failedSslUrl = null
                                 loadError = null
                             }
 
                             private fun tryCaptureCookies(url: String?) {
-                                if (url == null || captured) return
+                                if (url == null || captured || isPageLoading || loadError != null) return
                                 val lowerUrl = url.lowercase()
                                 val isPortalHost = authConfig.isPortalUrl(url)
                                 val isAuthFlow = authConfig.authFlowMarkers.any { it in lowerUrl }
                                 if (!isPortalHost || isAuthFlow) return
+                                val path = Uri.parse(url).path.orEmpty().lowercase()
+                                if (!visitedEsia && authConfig.appSectionMarkers.none { it in path }) return
 
                                 cookieManager.flush()
                                 val rawCookie = cookieManager.getCookie(authConfig.baseUrl).orEmpty()
@@ -506,25 +518,42 @@ private fun PortalWebViewContent(
                                     .toMap()
                                 // Ждём реальные авторизационные куки портала, чтобы не захватить промежуточные куки до завершения входа
                                 val hasAuthCookie = authConfig.authCookieMarkers.isNotEmpty() &&
-                                    parsed.keys.any { key ->
+                                    parsed.any { (key, value) ->
                                         val k = key.lowercase()
-                                        authConfig.authCookieMarkers.any { marker -> k == marker || marker in k }
+                                        value.isNotBlank() && k in authConfig.authCookieMarkers
                                     }
-                                val isAppSection = authConfig.appSectionMarkers.any { it in lowerUrl }
-                                if (hasAuthCookie || (isAppSection && parsed.isNotEmpty())) {
+                                if (hasAuthCookie) {
                                     captured = true
-                                    onCookiesCaptured(parsed, ua)
+                                    onCookiesCaptured(parsed, ua) {
+                                        val webView = webViewRef
+                                        if (webView == null || retriedLogin) {
+                                            false
+                                        } else {
+                                            retriedLogin = true
+                                            captured = false
+                                            if (webView.url == url && !isPageLoading) {
+                                                visitedEsia = false
+                                                isPageLoading = true
+                                                webView.loadUrl(authConfig.loginUrl)
+                                            } else {
+                                                tryCaptureCookies(webView.url)
+                                            }
+                                            true
+                                        }
+                                    }
                                 }
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
+                                if (url != view?.url || loadError != null) return
                                 isPageLoading = false
+                                failedSslUrl = null
                                 tryCaptureCookies(url)
                             }
 
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 super.doUpdateVisitedHistory(view, url, isReload)
-                                tryCaptureCookies(url)
+                                if (url == view?.url) tryCaptureCookies(url)
                             }
 
                             override fun onReceivedError(
@@ -534,7 +563,9 @@ private fun PortalWebViewContent(
                             ) {
                                 if (request?.isForMainFrame == true) {
                                     isPageLoading = false
-                                    loadError = "Не удалось загрузить страницу входа. Проверьте интернет или повторите позже."
+                                    loadError = if (request.url.toString() == failedSslUrl ||
+                                        error?.errorCode == ERROR_FAILED_SSL_HANDSHAKE
+                                    ) sslError else "Не удалось загрузить страницу входа. Проверьте интернет или повторите позже."
                                 }
                             }
 
@@ -544,8 +575,8 @@ private fun PortalWebViewContent(
                                 error: SslError?,
                             ) {
                                 handler?.cancel()
-                                isPageLoading = false
-                                loadError = "Ошибка защищённого соединения (SSL). Вход остановлен для безопасности."
+                                // Только onReceivedError сообщает, какой фрейм не загрузился.
+                                failedSslUrl = error?.url
                             }
 
                             override fun onRenderProcessGone(
