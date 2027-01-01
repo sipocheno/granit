@@ -26,6 +26,12 @@ interface UserHomeworkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCheck(check: HomeworkCheckEntity)
 
+    @Query("SELECT * FROM homework_checks WHERE homeworkId = :id")
+    suspend fun getCheck(id: String): HomeworkCheckEntity?
+
+    @Query("DELETE FROM homework_checks WHERE homeworkId = :id")
+    suspend fun deleteCheck(id: String)
+
     @Query("SELECT * FROM personal_homeworks WHERE studentId = :studentId ORDER BY dateEpochDay ASC, createdAtEpochMillis DESC")
     fun observePersonalHomeworks(studentId: String): Flow<List<PersonalHomeworkEntity>>
 

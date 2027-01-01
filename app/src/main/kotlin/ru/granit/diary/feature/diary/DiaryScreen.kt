@@ -528,10 +528,10 @@ fun DiaryScreen(
                                     if (pageDate == state.today) {
                                         val activeLessons = lessons.filter { !it.isCancelled }.sortedBy { it.number }
                                         val ongoingLesson = activeLessons.firstOrNull {
-                                            !liveNowTime.isBefore(it.startTime) && liveNowTime.isBefore(it.endTime)
+                                            it.isOngoingAt(liveNowTime)
                                         }
                                         val nextUpcoming = if (ongoingLesson == null) {
-                                            activeLessons.firstOrNull { liveNowTime.isBefore(it.startTime) }
+                                            activeLessons.firstOrNull { it.startTime?.isAfter(liveNowTime) == true }
                                         } else {
                                             null
                                         }
@@ -584,8 +584,7 @@ fun DiaryScreen(
                                         contentType = { "lesson" },
                                     ) { lesson ->
                                         val isCurrent = pageDate == state.today &&
-                                            !liveNowTime.isBefore(lesson.startTime) &&
-                                            liveNowTime.isBefore(lesson.endTime)
+                                            lesson.isOngoingAt(liveNowTime)
                                         val dayEpoch = pageDate.toEpochDay()
                                         val matchedChange = state.scheduleChanges.firstOrNull { ch ->
                                             ch.dateEpochDay == dayEpoch &&

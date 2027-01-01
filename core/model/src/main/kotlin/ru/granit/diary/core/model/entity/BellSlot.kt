@@ -75,13 +75,14 @@ object BellPresets {
     fun detectScheduleHint(lessons: List<Lesson>): String? {
         val active = lessons.filter { !it.isCancelled }.sortedBy { it.number }
         if (active.isEmpty()) return null
-        val first = active.first()
-        val firstStartMins = first.startTime.hour * 60 + first.startTime.minute
-        val durations = active.map {
-            (it.endTime.toSecondOfDay() - it.startTime.toSecondOfDay()) / 60
+        val firstStartMins = active.first().startTime?.toSecondOfDay()?.div(60)
+        val durations = active.mapNotNull {
+            val start = it.startTime ?: return@mapNotNull null
+            val end = it.endTime ?: return@mapNotNull null
+            (end.toSecondOfDay() - start.toSecondOfDay()) / 60
         }.filter { it in 20..60 }
         val avgDuration = durations.takeIf { it.isNotEmpty() }?.average()
-        val isSecondShift = firstStartMins >= 12 * 60 + 30
+        val isSecondShift = firstStartMins != null && firstStartMins >= 12 * 60 + 30
         val isShortened = avgDuration != null && avgDuration <= 38.0
         return when {
             isSecondShift && isShortened -> "Вторая смена · сокращённые"

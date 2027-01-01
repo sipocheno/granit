@@ -21,7 +21,6 @@ dependencies {
 
     implementation(libs.bundles.ktor.client)
     implementation(libs.okhttp)
-    implementation(libs.jsoup)
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(project(":provider:contract-test"))

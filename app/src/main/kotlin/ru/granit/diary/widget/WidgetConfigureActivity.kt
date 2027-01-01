@@ -29,6 +29,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
+import ru.granit.diary.R
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.LaunchedEffect
@@ -292,7 +294,7 @@ class WidgetConfigureActivity : ComponentActivity() {
                                 .height(50.dp),
                             shape = RoundedCornerShape(14.dp),
                         ) {
-                            Text("Сохранить виджет")
+                            Text(stringResource(R.string.widget_save))
                         }
                     }
                 }

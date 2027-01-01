@@ -37,9 +37,7 @@ internal object SpbScheduleMapper {
                 val number = numberRaw.toIntOrNull()?.takeIf { it > 0 } ?: (idx + 1)
 
                 val startTime = SpbDateParser.parseTime(row.pickStr("datetime_from", "time_from", "start_time", "time_start"))
-                    ?: SpbDateParser.defaultStartTime(number)
                 val endTime = SpbDateParser.parseTime(row.pickStr("datetime_to", "time_to", "end_time", "time_end"))
-                    ?: startTime.plusMinutes(45)
 
                 val room = row.pickStr("room_name", "office", "cabinet", "room", "place_name", "office_name", "classroom").takeIf { it.isNotBlank() }
                 val teacher = row.pickStr("teacher_name", "teacher", "teachers_name", "employee_name", "teacher_fio")
@@ -59,6 +57,7 @@ internal object SpbScheduleMapper {
                 val homework = SpbHomeworkMapper.extractHomeworkForLesson(row, studentId, lessonId, date, subjectId, subjectName)
 
                 val estimatesArr = row["estimates"] as? JsonArray
+                val occurrences = mutableMapOf<String, Int>()
                 val grades = estimatesArr?.mapNotNull { el ->
                     val obj = el as? JsonObject ?: return@mapNotNull null
                     SpbGradesMapper.parseGradeObject(
@@ -69,7 +68,7 @@ internal object SpbScheduleMapper {
                         fallbackLessonId = lessonId,
                         fallbackDate = date,
                         fallbackPeriodId = null,
-                        index = 0,
+                        occurrences = occurrences,
                     )
                 }.orEmpty()
 

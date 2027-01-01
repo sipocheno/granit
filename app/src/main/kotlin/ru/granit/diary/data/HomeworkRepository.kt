@@ -18,7 +18,10 @@ import ru.granit.diary.core.storage.db.mapper.toDomain
 data class DeletedHomework(
     val task: PersonalHomeworkEntity,
     val attachments: List<PersonalAttachmentEntity>,
+    val check: HomeworkCheckEntity?,
 )
+
+data class DeletedSeries(val count: Int, val paths: List<String>)
 
 /**
  * Работа с объединённым потоком портальных и личных домашних заданий + галочек выполнения.
@@ -106,20 +109,30 @@ internal class HomeworkRepository(
         val dao = userDatabase.userHomeworkDao()
         val task = dao.getPersonalHomework(homeworkId) ?: return@withTransaction null
         val attachments = attachmentsRepository.getForOwner("homework", homeworkId)
+        val check = dao.getCheck(homeworkId)
+        dao.deleteCheck(homeworkId)
         dao.deletePersonalHomework(homeworkId)
         attachmentsRepository.deleteForOwner("homework", homeworkId)
-        DeletedHomework(task, attachments)
+        DeletedHomework(task, attachments, check)
     }
 
     suspend fun restorePersonal(snapshot: DeletedHomework) = userDatabase.withTransaction {
         userDatabase.userHomeworkDao().insertPersonalHomework(snapshot.task)
+        snapshot.check?.let { userDatabase.userHomeworkDao().upsertCheck(it) }
         snapshot.attachments.forEach { attachmentsRepository.restore(it) }
     }
 
-    suspend fun deletePersonalSeries(seriesId: String): Int = userDatabase.withTransaction {
-        val items = userDatabase.userHomeworkDao().getPersonalHomeworksBySeries(seriesId)
-        items.forEach { attachmentsRepository.deleteForOwner("homework", it.id) }
-        userDatabase.userHomeworkDao().deletePersonalHomeworkSeries(seriesId)
-        items.size
+    suspend fun deletePersonalSeries(seriesId: String): DeletedSeries = userDatabase.withTransaction {
+        val dao = userDatabase.userHomeworkDao()
+        val items = dao.getPersonalHomeworksBySeries(seriesId)
+        val paths = items.flatMap { item ->
+            val attachments = attachmentsRepository.getForOwner("homework", item.id)
+            dao.deleteCheck(item.id)
+            attachmentsRepository.deleteForOwner("homework", item.id)
+            attachments.map { it.localPath }
+        }
+        dao.deletePersonalHomeworkSeries(seriesId)
+        val referenced = userDatabase.personalAttachmentDao().getAll().map { it.localPath }.toSet()
+        DeletedSeries(items.size, paths.distinct().filterNot { it in referenced })
     }
 }

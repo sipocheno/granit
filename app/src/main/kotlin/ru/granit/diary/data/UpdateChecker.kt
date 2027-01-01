@@ -211,6 +211,7 @@ object UpdateChecker {
         try {
             val expectedSha = update.sha256Url?.let { fetchExpectedSha256(it) }
                 ?: error("Не удалось получить контрольную сумму SHA-256")
+            currentCoroutineContext().ensureActive()
             dir.listFiles()?.forEach { if (it.isFile && it != targetFile) it.delete() }
 
             val conn = openConnectionFollowingRedirects(
@@ -247,7 +248,9 @@ object UpdateChecker {
             } finally {
                 conn.disconnect()
             }
+            currentCoroutineContext().ensureActive()
             val actualSha = computeSha256Hex(targetFile)
+            currentCoroutineContext().ensureActive()
             check(actualSha.equals(expectedSha, ignoreCase = true)) { "Контрольная сумма SHA-256 не совпала" }
             onProgress(100)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)

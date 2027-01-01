@@ -59,7 +59,7 @@ object DateFormatting {
         }
     }
 
-    fun formatTime(time: LocalTime): String = time.format(timeFormatter)
+    fun formatTime(time: LocalTime?): String = time?.format(timeFormatter) ?: "—"
 
     fun formatMinutesOfDay(minutes: Int): String {
         val safe = minutes.coerceIn(0, 1439)

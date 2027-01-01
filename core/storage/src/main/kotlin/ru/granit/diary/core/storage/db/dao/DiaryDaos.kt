@@ -303,6 +303,12 @@ interface SyncMetaDao {
     @Query("SELECT * FROM sync_meta WHERE `key` = :key LIMIT 1")
     fun observeMeta(key: String): Flow<SyncMetaEntity?>
 
+    @Query("SELECT * FROM sync_meta ORDER BY lastAttemptEpochMillis DESC")
+    fun observeAll(): Flow<List<SyncMetaEntity>>
+
+    @Query("SELECT * FROM sync_meta ORDER BY lastAttemptEpochMillis DESC")
+    suspend fun getAll(): List<SyncMetaEntity>
+
     @Query("SELECT * FROM sync_meta WHERE `key` = :key LIMIT 1")
     suspend fun getMeta(key: String): SyncMetaEntity?
 

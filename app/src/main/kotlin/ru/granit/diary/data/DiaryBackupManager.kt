@@ -117,6 +117,13 @@ object DiaryBackupManager {
         payload.personalHomeworks.forEach { LocalDate.ofEpochDay(it.dateEpochDay) }
         payload.dayNotes.forEach { LocalDate.ofEpochDay(it.dateEpochDay) }
         payload.bellProfileDates.forEach { LocalDate.ofEpochDay(it.dateEpochDay) }
+        require(payload.homeworkChecks.distinctBy { it.homeworkId }.size == payload.homeworkChecks.size)
+        require(payload.personalHomeworks.distinctBy { it.id }.size == payload.personalHomeworks.size)
+        require(payload.lessonNotes.distinctBy { it.lessonId }.size == payload.lessonNotes.size)
+        require(payload.dayNotes.distinctBy { it.dateEpochDay }.size == payload.dayNotes.size)
+        require(payload.gradeNotes.distinctBy { it.gradeId }.size == payload.gradeNotes.size)
+        require(payload.gradeWeightOverrides.distinctBy { it.gradeId }.size == payload.gradeWeightOverrides.size)
+        require(payload.bellProfileDates.distinctBy { it.dateEpochDay }.size == payload.bellProfileDates.size)
         require(payload.photos.distinctBy { it.id }.size == payload.photos.size)
         require(payload.photos.distinctBy { it.fileName }.size == payload.photos.size)
         require(payload.photos.all {
@@ -139,23 +146,36 @@ object DiaryBackupManager {
         require(payload.photos.map { it.fileName }.toSet() == stagedPhotos.keys)
         val published = mutableListOf<File>()
         var restored = 0
+        var skipped = 0
         try {
             userDatabase.withTransaction {
                 val homeworkDao = userDatabase.userHomeworkDao()
                 val checks = homeworkDao.getAllChecks().associateBy { it.homeworkId }
-                val personal = homeworkDao.getAllPersonalHomeworks(studentId).associateBy { it.id }
+                val homeworkIds = payload.personalHomeworks.map { it.id } +
+                    payload.homeworkChecks.map { it.homeworkId } +
+                    payload.photos.filter { it.ownerKind == "homework" }.map { it.ownerId }
+                for (id in homeworkIds.toSet()) {
+                    val owner = homeworkDao.getPersonalHomework(id)?.studentId
+                    require(owner == null || owner == studentId)
+                }
                 val lessonNotes = userDatabase.lessonNoteDao().getAll().associateBy { it.lessonId }
                 val dayNotes = userDatabase.dayNoteDao().getAllForStudent(studentId).associateBy { it.dateEpochDay }
                 val gradeNotes = userDatabase.gradeNoteDao().getAll().associateBy { it.gradeId }
                 val overrides = userDatabase.gradeWeightDao().getAll().associateBy { it.gradeId }
                 val bellDates = userDatabase.bellProfileDateDao().getForStudent(studentId).map { it.dateEpochDay }.toSet()
                 for (item in payload.homeworkChecks) {
-                    if ((checks[item.homeworkId]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) continue
+                    if ((checks[item.homeworkId]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) {
+                        skipped++
+                        continue
+                    }
                     homeworkDao.upsertCheck(HomeworkCheckEntity(item.homeworkId, item.isCompleted, item.updatedAt))
                     restored++
                 }
                 for (item in payload.personalHomeworks) {
-                    if (item.id in personal) continue
+                    if (homeworkDao.getPersonalHomework(item.id) != null) {
+                        skipped++
+                        continue
+                    }
                     homeworkDao.insertPersonalHomework(
                         PersonalHomeworkEntity(
                             item.id, studentId, item.subjectId, item.subjectName, item.dateEpochDay, item.text,
@@ -165,27 +185,42 @@ object DiaryBackupManager {
                     restored++
                 }
                 for (item in payload.lessonNotes) {
-                    if ((lessonNotes[item.lessonId]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) continue
+                    if ((lessonNotes[item.lessonId]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) {
+                        skipped++
+                        continue
+                    }
                     userDatabase.lessonNoteDao().upsert(LessonNoteEntity(item.lessonId, item.text, item.updatedAt, item.reminderAt))
                     restored++
                 }
                 for (item in payload.dayNotes) {
-                    if ((dayNotes[item.dateEpochDay]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) continue
+                    if ((dayNotes[item.dateEpochDay]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) {
+                        skipped++
+                        continue
+                    }
                     userDatabase.dayNoteDao().upsert(DayNoteEntity(studentId, item.dateEpochDay, item.text, item.updatedAt))
                     restored++
                 }
                 for (item in payload.gradeNotes) {
-                    if ((gradeNotes[item.gradeId]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) continue
+                    if ((gradeNotes[item.gradeId]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) {
+                        skipped++
+                        continue
+                    }
                     userDatabase.gradeNoteDao().upsert(GradeNoteEntity(item.gradeId, item.text, item.updatedAt))
                     restored++
                 }
                 for (item in payload.gradeWeightOverrides) {
-                    if ((overrides[item.gradeId]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) continue
+                    if ((overrides[item.gradeId]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) {
+                        skipped++
+                        continue
+                    }
                     userDatabase.gradeWeightDao().upsert(GradeWeightOverrideEntity(item.gradeId, item.weight, item.updatedAt))
                     restored++
                 }
                 for (item in payload.bellProfileDates) {
-                    if (item.dateEpochDay in bellDates) continue
+                    if (item.dateEpochDay in bellDates) {
+                        skipped++
+                        continue
+                    }
                     userDatabase.bellProfileDateDao().upsert(BellProfileDateEntity(item.dateEpochDay, item.profileId, studentId))
                     restored++
                 }
@@ -193,7 +228,13 @@ object DiaryBackupManager {
                 val existing = attachments.getAll().associateBy { it.id }
                 for (photo in payload.photos) {
                     val current = existing[photo.id]
-                    if (current != null && File(current.localPath).isFile) continue
+                    if (current != null) {
+                        require(current.ownerKind == photo.ownerKind && current.ownerId == photo.ownerId)
+                        if (File(current.localPath).isFile) {
+                            skipped++
+                            continue
+                        }
+                    }
                     val source = stagedPhotos.getValue(photo.fileName)
                     val target = File.createTempFile("photo-", ".${source.extension}", requireNotNull(photoDir))
                     published += target
@@ -208,7 +249,7 @@ object DiaryBackupManager {
             throw e
         }
         val settingsRestored = try {
-            preferencesStore.restoreBackupSettings(
+            skipped += preferencesStore.restoreBackupSettings(
                 payload.workTypeWeights, payload.prioritySubjects, payload.subjectNotificationSounds, payload.subjectTargets,
             )
             true
@@ -217,7 +258,7 @@ object DiaryBackupManager {
         } catch (_: Exception) {
             false
         }
-        Result.success(BackupImportResult(restored, published.size, settingsRestored))
+        Result.success(BackupImportResult(restored, published.size, settingsRestored, skipped))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

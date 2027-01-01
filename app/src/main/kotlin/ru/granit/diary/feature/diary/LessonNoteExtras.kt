@@ -83,8 +83,9 @@ internal fun LessonReminderChips(
     val tomorrow8 = remember(lesson.id, today) {
         LocalDateTime.of(today.plusDays(1), LocalTime.of(8, 0)).atZone(zone).toInstant().toEpochMilli()
     }
-    val beforeLesson = remember(lesson.id) {
-        LocalDateTime.of(lesson.date, lesson.startTime).minusMinutes(30).atZone(zone).toInstant().toEpochMilli()
+    val beforeLesson = remember(lesson.date, lesson.startTime) {
+        val start = lesson.startTime ?: return@remember null
+        LocalDateTime.of(lesson.date, start).minusMinutes(30).atZone(zone).toInstant().toEpochMilli()
     }
     val nowMillis = System.currentTimeMillis()
     FlowRow(
@@ -110,7 +111,7 @@ internal fun LessonReminderChips(
                 label = { Text(stringResource(R.string.ui_zavtra_08_00)) },
             )
         }
-        if (beforeLesson > nowMillis) {
+        if (beforeLesson != null && beforeLesson > nowMillis) {
             FilterChip(
                 selected = draftReminder == beforeLesson,
                 onClick = { onSelectReminder(beforeLesson) },

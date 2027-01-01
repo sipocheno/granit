@@ -230,17 +230,21 @@ class UserPreferencesStore(private val context: Context) {
         priorities: Set<String>,
         sounds: Map<String, String>,
         targets: Map<String, Int>,
-    ) {
+    ): Int {
+        var skipped = 0
         dataStore.edit { prefs ->
-            val currentWeights = decodeMap<Double>(prefs[KEY_WORK_TYPE_WEIGHTS])
-            prefs[KEY_WORK_TYPE_WEIGHTS] = prefsJson.encodeToString(weights + currentWeights)
-            val currentPriorities = prefs[KEY_PRIORITY_SUBJECTS]?.let { prefsJson.decodeFromString<Set<String>>(it) }.orEmpty()
-            prefs[KEY_PRIORITY_SUBJECTS] = prefsJson.encodeToString(priorities + currentPriorities)
-            val currentSounds = decodeMap<String>(prefs[KEY_SUBJECT_SOUNDS])
-            prefs[KEY_SUBJECT_SOUNDS] = prefsJson.encodeToString(sounds + currentSounds)
-            val currentTargets = decodeMap<Int>(prefs[KEY_SUBJECT_TARGETS])
-            prefs[KEY_SUBJECT_TARGETS] = prefsJson.encodeToString(targets + currentTargets)
+            // Пустая сохранённая коллекция тоже отражает выбор пользователя.
+            fun restore(key: Preferences.Key<String>, value: String) {
+                val current = prefs[key]
+                if (current == null) prefs[key] = value
+                else if (current != value) skipped++
+            }
+            restore(KEY_WORK_TYPE_WEIGHTS, prefsJson.encodeToString(weights))
+            restore(KEY_PRIORITY_SUBJECTS, prefsJson.encodeToString(priorities))
+            restore(KEY_SUBJECT_SOUNDS, prefsJson.encodeToString(sounds))
+            restore(KEY_SUBJECT_TARGETS, prefsJson.encodeToString(targets))
         }
+        return skipped
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

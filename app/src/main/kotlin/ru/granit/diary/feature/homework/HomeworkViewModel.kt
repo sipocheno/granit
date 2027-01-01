@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -85,6 +86,7 @@ class HomeworkViewModel(
     private var lastDeletedSingleAttachment: PersonalAttachmentEntity? = null
     private val _isRefreshing = MutableStateFlow(false)
     private val _isAddOpen = MutableStateFlow(false)
+    internal val isAddOpen = _isAddOpen.asStateFlow()
     private val _downloadingAttachmentId = MutableStateFlow<String?>(null)
     private val _previewAttachment = MutableStateFlow<PreviewableAttachment?>(null)
 
@@ -338,7 +340,10 @@ class HomeworkViewModel(
             deletionMutex.withLock {
                 flushPendingDeletions()
                 val removed = repository.deletePersonalHomeworkSeries(seriesId)
-                Toast.makeText(appContext, "Удалена серия ($removed): $subjectName", Toast.LENGTH_SHORT).show()
+                withContext(Dispatchers.IO) {
+                    removed.paths.forEach { ru.granit.diary.data.LocalPhotoStore.deleteFile(it) }
+                }
+                Toast.makeText(appContext, "Удалена серия (${removed.count}): $subjectName", Toast.LENGTH_SHORT).show()
             }
         }
     }

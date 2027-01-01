@@ -36,7 +36,7 @@ data class BackupPhoto(
     val createdAt: Long,
 )
 
-data class BackupImportResult(val records: Int, val photos: Int, val settingsRestored: Boolean)
+data class BackupImportResult(val records: Int, val photos: Int, val settingsRestored: Boolean, val skipped: Int)
 
 @Serializable
 data class BackupBellProfileDateItem(

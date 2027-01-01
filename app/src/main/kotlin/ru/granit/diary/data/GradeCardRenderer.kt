@@ -87,7 +87,7 @@ object GradeCardRenderer {
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val themeTag = if (darkTheme) "dark" else "light"
-        val file = File(dir, "granit_grades_${themeTag}_${AppClock.today.value}.png")
+        val file = File(dir, "granit_grades_${themeTag}_${AppClock.today.value}_${java.util.UUID.randomUUID()}.png")
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
         bitmap.recycle()
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)

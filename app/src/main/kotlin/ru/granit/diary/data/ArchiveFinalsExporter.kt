@@ -105,7 +105,7 @@ object ArchiveFinalsExporter {
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val safeTitle = title.replace(Regex("[^a-zA-Z0-9а-яА-Я_-]+"), "_").trim('_')
-        val file = File(dir, "granit_archive_${safeTitle}.png")
+        val file = File(dir, "granit_archive_${safeTitle}_${java.util.UUID.randomUUID()}.png")
         try {
             FileOutputStream(file).use { out ->
                 bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)

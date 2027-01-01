@@ -48,7 +48,7 @@ object ConfigExchangeHelper {
             saturdayProfileId = prefs.saturdayProfileId,
         )
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_school_config_${AppClock.today.value}.json")
+        val file = File(dir, "granit_school_config_${AppClock.today.value}_${java.util.UUID.randomUUID()}.json")
         file.writeText(json.encodeToString(payload), Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
         return ExportManager.exportedFromUri(file, uri, "application/json", "Конфиг звонков и весов")

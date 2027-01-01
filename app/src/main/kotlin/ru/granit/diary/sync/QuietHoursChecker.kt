@@ -7,6 +7,16 @@ import java.time.LocalTime
  * Корректно обрабатывает переход через полночь (например, 22:00–07:30).
  */
 object QuietHoursChecker {
+    suspend fun isQuietNow(
+        repository: ru.granit.diary.data.DiaryRepository,
+        prefs: ru.granit.diary.core.storage.prefs.UserPreferences,
+        studentId: String,
+        now: java.time.LocalDateTime,
+    ): Boolean = isQuietTime(
+        now.toLocalTime(), prefs.quietHoursEnabled, prefs.quietHoursStartMinutes, prefs.quietHoursEndMinutes,
+    ) || (prefs.quietDuringLessonsEnabled && repository.getLessonsForDate(studentId, now.toLocalDate())
+        .any { !it.isCancelled && it.isOngoingAt(now.toLocalTime()) })
+
 
     fun isQuietTime(
         now: LocalTime,

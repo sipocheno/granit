@@ -131,7 +131,7 @@ object GradesPdfExporter {
         doc.finishPage(page)
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_grades_${AppClock.today.value}.pdf")
+        val file = File(dir, "granit_grades_${AppClock.today.value}_${java.util.UUID.randomUUID()}.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)

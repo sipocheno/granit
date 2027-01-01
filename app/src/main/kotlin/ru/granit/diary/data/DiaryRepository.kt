@@ -58,6 +58,20 @@ import ru.granit.diary.core.storage.db.mapper.toDomain
 import ru.granit.diary.core.storage.db.mapper.toEntity
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 
+internal fun aggregateSyncMeta(rows: List<SyncMetaEntity>, studentId: String?): SyncMetaEntity {
+    val relevant = rows.filter {
+        it.key == "global" || (studentId != null && it.key.split(':', limit = 3).getOrNull(1) == studentId)
+    }
+    val error = relevant.firstOrNull { it.lastErrorType == "SESSION_EXPIRED" }
+        ?: relevant.firstOrNull { it.lastErrorType != null }
+    return SyncMetaEntity(
+        key = "global",
+        lastSuccessEpochMillis = relevant.mapNotNull { it.lastSuccessEpochMillis }.maxOrNull(),
+        lastAttemptEpochMillis = relevant.firstOrNull()?.lastAttemptEpochMillis,
+        lastErrorType = error?.lastErrorType,
+    )
+}
+
 data class SyncStatus(
     val lastSuccessEpochMillis: Long? = null,
     val lastError: DiaryError? = null,
@@ -86,12 +100,82 @@ data class DiarySearchHit(
 )
 
 data class ScheduleChange(
+    val lessonId: String,
     val date: LocalDate,
     val lessonNumber: Int,
     val subjectId: String,
     val subjectName: String,
     val description: String,
-)
+) {
+    fun journalId(providerId: String, studentId: String): String =
+        "${providerId}_${studentId}_${date.toEpochDay()}_${lessonNumber}_${lessonId}_${description.hashCode()}"
+}
+
+internal fun detectScheduleChanges(
+    previous: List<Lesson>,
+    incoming: List<Lesson>,
+): List<ScheduleChange> {
+    val today = AppClock.today.value
+    val relevantRange = today..today.plusDays(6)
+    val prevMap = previous.filter { it.date in relevantRange }.associateBy { it.id }.toMutableMap()
+    val nextMap = incoming.filter { it.date in relevantRange }.associateBy { it.id }
+    val unmatched = prevMap.values.filter { it.id !in nextMap }.groupBy { it.date to it.number }
+    val added = nextMap.values.filter { it.id !in prevMap }.groupBy { it.date to it.number }
+    val changes = mutableListOf<ScheduleChange>()
+    for (next in nextMap.values) {
+        val slot = next.date to next.number
+        val prev = prevMap.remove(next.id) ?: if (added[slot]?.size == 1) {
+            unmatched[slot]?.singleOrNull()?.let { prevMap.remove(it.id) }
+        } else null
+        when {
+            prev == null -> changes += ScheduleChange(
+                lessonId = next.id,
+            date = next.date,
+                lessonNumber = next.number,
+                subjectId = next.subjectId,
+                subjectName = next.subjectName,
+                description = "Добавлен ${next.number}-й урок: ${next.subjectName}",
+            )
+            !prev.isCancelled && next.isCancelled -> changes += ScheduleChange(
+                lessonId = next.id,
+            date = next.date,
+                lessonNumber = next.number,
+                subjectId = next.subjectId,
+                subjectName = next.subjectName,
+                description = "Урок отменён: ${next.subjectName}",
+            )
+            !prev.subjectName.equals(next.subjectName, ignoreCase = true) -> changes += ScheduleChange(
+                lessonId = next.id,
+            date = next.date,
+                lessonNumber = next.number,
+                subjectId = next.subjectId,
+                subjectName = next.subjectName,
+                description = "Замена: вместо «${prev.subjectName}» — «${next.subjectName}»",
+            )
+            prev.room != next.room && !next.room.isNullOrBlank() -> changes += ScheduleChange(
+                lessonId = next.id,
+            date = next.date,
+                lessonNumber = next.number,
+                subjectId = next.subjectId,
+                subjectName = next.subjectName,
+                description = "Новый кабинет: каб. ${next.room}",
+            )
+        }
+    }
+    for (previousLesson in prevMap.values) {
+        if (!previousLesson.isCancelled) {
+            changes += ScheduleChange(
+                lessonId = previousLesson.id,
+                date = previousLesson.date,
+                lessonNumber = previousLesson.number,
+                subjectId = previousLesson.subjectId,
+                subjectName = previousLesson.subjectName,
+                description = "Урок удалён: ${previousLesson.subjectName}",
+            )
+        }
+    }
+    return changes
+}
 
 data class SyncWeekResult(
     val error: DiaryError?,
@@ -218,7 +302,7 @@ interface DiaryRepository {
     )
     suspend fun deletePersonalHomework(homeworkId: String): DeletedHomework?
     suspend fun restorePersonalHomework(snapshot: DeletedHomework)
-    suspend fun deletePersonalHomeworkSeries(seriesId: String): Int
+    suspend fun deletePersonalHomeworkSeries(seriesId: String): DeletedSeries
 }
 
 /**
@@ -233,6 +317,7 @@ class DiaryRepositoryImpl(
     private val sessionStorage: SessionStorage,
     private val preferencesStore: UserPreferencesStore,
     private val portalRegistry: PortalRegistry,
+    private val appStateStore: ru.granit.diary.core.storage.prefs.AppStateStore,
 ) : DiaryRepository {
 
     private val syncMutex = Mutex()
@@ -520,13 +605,16 @@ class DiaryRepositoryImpl(
         database.lessonDao().observeSubjects(studentId)
             .map { tuples -> tuples.map { SubjectOption(it.subjectId, it.subjectName) } }
 
-    override fun observeSyncStatus(): Flow<SyncStatus> =
-        database.syncMetaDao().observeMeta(GLOBAL_META_KEY).map { meta ->
-            SyncStatus(
-                lastSuccessEpochMillis = meta?.lastSuccessEpochMillis,
-                lastError = meta?.lastErrorType?.let(::decodeError),
-            )
-        }
+    override fun observeSyncStatus(): Flow<SyncStatus> = combine(
+        sessionFlow.map { it?.selectedStudentId }.distinctUntilChanged(),
+        database.syncMetaDao().observeAll(),
+    ) { studentId, rows ->
+        val meta = aggregateSyncMeta(rows, studentId)
+        SyncStatus(
+            lastSuccessEpochMillis = meta.lastSuccessEpochMillis,
+            lastError = meta.lastErrorType?.let(::decodeError),
+        )
+    }
 
     override suspend fun getSession(): SessionCredentials? = sessionStorage.getSession()
 
@@ -564,9 +652,11 @@ class DiaryRepositoryImpl(
             val previous = sessionStorage.getSession()
             val oldIds = database.studentDao().getStudents().map { it.id }.toSet()
             if (previous?.resolvedProviderId != session.resolvedProviderId || students.map { it.id }.toSet() != oldIds) {
+                appStateStore.clearAllPendingNotifications()
                 database.clearCachedPortalData()
             }
             sessionGeneration++
+            database.syncMetaDao().deleteAll()
             lastBootstrappedStudentId = null
             _selectedPeriodId.value = null
             database.studentDao().replaceForProvider(provider.descriptor.id, students.map { it.toEntity() })
@@ -601,6 +691,7 @@ class DiaryRepositoryImpl(
         lastBootstrappedStudentId = null
         lastBootstrapAtMillis = 0L
         _selectedPeriodId.value = null
+        appStateStore.clearAllPendingNotifications()
         database.clearCachedPortalData()
     }
 
@@ -680,13 +771,22 @@ class DiaryRepositoryImpl(
         weekStart: LocalDate,
         force: Boolean,
         detectChanges: Boolean,
-    ): SyncWeekResult = scheduleSyncService.syncWeek(
-        provider = activeProvider(),
-        studentId = studentId,
-        weekStart = weekStart,
-        force = force,
-        detectChangesEnabled = detectChanges,
-    )
+    ): SyncWeekResult {
+        val provider = activeProvider()
+        val prefs = preferencesStore.getPreferences()
+        val notify = prefs.notificationsEnabled && prefs.notifyScheduleChanges
+        val result = scheduleSyncService.syncWeek(
+            provider = activeProvider(),
+            studentId = studentId,
+            weekStart = weekStart,
+            force = force,
+            detectChangesEnabled = detectChanges || notify,
+        )
+        if (notify) appStateStore.addPendingNotifications(studentId, result.changes.map {
+            "schedule:${it.journalId(provider.descriptor.id, studentId)}"
+        })
+        return result
+    }
 
     override suspend fun syncGrades(studentId: String, period: Period, detectNewGrades: Boolean, force: Boolean): SyncGradesResult =
         syncOperation(SyncGradesResult(DiaryError.SessionExpired, emptyList())) { fetchGrades(studentId, period, detectNewGrades, force) }
@@ -696,13 +796,22 @@ class DiaryRepositoryImpl(
         period: Period,
         detectNewGrades: Boolean,
         force: Boolean,
-    ): SyncGradesResult = gradesSyncService.syncGrades(
-        provider = activeProvider(),
-        studentId = studentId,
-        period = period,
-        detectNewGrades = detectNewGrades,
-        force = force,
-    )
+    ): SyncGradesResult {
+        val prefs = preferencesStore.getPreferences()
+        val notify = prefs.notificationsEnabled && (prefs.notifyNewGrades || prefs.notifyRemarks)
+        val result = gradesSyncService.syncGrades(
+            provider = activeProvider(),
+            studentId = studentId,
+            period = period,
+            detectNewGrades = detectNewGrades || notify,
+            force = force,
+        )
+        if (notify) appStateStore.addPendingNotifications(studentId, buildList {
+            if (prefs.notifyNewGrades) result.newGrades.forEach { add("grade:${it.id}") }
+            if (prefs.notifyRemarks) result.newRemarks.forEach { add("remark:${it.id}") }
+        })
+        return result
+    }
 
     override suspend fun syncYearlyFinalGrades(studentId: String, force: Boolean): DiaryResult<List<FinalGrade>> =
         syncOperation(DiaryResult.Failure(DiaryError.SessionExpired)) { fetchYearlyFinalGrades(studentId, force) }
@@ -730,7 +839,9 @@ class DiaryRepositoryImpl(
         if (!force && isFresh(key, TTL_HOMEWORK_MS)) {
             return SyncHomeworkResult(error = null, skippedAsFresh = true)
         }
-        val prevIds = if (detectNew) {
+        val prefs = preferencesStore.getPreferences()
+        val notify = prefs.notificationsEnabled && prefs.notifyNewHomework
+        val prevIds = if (detectNew || notify) {
             database.homeworkDao().getHomeworksSnapshot(studentId, from.toEpochDay(), to.toEpochDay())
                 .map { it.id }
                 .toSet()
@@ -741,7 +852,7 @@ class DiaryRepositoryImpl(
         return when (result) {
             is DiaryResult.Success -> {
                 val incoming = result.data
-                val newHomeworks = if (detectNew && prevIds.isNotEmpty()) {
+                val newHomeworks = if ((detectNew || notify) && prevIds.isNotEmpty()) {
                     incoming.filter { it.id !in prevIds && it.isMeaningful }
                 } else {
                     emptyList()
@@ -752,6 +863,7 @@ class DiaryRepositoryImpl(
                     toEpochDay = to.toEpochDay(),
                     items = incoming.map { it.toEntity(studentId) },
                 )
+                if (notify) appStateStore.addPendingNotifications(studentId, newHomeworks.map { "homework:${it.id}" })
                 recordSyncSuccess(key)
                 SyncHomeworkResult(error = null, newHomeworks = newHomeworks)
             }
@@ -809,7 +921,10 @@ class DiaryRepositoryImpl(
                         items = finals.data.map { it.toEntity(studentId) },
                     )
                 }
-                finals.errorOrNull()
+                val key = "finals:$studentId:${currentPeriod.id}"
+                val error = finals.errorOrNull()
+                if (error == null) recordSyncSuccess(key) else recordSyncError(error, key)
+                error
             }
         } else {
             null
@@ -820,7 +935,6 @@ class DiaryRepositoryImpl(
         val error = listOfNotNull(weekError, gradesError, hwError, periodsError, finalsError, archiveError, teachersError, nextError, prevError)
             .let { errors -> errors.firstOrNull { it is DiaryError.SessionExpired } ?: errors.firstOrNull() }
         if (generation != sessionGeneration) return DiaryError.SessionExpired
-        if (error != null) syncOperation(Unit) { recordSyncError(error) }
         if (error == null) {
             lastBootstrappedStudentId = studentId
             lastBootstrapAtMillis = System.currentTimeMillis()
@@ -897,7 +1011,7 @@ class DiaryRepositoryImpl(
         homeworkRepository.movePersonalToDate(homeworkId, newDate)
 
     override suspend fun buildDiagnosticReport(studentId: String?): String {
-        val meta = database.syncMetaDao().getMeta(GLOBAL_META_KEY)
+        val meta = aggregateSyncMeta(database.syncMetaDao().getAll(), studentId)
         val overrides = userDatabase.gradeWeightDao().getAll().size
         val notes = userDatabase.lessonNoteDao().getAll().size
         val dayNotes = userDatabase.dayNoteDao().getAll().size
@@ -908,7 +1022,7 @@ class DiaryRepositoryImpl(
         val teachersCount = studentId?.let { database.teacherDao().observeTeachers(it).firstOrNull()?.size } ?: 0
         val gradesCount = studentId?.let { database.gradeDao().observeAllGrades(it).firstOrNull()?.size } ?: 0
         val hwCount = studentId?.let { database.homeworkDao().observeHomeworks(it).firstOrNull()?.size } ?: 0
-        val lastOk = meta?.lastSuccessEpochMillis?.let { DateFormatting.formatEpochMillisTime(it) } ?: "—"
+        val lastOk = meta.lastSuccessEpochMillis?.let { DateFormatting.formatEpochMillisTime(it) } ?: "—"
         return buildString {
             appendLine("Гранит — диагностический отчёт")
             appendLine("Портал: ${portal.shortName} (${portal.id})")
@@ -922,7 +1036,7 @@ class DiaryRepositoryImpl(
             appendLine("Индивидуальные коэффициенты: $overrides")
             appendLine("Заметки к урокам / дням / оценкам: $notes / $dayNotes / $gradeNotes")
             appendLine("Последняя синхронизация: $lastOk")
-            appendLine("Последняя ошибка: ${meta?.lastErrorType ?: "нет"}")
+            appendLine("Последняя ошибка: ${meta.lastErrorType ?: "нет"}")
         }
     }
 
@@ -963,62 +1077,6 @@ class DiaryRepositoryImpl(
         return if (kotlin.math.abs(resolved - weight) < 0.0001) this else copy(weight = resolved)
     }
 
-    private fun detectScheduleChanges(
-        previous: List<Lesson>,
-        incoming: List<Lesson>,
-    ): List<ScheduleChange> {
-        val today = AppClock.today.value
-        val relevantRange = today..today.plusDays(6)
-        val prevMap = previous.filter { it.date in relevantRange }.associateBy { it.date to it.number }
-        val nextMap = incoming.filter { it.date in relevantRange }.associateBy { it.date to it.number }
-        val changes = mutableListOf<ScheduleChange>()
-        for ((key, next) in nextMap) {
-            val prev = prevMap[key]
-            when {
-                prev == null -> changes += ScheduleChange(
-                    date = next.date,
-                    lessonNumber = next.number,
-                    subjectId = next.subjectId,
-                    subjectName = next.subjectName,
-                    description = "Добавлен ${next.number}-й урок: ${next.subjectName}",
-                )
-                !prev.isCancelled && next.isCancelled -> changes += ScheduleChange(
-                    date = next.date,
-                    lessonNumber = next.number,
-                    subjectId = next.subjectId,
-                    subjectName = next.subjectName,
-                    description = "Урок отменён: ${next.subjectName}",
-                )
-                !prev.subjectName.equals(next.subjectName, ignoreCase = true) -> changes += ScheduleChange(
-                    date = next.date,
-                    lessonNumber = next.number,
-                    subjectId = next.subjectId,
-                    subjectName = next.subjectName,
-                    description = "Замена: вместо «${prev.subjectName}» — «${next.subjectName}»",
-                )
-                prev.room != next.room && !next.room.isNullOrBlank() -> changes += ScheduleChange(
-                    date = next.date,
-                    lessonNumber = next.number,
-                    subjectId = next.subjectId,
-                    subjectName = next.subjectName,
-                    description = "Новый кабинет: каб. ${next.room}",
-                )
-            }
-        }
-        for ((key, previousLesson) in prevMap) {
-            if (key !in nextMap && !previousLesson.isCancelled) {
-                changes += ScheduleChange(
-                    date = previousLesson.date,
-                    lessonNumber = previousLesson.number,
-                    subjectId = previousLesson.subjectId,
-                    subjectName = previousLesson.subjectName,
-                    description = "Урок удалён: ${previousLesson.subjectName}",
-                )
-            }
-        }
-        return changes
-    }
-
     override suspend fun addPersonalHomework(
         studentId: String,
         subjectId: String,
@@ -1057,7 +1115,7 @@ class DiaryRepositoryImpl(
     override suspend fun restorePersonalHomework(snapshot: DeletedHomework) =
         homeworkRepository.restorePersonal(snapshot)
 
-    override suspend fun deletePersonalHomeworkSeries(seriesId: String): Int =
+    override suspend fun deletePersonalHomeworkSeries(seriesId: String): DeletedSeries =
         homeworkRepository.deletePersonalSeries(seriesId)
 
     private suspend fun isFresh(key: String, ttlMillis: Long): Boolean {
@@ -1066,49 +1124,16 @@ class DiaryRepositoryImpl(
         return System.currentTimeMillis() - lastOk in 0 until ttlMillis
     }
 
-    private suspend fun recordSyncSuccess(key: String? = null) {
+    private suspend fun recordSyncSuccess(key: String = GLOBAL_META_KEY) {
         val now = System.currentTimeMillis()
-        database.syncMetaDao().upsert(
-            SyncMetaEntity(
-                key = GLOBAL_META_KEY,
-                lastSuccessEpochMillis = now,
-                lastAttemptEpochMillis = now,
-                lastErrorType = null,
-            ),
-        )
-        if (key != null) {
-            database.syncMetaDao().upsert(
-                SyncMetaEntity(
-                    key = key,
-                    lastSuccessEpochMillis = now,
-                    lastAttemptEpochMillis = now,
-                    lastErrorType = null,
-                ),
-            )
-        }
+        database.syncMetaDao().upsert(SyncMetaEntity(key, now, now, null))
     }
 
-    private suspend fun recordSyncError(error: DiaryError, key: String? = null) {
-        val existing = database.syncMetaDao().getMeta(GLOBAL_META_KEY)
-        val encoded = encodeError(error)
-        database.syncMetaDao().upsert(
-            SyncMetaEntity(
-                key = GLOBAL_META_KEY,
-                lastSuccessEpochMillis = existing?.lastSuccessEpochMillis,
-                lastAttemptEpochMillis = System.currentTimeMillis(),
-                lastErrorType = encoded,
-            ),
-        )
-        if (key != null) {
-            val prevKey = database.syncMetaDao().getMeta(key)
-            database.syncMetaDao().upsert(
-                SyncMetaEntity(
-                    key = key,
-                    lastSuccessEpochMillis = prevKey?.lastSuccessEpochMillis,
-                    lastAttemptEpochMillis = System.currentTimeMillis(),
-                    lastErrorType = encoded,
-                ),
-            )
+    private suspend fun recordSyncError(error: DiaryError, key: String = GLOBAL_META_KEY) {
+        database.withTransaction {
+            val dao = database.syncMetaDao()
+            val previous = dao.getMeta(key)
+            dao.upsert(SyncMetaEntity(key, previous?.lastSuccessEpochMillis, System.currentTimeMillis(), encodeError(error)))
         }
     }
 

@@ -82,7 +82,7 @@ fun GradesScreen(
                     ) {
                         Icon(
                             imageVector = if (isSearchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
-                            contentDescription = "Поиск оценок",
+                            contentDescription = stringResource(R.string.grades_search),
                         )
                     }
                     IconButton(onClick = onOpenSettings) {
@@ -121,7 +121,7 @@ fun GradesScreen(
                     FilterChip(
                         selected = state.selectedArchiveYearStart == null,
                         onClick = { viewModel.selectArchiveYear(null) },
-                        label = { Text("Текущий год", maxLines = 1) },
+                        label = { Text(stringResource(R.string.grades_current_year), maxLines = 1) },
                     )
                     state.availableArchiveYears.forEach { ys ->
                         FilterChip(
@@ -134,7 +134,7 @@ fun GradesScreen(
                         FilterChip(
                             selected = showAllYearsMatrix,
                             onClick = { showAllYearsMatrix = true },
-                            label = { Text("Все годы", maxLines = 1) },
+                            label = { Text(stringResource(R.string.grades_all_years), maxLines = 1) },
                         )
                     }
                 }
@@ -380,8 +380,8 @@ fun GradesScreen(
                             if (wideSubject == null) {
                                 Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                                     ru.granit.diary.ui.components.EmptyStateCard(
-                                        title = "Выберите предмет",
-                                        subtitle = "Здесь отобразятся оценки и переход в калькулятор",
+                                        title = stringResource(R.string.grades_select_subject),
+                                        subtitle = stringResource(R.string.grades_select_subject_hint),
                                     )
                                 }
                             } else {

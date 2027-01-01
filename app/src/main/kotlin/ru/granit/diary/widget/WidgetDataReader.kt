@@ -120,7 +120,7 @@ object WidgetDataReader : KoinComponent {
             .filter { !it.isCancelled }
             .sortedBy { it.number }
 
-        val ongoing = todayLessons.firstOrNull { !now.isBefore(it.startTime) && now.isBefore(it.endTime) }
+        val ongoing = todayLessons.firstOrNull { it.isOngoingAt(now) }
         if (ongoing != null) {
             val minsLeft = Duration.between(now, ongoing.endTime).toMinutes().toInt().coerceAtLeast(1)
             return NextLessonSnapshot(
@@ -133,7 +133,7 @@ object WidgetDataReader : KoinComponent {
             )
         }
 
-        val upcoming = todayLessons.firstOrNull { now.isBefore(it.startTime) }
+        val upcoming = todayLessons.firstOrNull { it.startTime?.isAfter(now) == true }
         if (upcoming != null) {
             val minsUntil = Duration.between(now, upcoming.startTime).toMinutes().toInt().coerceAtLeast(1)
             return NextLessonSnapshot(
@@ -150,6 +150,14 @@ object WidgetDataReader : KoinComponent {
             )
         }
 
+        if (todayLessons.any { it.endTime == null }) {
+            return NextLessonSnapshot(
+                title = DateFormatting.weekdayAndDate(today),
+                subtitle = "",
+                statusText = "",
+                isInProgress = false,
+            )
+        }
         val nextDay = DateFormatting.nextSchoolDay(today, if (prefs.showSunday) 7 else prefs.weekDays)
         val nextLessons = repository.getLessonsForDate(studentId, nextDay)
             .filter { !it.isCancelled }
@@ -184,11 +192,11 @@ object WidgetDataReader : KoinComponent {
         val todayLessons = repository.getLessonsForDate(studentId, today)
             .filter { !it.isCancelled }
             .sortedBy { it.number }
-        val lastEnd = todayLessons.maxOfOrNull { it.endTime }
+        val lastEnd = todayLessons.mapNotNull { it.endTime }.maxOrNull()
         val currentPeriodId = repository.observeAcademicPeriods(studentId).firstOrNull()
             ?.firstOrNull { it.isCurrent }?.id
 
-        val shouldShowTomorrow = todayLessons.isEmpty() || (lastEnd != null && now.isAfter(lastEnd))
+        val shouldShowTomorrow = todayLessons.isEmpty() || (todayLessons.all { it.endTime != null } && lastEnd != null && now.isAfter(lastEnd))
         return if (shouldShowTomorrow) {
             val nextDay = DateFormatting.nextSchoolDay(today, if (prefs.showSunday) 7 else prefs.weekDays)
             val nextLessons = repository.getLessonsForDate(studentId, nextDay).filterNot { it.isCancelled }.sortedBy { it.number }
@@ -214,7 +222,7 @@ object WidgetDataReader : KoinComponent {
         val today = AppClock.today.value
         val now = LocalTime.now()
         val lessons = repository.getLessonsForDate(studentId, today).filterNot { it.isCancelled }.sortedBy { it.number }
-        val ongoing = lessons.firstOrNull { !now.isBefore(it.startTime) && now.isBefore(it.endTime) }
+        val ongoing = lessons.firstOrNull { it.isOngoingAt(now) }
             ?: return null
         val totalSeconds = Duration.between(ongoing.startTime, ongoing.endTime).seconds.coerceAtLeast(1L)
         val elapsedSeconds = Duration.between(ongoing.startTime, now).seconds.coerceIn(0L, totalSeconds)
@@ -232,7 +240,7 @@ object WidgetDataReader : KoinComponent {
         val today = AppClock.today.value
         val now = LocalTime.now()
         val todayLessons = repository.getLessonsForDate(studentId, today)
-        val lastEnd = todayLessons.filter { !it.isCancelled }.maxOfOrNull { it.endTime }
+        val lastEnd = todayLessons.filter { !it.isCancelled }.mapNotNull { it.endTime }.maxOrNull()
         val baseDate = if (todayLessons.isNotEmpty() && lastEnd != null && now.isBefore(lastEnd)) {
             today
         } else {

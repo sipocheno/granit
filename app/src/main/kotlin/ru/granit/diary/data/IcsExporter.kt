@@ -15,6 +15,7 @@ import ru.granit.diary.core.model.entity.Lesson
  */
 object IcsExporter {
     private const val ICS_TZ = "Europe/Moscow"
+    private val safeUid = Regex("[a-zA-Z0-9._-]+")
     private val ICS_DT_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
     private val ICS_UTC_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
 
@@ -30,6 +31,7 @@ object IcsExporter {
             appendLine("X-WR-CALNAME:${escapeIcs(calName)}")
             appendLine("X-WR-TIMEZONE:$ICS_TZ")
             for (lesson in lessons.sortedWith(compareBy<Lesson> { it.date }.thenBy { it.startTime })) {
+                if (lesson.startTime == null || lesson.endTime == null) continue
                 val dtStart = LocalDateTime.of(lesson.date, lesson.startTime).format(ICS_DT_FORMAT)
                 val dtEnd = LocalDateTime.of(lesson.date, lesson.endTime).format(ICS_DT_FORMAT)
                 val summary = "${lesson.number}. ${lesson.subjectName}"
@@ -39,7 +41,10 @@ object IcsExporter {
                     lesson.homework?.takeIf { it.isMeaningful }?.let { add("ДЗ: ${it.text}") }
                 }
                 appendLine("BEGIN:VEVENT")
-                appendLine("UID:${lesson.id}@granit.diary")
+                val uid = if (lesson.id.matches(safeUid)) lesson.id else {
+                    "~" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(lesson.id.toByteArray())
+                }
+                appendLine("UID:$uid@granit.diary")
                 appendLine("DTSTAMP:$nowStamp")
                 appendLine("DTSTART;TZID=$ICS_TZ:$dtStart")
                 appendLine("DTEND;TZID=$ICS_TZ:$dtEnd")
@@ -61,18 +66,41 @@ object IcsExporter {
                 appendLine("END:VEVENT")
             }
             appendLine("END:VCALENDAR")
-        }
+        }.lineSequence().filter { it.isNotEmpty() }.joinToString("\r\n", postfix = "\r\n", transform = ::foldLine)
     }
 
     fun exportToFile(context: Context, lessons: List<Lesson>, studentName: String?): ExportedFile {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_schedule_${AppClock.today.value}.ics")
+        val file = File(dir, "granit_schedule_${AppClock.today.value}_${java.util.UUID.randomUUID()}.ics")
         file.writeText(buildIcsContent(lessons, studentName), Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
         return ExportManager.exportedFromUri(file, uri, "text/calendar", "Расписание (.ics)")
     }
 
+    private fun foldLine(line: String): String = buildString {
+        var bytes = 0
+        var index = 0
+        while (index < line.length) {
+            val codePoint = line.codePointAt(index)
+            val size = when {
+                codePoint <= 0x7f -> 1
+                codePoint <= 0x7ff -> 2
+                codePoint <= 0xffff -> 3
+                else -> 4
+            }
+            if (bytes + size > 75) {
+                append("\r\n ")
+                bytes = 1
+            }
+            appendCodePoint(codePoint)
+            index += Character.charCount(codePoint)
+            bytes += size
+        }
+    }
+
     private fun escapeIcs(raw: String): String = raw
+        .replace("\r\n", "\n")
+        .replace('\r', '\n')
         .replace("\\", "\\\\")
         .replace(";", "\\;")
         .replace(",", "\\,")

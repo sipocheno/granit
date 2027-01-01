@@ -6,11 +6,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import ru.granit.diary.BuildConfig
 import ru.granit.diary.core.storage.prefs.AppStateStore
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
@@ -36,6 +40,7 @@ class UpdateManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var downloadJob: Job? = null
+    private val downloadMutex = Mutex()
 
     private val _state = MutableStateFlow(UpdateState())
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -91,40 +96,45 @@ class UpdateManager(
 
     fun downloadAndInstall() {
         val update = _state.value.availableUpdate ?: return
-        if (downloadJob?.isCompleted == false) return
+        if (downloadJob?.isActive == true) return
         downloadJob = scope.launch {
-            _state.update { it.copy(downloadProgress = 0, statusMessage = null, bannerDismissed = false) }
-            try {
-                val res = UpdateChecker.downloadApk(appContext, update) { pct ->
-                    _state.update { it.copy(downloadProgress = pct) }
-                }
-                _state.update { it.copy(downloadProgress = null) }
-                res.fold(
-                    onSuccess = { downloaded ->
-                        val launched = try {
-                            UpdateChecker.launchInstaller(appContext, downloaded.uri)
-                        } catch (_: Exception) {
-                            false
-                        }
-                        if (!launched) {
-                            _state.update {
-                                it.copy(statusMessage = "Разрешите установку из этого источника и повторите")
-                            }
-                        }
-                    },
-                    onFailure = { err ->
-                        val msg = if (err.message?.contains("SHA-256") == true) {
-                            "Проверка контрольной суммы не пройдена — файл удалён"
-                        } else {
-                            "Не удалось скачать app-release.apk"
-                        }
-                        _state.update { it.copy(statusMessage = msg) }
-                    },
-                )
-            } catch (e: CancellationException) {
-                _state.update { it.copy(downloadProgress = null, statusMessage = "Загрузка отменена") }
-                throw e
+            downloadMutex.withLock { installUpdate(update) }
+        }
+    }
+
+    private suspend fun CoroutineScope.installUpdate(update: AppUpdateInfo) {
+        _state.update { it.copy(downloadProgress = 0, statusMessage = null, bannerDismissed = false) }
+        try {
+            val res = UpdateChecker.downloadApk(appContext, update) { pct ->
+                if (isActive) _state.update { it.copy(downloadProgress = pct) }
             }
+            ensureActive()
+            _state.update { it.copy(downloadProgress = null) }
+            res.fold(
+                onSuccess = { downloaded ->
+                    val launched = try {
+                        UpdateChecker.launchInstaller(appContext, downloaded.uri)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!launched) {
+                        _state.update {
+                            it.copy(statusMessage = "Разрешите установку из этого источника и повторите")
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    val msg = if (err.message?.contains("SHA-256") == true) {
+                        "Проверка контрольной суммы не пройдена — файл удалён"
+                    } else {
+                        "Не удалось скачать app-release.apk"
+                    }
+                    _state.update { it.copy(statusMessage = msg) }
+                },
+            )
+        } catch (e: CancellationException) {
+            _state.update { it.copy(downloadProgress = null, statusMessage = "Загрузка отменена") }
+            throw e
         }
     }
 

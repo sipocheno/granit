@@ -224,7 +224,7 @@ object ExportManager {
         canvas.drawText("Дневник «Гранит» · ${DateFormatting.weekdayAndDate(AppClock.today.value)}", 64f, 672f, labelPaint)
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = File(dir, "granit_summary_${AppClock.today.value}.png")
+        val file = File(dir, "granit_summary_${AppClock.today.value}_${java.util.UUID.randomUUID()}.png")
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
         bitmap.recycle()
         val uri = FileProvider.getUriForFile(context, authority(context), file)

@@ -316,4 +316,12 @@
     <string name="ui_oba_ekrana">Оба экрана</string>
     <string name="ui_podelitsya">Поделиться</string>
     <string name="ui_otmenen">Отменён</string>
+    <string name="backup_skipped"> · пропущено при совпадении: %1$d</string>
+    <string name="auth_renderer_gone">Страница входа закрылась из-за сбоя. Повторите попытку.</string>
+    <string name="grades_search">Поиск оценок</string>
+    <string name="grades_current_year">Текущий год</string>
+    <string name="grades_all_years">Все годы</string>
+    <string name="grades_select_subject">Выберите предмет</string>
+    <string name="grades_select_subject_hint">Здесь отобразятся оценки и переход в калькулятор</string>
+    <string name="widget_save">Сохранить виджет</string>
 </resources>

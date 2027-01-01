@@ -11,6 +11,27 @@ import ru.granit.diary.core.model.entity.PeriodType
 
 class SpbMappersTest {
 
+    @Test
+    fun `anonymous grades keep identity across pages and unrelated rows`() {
+        val row = """{"date":"2026-03-01","subject_id":"1","value":"5"}"""
+        val other = row.replace("5", "4")
+        val occurrences = mutableMapOf<String, Int>()
+        val first = SpbGradesMapper.parseGradesJson("[$row]", occurrences = occurrences).single()
+        val second = SpbGradesMapper.parseGradesJson("[$row]", occurrences = occurrences).single()
+        val reordered = SpbGradesMapper.parseGradesJson("[$other,$row,$row]")
+        assertEquals(listOf(first.id, second.id), reordered.drop(1).map { it.id })
+        assertTrue(first.id != second.id)
+    }
+
+    @Test
+    fun `missing lesson times stay unknown`() {
+        val raw = """[{"date":"2026-03-01","number":"8","subject_name":"Физика"}]"""
+        val lesson = SpbMappers.parseScheduleJson(raw).single()
+        assertNull(lesson.startTime)
+        assertNull(lesson.endTime)
+        assertTrue(!lesson.isOngoingAt(LocalTime.NOON))
+    }
+
     private fun readFixture(name: String): String =
         requireNotNull(javaClass.classLoader.getResource("fixtures/$name")) {
             "Missing fixture: $name"

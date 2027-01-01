@@ -15,9 +15,10 @@ internal object SpbGradesMapper {
         raw: String,
         fallbackPeriodId: String? = null,
         studentId: String = "",
+        occurrences: MutableMap<String, Int> = mutableMapOf(),
     ): List<Grade> {
         val items = SpbJsonHelpers.extractItems(raw)
-        return items.mapIndexedNotNull { idx, row ->
+        return items.mapNotNull { row ->
             parseGradeObject(
                 row = row,
                 studentId = studentId,
@@ -26,7 +27,7 @@ internal object SpbGradesMapper {
                 fallbackLessonId = null,
                 fallbackDate = null,
                 fallbackPeriodId = fallbackPeriodId,
-                index = idx,
+                occurrences = occurrences,
             )
         }
     }
@@ -82,7 +83,7 @@ internal object SpbGradesMapper {
         fallbackLessonId: String?,
         fallbackDate: LocalDate?,
         fallbackPeriodId: String?,
-        index: Int,
+        occurrences: MutableMap<String, Int>,
     ): Grade? = with(SpbJsonHelpers) {
         val code = row.pickStr("estimate_type_code", "type_code", "estimate_value_code", "estimate_code", "code")
         val rawValueInput = row.pickStr("estimate_value_name", "value_name", "value", "mark", "estimate_value")
@@ -142,7 +143,10 @@ internal object SpbGradesMapper {
         val gradeId = if (rawId.isNotBlank() && rawId != "0") {
             rawId
         } else {
-            stableId("grd", "$studentId|$date|$subjectId|$rawDisplay|$workType|$index")
+            val seed = "$studentId|$date|$subjectId|$rawLessonId|$rawDisplay|$workType"
+            val occurrence = occurrences.getOrDefault(seed, 0)
+            occurrences[seed] = occurrence + 1
+            stableId("grd", "$seed|$occurrence")
         }
 
         return Grade(

@@ -37,6 +37,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -139,12 +141,13 @@ fun GranitNavHost(
     } else {
         MainTab.entries.filter { it != MainTab.TEACHERS }
     }
+    var temporaryHomework by remember { mutableStateOf(false) }
     val visibleTabs = if (preferences.advancedModeEnabled) {
         baseTabs.filter { tab ->
             tab == MainTab.DIARY ||
                 tab == MainTab.GRADES ||
                 tab.name !in preferences.hiddenTabs ||
-                (tab == MainTab.HOMEWORK && pendingAction == NotificationHelper.ACTION_ADD_HOMEWORK)
+                (tab == MainTab.HOMEWORK && (temporaryHomework || pendingAction == NotificationHelper.ACTION_ADD_HOMEWORK))
         }
     } else {
         baseTabs
@@ -164,6 +167,7 @@ fun GranitNavHost(
     val tabStateHolder = rememberSaveableStateHolder()
 
     LaunchedEffect(visibleTabs, rawSelectedTab) {
+        if (rawSelectedTab != MainTab.HOMEWORK) temporaryHomework = false
         if (rawSelectedTab !in visibleTabs) {
             selectedTabName = MainTab.DIARY.name
         }
@@ -182,7 +186,12 @@ fun GranitNavHost(
                     backStack.clear()
                     backStack.add(MainShellRoute)
                 }
-                backStack.add(target)
+                val existing = backStack.indexOf(target)
+                if (existing < 0) {
+                    backStack.add(target)
+                } else {
+                    while (backStack.lastIndex > existing) backStack.removeLastOrNull()
+                }
             }
         } else if (tabTarget != null) {
             selectedTabName = tabTarget.name
@@ -196,7 +205,11 @@ fun GranitNavHost(
         if (!isAuthorized || pendingAction == null) return@LaunchedEffect
         when (pendingAction) {
             NotificationHelper.ACTION_SEARCH -> selectedTabName = MainTab.DIARY.name
-            NotificationHelper.ACTION_ADD_HOMEWORK -> selectedTabName = MainTab.HOMEWORK.name
+            NotificationHelper.ACTION_ADD_HOMEWORK -> {
+                temporaryHomework = true
+                selectedTabName = MainTab.HOMEWORK.name
+                while (backStack.size > 1) backStack.removeLastOrNull()
+            }
         }
     }
 
@@ -320,6 +333,12 @@ fun GranitNavHost(
                                     val teachersVm: ru.granit.diary.feature.teachers.TeachersViewModel = koinViewModel()
                                     val analyticsVm: ru.granit.diary.feature.analytics.AnalyticsViewModel = koinViewModel()
 
+                                    LaunchedEffect(temporaryHomework, pendingAction) {
+                                        if (temporaryHomework && pendingAction != NotificationHelper.ACTION_ADD_HOMEWORK) {
+                                            hwVm.isAddOpen.first { !it }
+                                            temporaryHomework = false
+                                        }
+                                    }
                                     LaunchedEffect(pendingAction) {
                                         when (pendingAction) {
                                             NotificationHelper.ACTION_SEARCH -> {

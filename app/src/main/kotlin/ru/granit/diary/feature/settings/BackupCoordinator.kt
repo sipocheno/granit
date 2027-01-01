@@ -2,6 +2,7 @@ package ru.granit.diary.feature.settings
 
 import android.content.Context
 import android.net.Uri
+import ru.granit.diary.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import ru.granit.diary.data.BackupImportResult
@@ -77,6 +78,7 @@ internal class BackupCoordinator(
     private fun importMessage(result: BackupImportResult): String = buildString {
         append("Восстановлено записей: ${result.records}")
         if (result.photos > 0) append(" · фото: ${result.photos}")
+        if (result.skipped > 0) append(appContext.getString(R.string.backup_skipped, result.skipped))
         if (!result.settingsRestored) append(" · настройки не восстановлены")
     }
 

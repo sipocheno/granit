@@ -28,6 +28,7 @@ import ru.granit.diary.feature.teachers.TeachersViewModel
 import ru.granit.diary.provider.spb.SpbPortalProvider
 import ru.granit.diary.sync.EveningDigestWorker
 import ru.granit.diary.sync.GradesSyncWorker
+import ru.granit.diary.sync.MorningBriefingWorker
 import ru.granit.diary.sync.NotificationHelper
 import ru.granit.diary.sync.SilentEsiaRefresher
 
@@ -58,6 +59,7 @@ val repositoryModule = module {
             sessionStorage = get(),
             preferencesStore = get(),
             portalRegistry = get(),
+            appStateStore = get(),
         )
     }
 }
@@ -67,6 +69,7 @@ val featureModule = module {
     single { SilentEsiaRefresher(androidContext(), get(), get()) }
     single { UpdateManager(androidContext(), get(), get()) }
     worker { GradesSyncWorker(androidContext(), get(), get(), get(), get(), get()) }
+    worker { MorningBriefingWorker(androidContext(), get(), get(), get(), get(), get()) }
     worker { EveningDigestWorker(androidContext(), get(), get(), get(), get()) }
     viewModel { AuthViewModel(androidContext(), get(), get(), get()) }
     viewModel { DiaryViewModel(androidContext(), get(), get(), get(), get(), get()) }

@@ -48,15 +48,4 @@ internal object SpbDateParser {
                 null
             }
     }
-
-    fun defaultStartTime(lessonNumber: Int): LocalTime = when (lessonNumber) {
-        1 -> LocalTime.of(9, 0)
-        2 -> LocalTime.of(9, 55)
-        3 -> LocalTime.of(10, 55)
-        4 -> LocalTime.of(11, 55)
-        5 -> LocalTime.of(13, 0)
-        6 -> LocalTime.of(13, 55)
-        7 -> LocalTime.of(14, 50)
-        else -> LocalTime.of(15, 45)
-    }
 }

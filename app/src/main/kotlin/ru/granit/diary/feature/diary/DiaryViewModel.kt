@@ -278,7 +278,7 @@ class DiaryViewModel(
     ) { (dates, unread), prefs, (grouped, indicators, byId), meta, ctrl ->
         val (selectedDate, today, nowTime) = dates
         val todayLessons = grouped[today].orEmpty().filter { !it.isCancelled }
-        val lastLessonEnd = todayLessons.maxOfOrNull { it.endTime }
+        val lastLessonEnd = todayLessons.mapNotNull { it.endTime }.maxOrNull()
         val afterLessons = (lastLessonEnd != null && nowTime.isAfter(lastLessonEnd)) ||
             (nowTime.hour * 60 + nowTime.minute >= prefs.autoSwitchTomorrowMinutes)
 

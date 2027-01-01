@@ -2,10 +2,21 @@ package ru.granit.diary.provider.spb.session
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import ru.granit.diary.core.model.contract.DiaryError
 
 class SessionExpiredDetectorTest {
+    @Test
+    fun `portal origin requires exact host scheme and port`() {
+        val auth = ru.granit.diary.core.model.contract.PortalAuthConfig("https://example.org", "", "")
+        assertTrue(auth.isPortalUrl("https://EXAMPLE.org:443/path"))
+        for (url in listOf("https://example.org.invalid", "https://example.org:8443", "http://example.org", "https://user@example.org")) {
+            assertFalse(auth.isPortalUrl(url))
+        }
+    }
+
 
     @Test
     fun `detects 401 and 403 as session expired`() {

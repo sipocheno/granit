@@ -26,7 +26,7 @@ object DynamicShortcutsUpdater {
 
         if (!studentId.isNullOrBlank()) {
             val upcoming = repository.getLessonsForDate(studentId, today)
-                .filter { !it.isCancelled && it.endTime.isAfter(now) }
+                .filter { !it.isCancelled && it.endTime?.isAfter(now) == true }
                 .sortedBy { it.number }
                 .take(2)
             upcoming.forEachIndexed { idx, lesson ->

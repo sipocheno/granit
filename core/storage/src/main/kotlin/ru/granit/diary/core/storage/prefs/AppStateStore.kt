@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -58,6 +59,28 @@ class AppStateStore(private val context: Context) {
         dataStore.edit { prefs ->
             if (version == null) prefs.remove(KEY_SKIPPED_UPDATE_VERSION)
             else prefs[KEY_SKIPPED_UPDATE_VERSION] = version
+        }
+    }
+
+    private fun pendingKey(studentId: String) = stringSetPreferencesKey("pending_notifications_$studentId")
+
+    suspend fun pendingNotifications(studentId: String): Set<String> =
+        dataStore.data.first()[pendingKey(studentId)].orEmpty()
+
+    suspend fun addPendingNotifications(studentId: String, ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val key = pendingKey(studentId)
+        dataStore.edit { it[key] = it[key].orEmpty() + ids }
+    }
+
+    suspend fun clearPendingNotifications(studentId: String, ids: Set<String>) {
+        val key = pendingKey(studentId)
+        dataStore.edit { it[key] = it[key].orEmpty() - ids }
+    }
+
+    suspend fun clearAllPendingNotifications() {
+        dataStore.edit { prefs ->
+            prefs.asMap().keys.filter { it.name.startsWith("pending_notifications_") }.forEach { prefs.remove(it) }
         }
     }
 

@@ -35,6 +35,7 @@ import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.model.entity.Student
 import ru.granit.diary.core.model.entity.Teacher
 import ru.granit.diary.provider.spb.SpbExtraKeys
+import ru.granit.diary.provider.spb.mapper.SpbGradesMapper
 import ru.granit.diary.provider.spb.mapper.SpbMappers
 import ru.granit.diary.provider.spb.session.SessionExpiredDetector
 import ru.granit.diary.provider.spb.session.SpbCookieRotator
@@ -156,8 +157,9 @@ class SpbApiClient internal constructor(
         periodId: String,
         from: LocalDate,
         to: LocalDate,
-    ): DiaryResult<List<Grade>> =
-        fetchPages(
+    ): DiaryResult<List<Grade>> {
+        val occurrences = mutableMapOf<String, Int>()
+        return fetchPages(
             SpbEndpoints.ESTIMATES_TABLE,
             listOf(
                 "p_educations[]" to studentId,
@@ -165,8 +167,9 @@ class SpbApiClient internal constructor(
                 "p_date_to" to SpbEndpoints.formatDate(to),
                 "p_limit" to SpbEndpoints.MARKS_LIMIT,
             ),
-        ) { raw -> SpbMappers.parseGradesJson(raw, periodId, studentId) }
+        ) { raw -> SpbGradesMapper.parseGradesJson(raw, periodId, studentId, occurrences) }
             .map { it.distinctBy(Grade::id) }
+    }
 
     override suspend fun fetchFinalGrades(
         studentId: String,

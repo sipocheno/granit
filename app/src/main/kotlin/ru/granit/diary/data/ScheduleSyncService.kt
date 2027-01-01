@@ -61,7 +61,7 @@ internal class ScheduleSyncService(
                     userDatabase.scheduleChangeDao().insertAll(
                         changes.map { ch ->
                             ScheduleChangeEntity(
-                                id = "${providerId}_${studentId}_${ch.date.toEpochDay()}_${ch.lessonNumber}_${ch.description.hashCode()}",
+                                id = ch.journalId(providerId, studentId),
                                 studentId = studentId,
                                 dateEpochDay = ch.date.toEpochDay(),
                                 lessonNumber = ch.lessonNumber,

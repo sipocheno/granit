@@ -21,6 +21,52 @@ import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 
 class BackupRoundTripTest {
     @Test
+    fun notificationQueueKeepsNewEventsAndSeparatesStudents() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = ru.granit.diary.core.storage.prefs.AppStateStore(context)
+        val student = java.util.UUID.randomUUID().toString()
+        val other = java.util.UUID.randomUUID().toString()
+        try {
+            store.addPendingNotifications(student, listOf("grade:1", "grade:1"))
+            val pending = store.pendingNotifications(student)
+            assertEquals(setOf("grade:1"), pending)
+            assertTrue(store.pendingNotifications(other).isEmpty())
+            store.addPendingNotifications(student, listOf("homework:2"))
+            store.clearPendingNotifications(student, pending)
+            assertEquals(setOf("homework:2"), store.pendingNotifications(student))
+        } finally {
+            store.clearPendingNotifications(student, store.pendingNotifications(student))
+        }
+    }
+
+    @Test
+    fun opensPreviousUserDatabaseAndKeepsRecords() = runBlocking<Unit> {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val name = "user-test-${java.util.UUID.randomUUID()}.db"
+        val path = context.getDatabasePath(name)
+        try {
+            context.openOrCreateDatabase(name, 0, null).use { db ->
+                instrumentation.context.assets.open("user-v0.1.11.sql").bufferedReader().useLines { lines ->
+                    lines.filterNot { it.startsWith("--") }.forEach { db.execSQL(it) }
+                }
+                db.execSQL("INSERT INTO homework_checks VALUES ('h1', 1, 42)")
+                db.execSQL("INSERT INTO day_notes VALUES ('a', 20000, 'Запись', 43)")
+                db.version = 1
+            }
+            val db = Room.databaseBuilder(context, UserDatabase::class.java, path.absolutePath).build()
+            try {
+                assertTrue(requireNotNull(db.userHomeworkDao().getCheck("h1")).isCompleted)
+                assertEquals("Запись", db.dayNoteDao().getAllForStudent("a").single().text)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun restoresOnlySelectedStudentAndPreservesCurrentData() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val diary = Room.inMemoryDatabaseBuilder(context, DiaryDatabase::class.java).build()
@@ -62,6 +108,10 @@ class BackupRoundTripTest {
             val (text, files) = BackupZipHelper.extractZip(ByteArrayInputStream(archive.toByteArray()), staging) {}
             assertTrue(DiaryBackupManager.importJson(restored, prefs, "b", "test", text, files, photos).isFailure)
             assertTrue(restored.userHomeworkDao().getAllPersonalHomeworks("b").isEmpty())
+            restored.userHomeworkDao().insertPersonalHomework(item.copy(studentId = "b"))
+            assertTrue(DiaryBackupManager.importJson(restored, prefs, "a", "test", text, files, photos).isFailure)
+            assertEquals(item.copy(studentId = "b"), restored.userHomeworkDao().getPersonalHomework("h1"))
+            restored.userHomeworkDao().deletePersonalHomework("h1")
             val result = DiaryBackupManager.importJson(restored, prefs, "a", "test", text, files, photos).getOrThrow()
             assertEquals(1, result.photos)
             val saved = restored.personalAttachmentDao().getForOwner("homework", "h1").single()
@@ -69,14 +119,19 @@ class BackupRoundTripTest {
             restored.userHomeworkDao().movePersonalHomeworkDate("h1", 20_001)
             val repeated = DiaryBackupManager.importJson(restored, prefs, "a", "test", text, files, photos).getOrThrow()
             assertEquals(0, repeated.photos)
+            assertTrue(repeated.skipped >= 2)
             assertEquals(20_001L, restored.userHomeworkDao().getAllPersonalHomeworks("a").single().dateEpochDay)
             assertEquals(1, restored.personalAttachmentDao().getAll().size)
 
             val homework = HomeworkRepository(diary, restored, AttachmentsRepository(restored))
+            val check = ru.granit.diary.core.storage.db.entity.HomeworkCheckEntity("h1", true, 2)
+            restored.userHomeworkDao().upsertCheck(check)
             val deleted = requireNotNull(homework.deletePersonal("h1"))
+            assertTrue(restored.userHomeworkDao().getCheck("h1") == null)
             assertTrue(restored.personalAttachmentDao().getAll().isEmpty())
             assertTrue(restored.userHomeworkDao().getAllPersonalHomeworks("a").isEmpty())
             homework.restorePersonal(deleted)
+            assertEquals(check, restored.userHomeworkDao().getCheck("h1"))
             assertEquals(item.copy(dateEpochDay = 20_001), restored.userHomeworkDao().getPersonalHomework("h1"))
             assertEquals(saved, restored.personalAttachmentDao().getForOwner("homework", "h1").single())
         } finally {

@@ -29,6 +29,14 @@ class ExportManagerTest {
         assertTrue("SUMMARY:2. Физика" in ics)
         assertTrue("LOCATION:Каб. 212" in ics)
         assertTrue("END:VCALENDAR" in ics)
+        val unsafe = lesson.copy(id = "x\r\nEND:VEVENT", subjectName = "Физика🚀".repeat(25), topic = "А\rБ\r\nВ")
+        val folded = ExportManager.buildIcsContent(listOf(unsafe))
+        assertTrue(folded.endsWith("\r\n"))
+        assertTrue(folded.split("\r\n").all { it.toByteArray().size <= 75 && '\r' !in it && '\n' !in it })
+        val unfolded = folded.replace("\r\n ", "")
+        assertTrue("SUMMARY:2. ${unsafe.subjectName}" in unfolded)
+        assertTrue("А\\nБ\\nВ" in unfolded)
+        assertTrue(unfolded.lines().count { it == "END:VEVENT" } == 1)
     }
 
     @Test

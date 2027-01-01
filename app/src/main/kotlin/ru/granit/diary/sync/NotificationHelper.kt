@@ -3,6 +3,7 @@ package ru.granit.diary.sync
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import ru.granit.diary.core.storage.db.entity.ScheduleChangeEntity
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -18,7 +19,6 @@ import ru.granit.diary.R
 import ru.granit.diary.core.model.calculator.RussianPlural
 import ru.granit.diary.core.model.entity.Grade
 import ru.granit.diary.core.model.entity.Homework
-import ru.granit.diary.data.ScheduleChange
 import ru.granit.diary.widget.NextLessonSnapshot
 
 class NotificationHelper(private val context: Context) {
@@ -89,6 +89,7 @@ class NotificationHelper(private val context: Context) {
         studentLabel?.trim()?.takeIf { it.isNotBlank() }?.let { "$it: " }.orEmpty()
 
     fun showNewGradesNotification(
+        studentId: String,
         grades: List<Grade>,
         prioritySubjects: Set<String> = emptySet(),
         subjectSounds: Map<String, String> = emptyMap(),
@@ -97,7 +98,7 @@ class NotificationHelper(private val context: Context) {
         if (grades.isEmpty() || !canPostNotifications()) return
         ensureChannels()
         val prefix = studentPrefix(studentLabel)
-        val studentTag = studentLabel?.hashCode() ?: 0
+        val studentTag = studentId
 
         val bySubject = grades.groupBy { it.subjectId }
         bySubject.forEach { (subjectId, subjectGrades) ->
@@ -106,7 +107,7 @@ class NotificationHelper(private val context: Context) {
             val customSound = subjectSounds[subjectId]
             val channelId = ensureSubjectGradeChannel(subjectId, subjectName, customSound, isPriority)
             val groupKey = "granit_group_grades_$studentTag"
-            val notifId = 1100 + ((subjectId.hashCode() xor studentTag) and 0x0FFF)
+            val notifId = 1100 + ((subjectId.hashCode() xor studentTag.hashCode()) and 0x0FFF)
             val openSubject = subjectPendingIntent(notifId, subjectId, subjectName)
             val text = if (subjectGrades.size == 1) {
                 val g = subjectGrades.first()
@@ -144,18 +145,18 @@ class NotificationHelper(private val context: Context) {
                 .setAutoCancel(true)
                 .setContentIntent(tabPendingIntent(NOTIFICATION_ID_GRADES, TAB_GRADES))
                 .build()
-            safeNotify(NOTIFICATION_ID_GRADES, summary)
+            safeNotify(NOTIFICATION_ID_GRADES, summary, "grade-summary:$studentTag")
         }
     }
 
-    fun showRemarksNotification(remarks: List<Grade>, studentLabel: String? = null) {
+    fun showRemarksNotification(studentId: String, remarks: List<Grade>, studentLabel: String? = null) {
         if (remarks.isEmpty() || !canPostNotifications()) return
         ensureChannels()
         val prefix = studentPrefix(studentLabel)
-        val studentTag = studentLabel?.hashCode() ?: 0
+        val studentTag = studentId
         remarks.groupBy { it.subjectId }.forEach { (subjectId, list) ->
             val subjectName = list.first().subjectName
-            val notifId = 2100 + ((subjectId.hashCode() xor studentTag) and 0x0FFF)
+            val notifId = 2100 + ((subjectId.hashCode() xor studentTag.hashCode()) and 0x0FFF)
             val openSubject = subjectPendingIntent(notifId, subjectId, subjectName)
             val detail = list.first().comment ?: "Новое замечание учителя"
             val n = NotificationCompat.Builder(context, CHANNEL_REMARKS_ID)
@@ -182,6 +183,7 @@ class NotificationHelper(private val context: Context) {
             val hw = items.first()
             val openSubject = subjectPendingIntent(NOTIFICATION_ID_HOMEWORK + 1, hw.subjectId, hw.subjectName)
             val markDoneIntent = Intent(context, HomeworkNotificationActionReceiver::class.java).apply {
+                data = android.net.Uri.Builder().scheme("granit").authority("homework").appendPath(hw.id).build()
                 putExtra(HomeworkNotificationActionReceiver.EXTRA_HOMEWORK_ID, hw.id)
                 putExtra(HomeworkNotificationActionReceiver.EXTRA_NOTIFICATION_ID, NOTIFICATION_ID_HOMEWORK)
             }
@@ -217,7 +219,7 @@ class NotificationHelper(private val context: Context) {
         }
     }
 
-    fun showScheduleChangesNotification(changes: List<ScheduleChange>, studentLabel: String? = null) {
+    fun showScheduleChangesNotification(changes: List<ScheduleChangeEntity>, studentLabel: String? = null) {
         if (changes.isEmpty() || !canPostNotifications()) return
         ensureChannels()
         val prefix = studentPrefix(studentLabel)
@@ -275,8 +277,8 @@ class NotificationHelper(private val context: Context) {
         firstLessonSummary: String,
         remindersText: String?,
         studentLabel: String? = null,
-    ) {
-        if (!canPostNotifications()) return
+    ): Boolean {
+        if (!canPostNotifications()) return false
         ensureChannels()
         val prefix = studentPrefix(studentLabel)
         val body = buildString {
@@ -293,7 +295,7 @@ class NotificationHelper(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(tabPendingIntent(NOTIFICATION_ID_MORNING, TAB_DIARY))
             .build()
-        safeNotify(NOTIFICATION_ID_MORNING, n)
+        return postNotification(NOTIFICATION_ID_MORNING, n, null)
     }
 
     fun showLessonNoteReminder(lessonId: String, text: String) {
@@ -330,10 +332,20 @@ class NotificationHelper(private val context: Context) {
     fun cancelPomodoroNotification() = liveTimerNotifier.cancelPomodoroNotification()
 
     private fun safeNotify(id: Int, notification: android.app.Notification, tag: String? = null) {
-        if (!canPostNotifications()) return
-        try {
+        postNotification(id, notification, tag)
+    }
+
+    private fun postNotification(id: Int, notification: android.app.Notification, tag: String?): Boolean {
+        if (!canPostNotifications()) return false
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(notification.channelId)?.importance == NotificationManager.IMPORTANCE_NONE) {
+            return false
+        }
+        return try {
             NotificationManagerCompat.from(context).notify(tag, id, notification)
+            true
         } catch (_: SecurityException) {
+            false
         }
     }
 
@@ -342,6 +354,7 @@ class NotificationHelper(private val context: Context) {
     private fun tabPendingIntent(requestCode: Int, tab: String): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            data = android.net.Uri.Builder().scheme("granit").authority("tab").appendPath(tab).build()
             putExtra(EXTRA_OPEN_TAB, tab)
         }
         return PendingIntent.getActivity(
@@ -386,7 +399,7 @@ class NotificationHelper(private val context: Context) {
         return true
     }
 
-    private fun canPostNotifications(): Boolean {
+    internal fun canPostNotifications(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,

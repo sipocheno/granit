@@ -1,6 +1,9 @@
 package ru.granit.diary.data
 
 import java.io.File
+import ru.granit.diary.core.storage.db.entity.SyncMetaEntity
+import java.time.LocalTime
+import ru.granit.diary.core.model.entity.Lesson
 import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -12,6 +15,30 @@ import org.junit.jupiter.api.Test
 import ru.granit.diary.core.storage.db.entity.LessonNoteEntity
 
 class Phase2BackupAndMarkdownTest {
+
+    @Test
+    fun syncErrorsAreScopedAndSessionExpiryHasPriority() {
+        val rows = listOf(
+            SyncMetaEntity("teachers:a", 3, 3, null),
+            SyncMetaEntity("week:a:1", 1, 2, "NETWORK_UNAVAILABLE"),
+            SyncMetaEntity("grades:b:1", null, 1, "SESSION_EXPIRED"),
+        )
+        val status = aggregateSyncMeta(rows, "a")
+        assertEquals("NETWORK_UNAVAILABLE", status.lastErrorType)
+        assertEquals(3L, status.lastSuccessEpochMillis)
+        assertEquals("SESSION_EXPIRED", aggregateSyncMeta(rows, "b").lastErrorType)
+        assertEquals("SESSION_EXPIRED", aggregateSyncMeta(rows + rows.last().copy(key = "grades:a:1"), "a").lastErrorType)
+    }
+
+    @Test
+    fun parallelLessonsAreComparedIndividually() {
+        val lesson = Lesson("a", AppClock.today.value, 1, LocalTime.NOON, LocalTime.NOON, "1", "Математика")
+        val parallel = lesson.copy(id = "b", subjectId = "2", subjectName = "Физика")
+        val changes = detectScheduleChanges(listOf(lesson, parallel), listOf(lesson.copy(room = "1")))
+        assertEquals(listOf("a", "b"), changes.map { it.lessonId })
+        assertTrue(changes.last().description.contains("удалён"))
+        assertTrue(detectScheduleChanges(listOf(lesson, parallel), listOf(parallel, lesson)).isEmpty())
+    }
 
     @Test
     fun markdownExportImportRoundTrip() {
@@ -42,6 +69,9 @@ class Phase2BackupAndMarkdownTest {
         val payload = GranitBackupPayload(studentId = "a", providerId = "test")
         assertEquals(payload, DiaryBackupManager.decode(json.encodeToString(payload)))
         assertTrue(runCatching { DiaryBackupManager.decode("{}") }.isFailure)
+        val duplicate = BackupDayNoteItem(1, "Заметка", 1)
+        val repeated = payload.copy(dayNotes = listOf(duplicate, duplicate))
+        assertTrue(runCatching { DiaryBackupManager.decode(json.encodeToString(repeated)) }.isFailure)
         val broken = payload.copy(dayNotes = listOf(BackupDayNoteItem(Long.MAX_VALUE, "Заметка", 1)))
         assertTrue(runCatching { DiaryBackupManager.decode(json.encodeToString(broken)) }.isFailure)
     }

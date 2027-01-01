@@ -403,6 +403,8 @@ private fun PortalWebViewContent(
     var isPageLoading by remember { mutableStateOf(true) }
     var captured by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    val rendererError = stringResource(R.string.auth_renderer_gone)
+    var rendererGone by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     Scaffold(
@@ -450,14 +452,25 @@ private fun PortalWebViewContent(
                         TextButton(
                             onClick = {
                                 loadError = null
-                                webViewRef?.reload() ?: onBack()
+                                if (rendererGone) {
+                                    rendererGone = false
+                                    captured = false
+                                    isPageLoading = true
+                                } else {
+                                    webViewRef?.reload()
+                                }
                             },
                         ) { Text(stringResource(R.string.ui_povtorit)) }
                     }
                 }
             }
+            if (rendererGone) return@Column
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
+                onRelease = { view ->
+                    if (webViewRef === view) webViewRef = null
+                    view.destroy()
+                },
                 factory = { ctx ->
                     val cookieManager = CookieManager.getInstance()
                     cookieManager.setAcceptCookie(true)
@@ -540,8 +553,8 @@ private fun PortalWebViewContent(
                                 detail: RenderProcessGoneDetail?,
                             ): Boolean {
                                 isPageLoading = false
-                                webViewRef = null
-                                loadError = "Системный WebView завершился со сбоем. Вернитесь назад и откройте вход снова."
+                                rendererGone = true
+                                loadError = rendererError
                                 return true
                             }
 

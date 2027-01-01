@@ -10,8 +10,8 @@ data class Lesson(
     val id: String,
     val date: LocalDate,
     val number: Int,
-    val startTime: LocalTime,
-    val endTime: LocalTime,
+    val startTime: LocalTime?,
+    val endTime: LocalTime?,
     val subjectId: String,
     val subjectName: String,
     val teacherName: String? = null,
@@ -20,4 +20,7 @@ data class Lesson(
     val grades: List<Grade> = emptyList(),
     val homework: Homework? = null,
     val isCancelled: Boolean = false,
-)
+) {
+    fun isOngoingAt(now: LocalTime): Boolean =
+        startTime != null && endTime != null && now >= startTime && now < endTime
+}

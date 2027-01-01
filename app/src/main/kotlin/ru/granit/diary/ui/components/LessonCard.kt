@@ -64,7 +64,7 @@ fun LessonCard(
         null
     }
 
-    val progress = if (isCurrentLesson && !isCancelled) {
+    val progress = if (isCurrentLesson && !isCancelled && lesson.startTime != null && lesson.endTime != null) {
         val total = Duration.between(lesson.startTime, lesson.endTime).seconds.coerceAtLeast(1)
         val elapsed = Duration.between(lesson.startTime, nowTime).seconds.coerceIn(0, total)
         elapsed.toFloat() / total.toFloat()
@@ -263,7 +263,7 @@ fun LessonCard(
                 }
             }
 
-            if (isCurrentLesson && !isCancelled) {
+            if (isCurrentLesson && !isCancelled && lesson.startTime != null && lesson.endTime != null) {
                 Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
                     progress = { progress },

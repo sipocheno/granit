@@ -432,6 +432,7 @@ fun LessonDetailsSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedButton(
+                    enabled = lesson.startTime != null && lesson.endTime != null,
                     onClick = {
                         val startMillis = java.time.LocalDateTime.of(lesson.date, lesson.startTime)
                             .atZone(ZoneId.systemDefault())

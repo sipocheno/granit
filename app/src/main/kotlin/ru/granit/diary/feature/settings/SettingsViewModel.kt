@@ -646,6 +646,7 @@ class SettingsViewModel(
     fun setMorningBriefing(enabled: Boolean, minutesBefore: Int? = null) {
         viewModelScope.launch {
             preferencesStore.setMorningBriefing(enabled, minutesBefore)
+            ru.granit.diary.sync.MorningBriefingScheduler.schedule(appContext)
         }
     }
 

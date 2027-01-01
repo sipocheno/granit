@@ -36,6 +36,7 @@ object LessonAlarmScheduler : KoinComponent {
     private const val REQUEST_CODE = 5101
 
     suspend fun scheduleNext(context: Context) {
+        MorningBriefingScheduler.schedule(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pendingIntent = PendingIntent.getBroadcast(
             context,
@@ -59,8 +60,8 @@ object LessonAlarmScheduler : KoinComponent {
 
         val boundaries = buildList {
             lessons.forEach { lesson ->
-                add(lesson.startTime)
-                add(lesson.endTime)
+                lesson.startTime?.let { add(it) }
+                lesson.endTime?.let { add(it) }
             }
         }.filter { it.isAfter(now) }.sorted()
 
@@ -134,6 +135,10 @@ class LessonAlarmReceiver : BroadcastReceiver(), KoinComponent {
 object LessonNoteReminderScheduler {
     fun schedule(context: Context, lessonId: String, text: String, triggerAtMillis: Long) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        if (triggerAtMillis <= System.currentTimeMillis()) {
+            cancel(context, lessonId)
+            return
+        }
         val intent = reminderIntent(context, lessonId).apply {
             putExtra(EXTRA_LESSON_ID, lessonId)
             putExtra(EXTRA_NOTE_TEXT, text)
@@ -144,7 +149,6 @@ object LessonNoteReminderScheduler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        if (triggerAtMillis <= System.currentTimeMillis()) return
         try {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
         } catch (_: SecurityException) {

@@ -33,7 +33,7 @@ object ScheduleWallpaperRenderer {
         val today = AppClock.today.value
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val suffix = if (isVertical) "vertical" else "horizontal"
-        val file = File(dir, "granit_schedule_${suffix}_${options.theme.name.lowercase()}_$today.png")
+        val file = File(dir, "granit_schedule_${suffix}_${options.theme.name.lowercase()}_${today}_${java.util.UUID.randomUUID()}.png")
         try {
             FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
         } finally {

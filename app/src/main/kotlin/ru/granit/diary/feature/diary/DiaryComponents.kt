@@ -162,6 +162,7 @@ internal fun LessonCountdownBanner(
     isOngoing: Boolean,
     onClick: () -> Unit,
 ) {
+    if (lesson.startTime == null || (isOngoing && lesson.endTime == null)) return
     val (title, badgeText, progress) = if (isOngoing) {
         val totalSec = Duration.between(lesson.startTime, lesson.endTime).seconds.coerceAtLeast(1L)
         val elapsedSec = Duration.between(lesson.startTime, nowTime).seconds.coerceIn(0L, totalSec)
