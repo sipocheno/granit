@@ -1,5 +1,6 @@
 package ru.granit.diary.data
 
+import ru.granit.diary.provider.spb.SpbPortalProvider
 import androidx.room.withTransaction
 import java.io.File
 import java.time.DayOfWeek
@@ -355,6 +356,7 @@ class DiaryRepositoryImpl(
         ttlWeekMs = TTL_WEEK_MS,
     )
     private val gradesSyncService = GradesSyncService(
+        appStateStore = appStateStore,
         database = database,
         userDatabase = userDatabase,
         preferencesStore = preferencesStore,
@@ -653,6 +655,7 @@ class DiaryRepositoryImpl(
             val oldIds = database.studentDao().getStudents().map { it.id }.toSet()
             if (previous?.resolvedProviderId != session.resolvedProviderId || students.map { it.id }.toSet() != oldIds) {
                 appStateStore.clearAllPendingNotifications()
+                appStateStore.clearLoadedGrades()
                 database.clearCachedPortalData()
             }
             sessionGeneration++
@@ -663,6 +666,7 @@ class DiaryRepositoryImpl(
             if (!sessionStorage.compareAndSet(previous, verified.session)) {
                 return@withLock DiaryResult.Failure(DiaryError.SessionExpired)
             }
+            (provider as? SpbPortalProvider)?.clearDirectoryCache()
             DiaryResult.Success(students)
         }
     }
@@ -676,7 +680,9 @@ class DiaryRepositoryImpl(
         sessionGeneration++
         runningSync?.cancel()
         syncMutex.withLock {
+            val provider = activeProvider()
             sessionStorage.clearSession()
+            (provider as? SpbPortalProvider)?.clearDirectoryCache()
             clearCache()
         }
     }
@@ -692,6 +698,7 @@ class DiaryRepositoryImpl(
         lastBootstrapAtMillis = 0L
         _selectedPeriodId.value = null
         appStateStore.clearAllPendingNotifications()
+        appStateStore.clearLoadedGrades()
         database.clearCachedPortalData()
     }
 
@@ -724,6 +731,7 @@ class DiaryRepositoryImpl(
             val cached = database.teacherDao().observeTeachers(studentId).firstOrNull().orEmpty()
             if (cached.isNotEmpty()) return DiaryResult.Success(cached.map { it.toDomain() })
         }
+        if (force) (provider as? SpbPortalProvider)?.clearDirectoryCache()
         val result = provider.remoteSource.fetchTeachers(studentId)
         when (result) {
             is DiaryResult.Success -> {
@@ -749,7 +757,9 @@ class DiaryRepositoryImpl(
             val cached = database.periodDao().getPeriods(studentId)
             if (cached.isNotEmpty()) return DiaryResult.Success(cached.map { it.toDomain() })
         }
-        val result = activeSource().fetchPeriods(studentId)
+        val provider = activeProvider()
+        if (force) (provider as? SpbPortalProvider)?.clearDirectoryCache()
+        val result = provider.remoteSource.fetchPeriods(studentId)
         when (result) {
             is DiaryResult.Success -> {
                 database.periodDao().replaceForStudent(
@@ -775,8 +785,9 @@ class DiaryRepositoryImpl(
         val provider = activeProvider()
         val prefs = preferencesStore.getPreferences()
         val notify = prefs.notificationsEnabled && prefs.notifyScheduleChanges
+        if (force) (provider as? SpbPortalProvider)?.clearDirectoryCache()
         val result = scheduleSyncService.syncWeek(
-            provider = activeProvider(),
+            provider = provider,
             studentId = studentId,
             weekStart = weekStart,
             force = force,

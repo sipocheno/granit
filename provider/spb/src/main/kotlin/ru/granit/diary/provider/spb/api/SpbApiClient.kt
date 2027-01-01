@@ -61,9 +61,14 @@ class SpbApiClient internal constructor(
         httpClient = defaultHttpClient(),
     )
 
-    private val educationToGroupId = ConcurrentHashMap<String, String>()
-    private val subjectNamesCache = ConcurrentHashMap<String, Map<String, String>>()
-    private val teachersBySubjectCache = ConcurrentHashMap<String, Map<String, String>>()
+    private class Directory {
+        val educationToGroupId = ConcurrentHashMap<String, String>()
+        val subjectNamesCache = ConcurrentHashMap<String, Map<String, String>>()
+        val teachersBySubjectCache = ConcurrentHashMap<String, Map<String, String>>()
+    }
+
+    @Volatile
+    private var directory = Directory()
 
     suspend fun validateSession(candidate: SessionCredentials): DiaryResult<ValidatedSession> {
         val temporary = object : SessionStorage {
@@ -82,18 +87,22 @@ class SpbApiClient internal constructor(
         return result.map { ValidatedSession(requireNotNull(temporary.getSession()), it) }
     }
 
-    private fun clearDirectoryCache() {
-        educationToGroupId.clear()
-        subjectNamesCache.clear()
-        teachersBySubjectCache.clear()
+    @Synchronized
+    internal fun clearDirectoryCache() {
+        directory = Directory()
     }
 
-    override suspend fun fetchStudents(): DiaryResult<List<Student>> {
+    override suspend fun fetchStudents(): DiaryResult<List<Student>> =
+        refreshStudents(directory, Directory())
+
+    private suspend fun refreshStudents(previous: Directory, updated: Directory): DiaryResult<List<Student>> {
         val result = fetchPages(SpbEndpoints.RELATED_STUDENTS, emptyList(), SpbMappers::parseStudentsJson)
         if (result is DiaryResult.Success) {
-            clearDirectoryCache()
             result.data.forEach { student ->
-                student.extras[SpbExtraKeys.GROUP_ID]?.let { educationToGroupId[student.id] = it }
+                student.extras[SpbExtraKeys.GROUP_ID]?.let { updated.educationToGroupId[student.id] = it }
+            }
+            synchronized(this) {
+                if (directory === previous) directory = updated
             }
         }
         return result
@@ -112,7 +121,7 @@ class SpbApiClient internal constructor(
     override suspend fun fetchPeriods(studentId: String): DiaryResult<List<Period>> {
         val group = resolveGroupId(studentId)
         if (group is DiaryResult.Failure) return group
-        val groupId = group.getOrNull() ?: return DiaryResult.Failure(DiaryError.ParseError("Нет учебной группы"))
+        val groupId = group.getOrNull()?.second ?: return DiaryResult.Failure(DiaryError.ParseError("Нет учебной группы"))
         return fetchPages(
             SpbEndpoints.PERIODS,
             listOf("p_group_ids[]" to groupId),
@@ -127,9 +136,9 @@ class SpbApiClient internal constructor(
     ): DiaryResult<List<Lesson>> {
         val group = resolveGroupId(studentId)
         if (group is DiaryResult.Failure) return group
-        val groupId = group.getOrNull()
-        val subjects = if (groupId == null) emptyMap() else loadSubjectNames(studentId, groupId)
-        val teachers = loadTeachersBySubject(studentId)
+        val (cache, groupId) = requireNotNull(group.getOrNull())
+        val subjects = if (groupId == null) emptyMap() else loadSubjectNames(studentId, groupId, cache)
+        val teachers = loadTeachersBySubject(studentId, cache)
         val params = lessonParams(studentId, from, to)
 
         fun parse(raw: String) = SpbMappers.parseScheduleJson(raw, studentId, subjects, teachers)
@@ -228,13 +237,15 @@ class SpbApiClient internal constructor(
         "p_educations[]" to studentId,
     )
 
-    private suspend fun resolveGroupId(studentId: String): DiaryResult<String?> {
-        educationToGroupId[studentId]?.let { return DiaryResult.Success(it) }
-        return fetchStudents().map { educationToGroupId[studentId] }
+    private suspend fun resolveGroupId(studentId: String): DiaryResult<Pair<Directory, String?>> {
+        val cache = directory
+        cache.educationToGroupId[studentId]?.let { return DiaryResult.Success(cache to it) }
+        val updated = Directory()
+        return refreshStudents(cache, updated).map { updated to updated.educationToGroupId[studentId] }
     }
 
-    private suspend fun loadSubjectNames(studentId: String, groupId: String): Map<String, String> {
-        subjectNamesCache[groupId]?.let { return it }
+    private suspend fun loadSubjectNames(studentId: String, groupId: String, cache: Directory): Map<String, String> {
+        cache.subjectNamesCache[groupId]?.let { return it }
         val result = fetchPages(
             SpbEndpoints.SUBJECTS_STUDIED,
             listOf(
@@ -244,18 +255,18 @@ class SpbApiClient internal constructor(
             ),
         ) { raw -> SpbMappers.parseSubjectsMapJson(raw).entries.toList() }
         val map = result.getOrNull().orEmpty().associate { it.key to it.value }
-        if (map.isNotEmpty()) subjectNamesCache[groupId] = map
+        if (map.isNotEmpty()) cache.subjectNamesCache[groupId] = map
         return map
     }
 
-    private suspend fun loadTeachersBySubject(studentId: String): Map<String, String> {
-        teachersBySubjectCache[studentId]?.let { return it }
+    private suspend fun loadTeachersBySubject(studentId: String, cache: Directory): Map<String, String> {
+        cache.teachersBySubjectCache[studentId]?.let { return it }
         val result = fetchPages(
             SpbEndpoints.TEACHERS_LIST,
             listOf("p_educations[]" to studentId),
         ) { raw -> SpbMappers.parseTeachersBySubjectJson(raw).entries.toList() }
         val map = result.getOrNull().orEmpty().associate { it.key to it.value }
-        if (map.isNotEmpty()) teachersBySubjectCache[studentId] = map
+        if (map.isNotEmpty()) cache.teachersBySubjectCache[studentId] = map
         return map
     }
 

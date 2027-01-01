@@ -50,6 +50,8 @@ class SpbPortalProvider(
     private val apiClient = SpbApiClient(sessionStorage)
     override val remoteSource: DiaryRemoteSource = apiClient
 
+    fun clearDirectoryCache() = apiClient.clearDirectoryCache()
+
     override suspend fun validateSession(candidate: SessionCredentials) = apiClient.validateSession(candidate)
 
     override val attachmentDownloader: PortalAttachmentDownloader = SpbFileDownloader(sessionStorage)
