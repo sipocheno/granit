@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.calculator.GradeCalculator
+import ru.granit.diary.core.model.entity.Grade
 import ru.granit.diary.core.model.entity.Period
 import ru.granit.diary.core.model.entity.PeriodType
 import ru.granit.diary.core.model.entity.Teacher
@@ -98,19 +99,50 @@ class TeachersViewModel(
         }
     }
 
+    private val lessonsFlow = combine(studentIdFlow, periodSelectionFlow, _selectedTeacherId) { sid, sel, selectedId ->
+        val periods = if (selectedId == null) listOfNotNull(sel.active) else sel.periods
+        Triple(sid, periods.minOfOrNull { it.startDate }, periods.maxOfOrNull { it.endDate })
+    }.distinctUntilChanged().flatMapLatest { (sid, from, to) ->
+        if (sid == null || from == null || to == null) flowOf(emptyList())
+        else repository.observeLessonsInRange(sid, from, to)
+    }
+
     val uiState: StateFlow<TeachersUiState> = combine(
         teachersFlow,
-        combine(gradesFlow, allPeriodGradesFlow) { g, allG -> g to allG },
+        combine(gradesFlow, allPeriodGradesFlow, lessonsFlow) { g, allG, lessons -> Triple(g, allG, lessons) },
         periodSelectionFlow,
         combine(_query, _selectedTeacherId, _isRefreshing) { a, b, c -> Triple(a, b, c) },
         preferencesStore.preferencesFlow,
-    ) { teachers, (grades, allGrades), sel, (query, selectedId, refreshing), prefs ->
+    ) { teachers, (grades, allGrades, lessons), sel, (query, selectedId, refreshing), prefs ->
         val activePeriod = sel.active
         val q = query.trim().lowercase()
         val gradesBySubjectName = grades.groupBy { it.subjectName.lowercase() }
         val nonYearPeriods = sel.periods
             .filter { it.type != PeriodType.YEAR }
             .sortedBy { it.startDate }
+        val teachersByName = teachers.groupBy { it.fullName.trim().lowercase() }
+        val lessonsByKey = lessons.groupBy { Triple(it.id, it.date, it.subjectId) }
+        fun teacherIdForGrade(grade: Grade): String? {
+            val lessonId = grade.lessonId?.takeIf { it.isNotBlank() } ?: return null
+            val lesson = lessonsByKey[Triple(lessonId, grade.date, grade.subjectId)]
+                ?.singleOrNull() ?: return null
+            val teacherName = lesson.teacherName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+            return teachersByName[teacherName]?.singleOrNull()?.id
+        }
+
+        val gradesByTeacher = grades.groupBy(::teacherIdForGrade)
+        val periodsByDate = mutableMapOf<java.time.LocalDate, List<Period>>()
+        val gradesByTeacherPeriod = buildMap<Pair<String, String>, MutableList<Grade>> {
+            for (grade in allGrades) {
+                val teacherId = teacherIdForGrade(grade) ?: continue
+                val periods = periodsByDate.getOrPut(grade.date) {
+                    nonYearPeriods.filter { !grade.date.isBefore(it.startDate) && !grade.date.isAfter(it.endDate) }
+                }
+                for (period in periods) {
+                    getOrPut(teacherId to period.id) { mutableListOf() }.add(grade)
+                }
+            }
+        }
 
         val enriched = teachers
             .filter { t ->
@@ -120,15 +152,9 @@ class TeachersViewModel(
                     t.subjects.any { q in it.lowercase() }
             }
             .map { teacher ->
-                val subjectNamesLower = teacher.subjects.map { it.lowercase() }.toSet()
-                val matchedGrades = teacher.subjects
-                    .flatMap { s -> gradesBySubjectName[s.lowercase()].orEmpty() }
+                val matchedGrades = gradesByTeacher[teacher.id].orEmpty()
                 val periodTrends = nonYearPeriods.mapNotNull { period ->
-                    val pGrades = allGrades.filter { g ->
-                        g.subjectName.lowercase() in subjectNamesLower &&
-                            !g.date.isBefore(period.startDate) &&
-                            !g.date.isAfter(period.endDate)
-                    }
+                    val pGrades = gradesByTeacherPeriod[teacher.id to period.id].orEmpty()
                     val count = pGrades.count { it.isNumeric }
                     if (count == 0) null else TeacherPeriodTrend(
                         periodId = period.id,
@@ -137,6 +163,7 @@ class TeachersViewModel(
                         gradesCount = count,
                     )
                 }
+                // Статистика предмета остаётся общей, независимо от привязки оценок к преподавателю.
                 val subjectStats = teacher.subjects.map { subjName ->
                     val list = gradesBySubjectName[subjName.lowercase()].orEmpty()
                     val first = list.firstOrNull()
