@@ -14,6 +14,7 @@ import ru.granit.diary.core.storage.prefs.UserPreferencesStore
  * Синхронизация текущих и годовых итоговых оценок за период с учётом индивидуальных весов.
  */
 internal class GradesSyncService(
+    private val appStateStore: ru.granit.diary.core.storage.prefs.AppStateStore,
     private val database: DiaryDatabase,
     private val userDatabase: UserDatabase,
     private val preferencesStore: UserPreferencesStore,
@@ -49,7 +50,7 @@ internal class GradesSyncService(
             is DiaryResult.Success -> {
                 val incoming = result.data
                 val prefs = preferencesStore.getPreferences()
-                val overrides = userDatabase.gradeWeightDao().getAll().associate { it.gradeId to it.weight }
+                val overrides = userDatabase.gradeWeightDao().getAll(provider.descriptor.id, studentId).associate { it.gradeId to it.weight }
                 val weightedIncoming = incoming.map { applyWeights(it, overrides, prefs.workTypeWeights) }
                 val newNumeric = if (detectNewGrades && previousIds.isNotEmpty()) {
                     weightedIncoming.filter { it.id !in previousIds && it.isNumeric }

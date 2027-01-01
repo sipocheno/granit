@@ -16,6 +16,7 @@ import ru.granit.diary.core.storage.security.CryptoManager
 import ru.granit.diary.core.storage.security.EncryptedSessionStore
 import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.DiaryRepositoryImpl
+import ru.granit.diary.data.LessonNotesRepository
 import ru.granit.diary.data.UpdateManager
 import ru.granit.diary.feature.analytics.AnalyticsViewModel
 import ru.granit.diary.feature.auth.AuthViewModel
@@ -52,10 +53,12 @@ val portalsModule = module {
 }
 
 val repositoryModule = module {
+    single { LessonNotesRepository(get(), get()) }
     single<DiaryRepository> {
         DiaryRepositoryImpl(
             database = get(),
             userDatabase = get(),
+            notesRepository = get(),
             sessionStorage = get(),
             preferencesStore = get(),
             portalRegistry = get(),

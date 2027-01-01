@@ -6,7 +6,6 @@ import ru.granit.diary.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import ru.granit.diary.data.BackupImportResult
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import ru.granit.diary.data.BackupZipHelper
 import ru.granit.diary.data.DiaryRepository
@@ -101,10 +100,7 @@ internal class BackupCoordinator(
 
     suspend fun cleanupOrphanedPhotos(): Pair<Int, Pair<Int, Long>> {
         val prunedDb = repository.pruneMissingAttachments()
-        val referenced = repository.observeAllPersonalAttachments()
-            .firstOrNull().orEmpty()
-            .map { it.localPath }
-            .toSet()
+        val referenced = repository.referencedPhotoPaths()
         val removed = withContext(Dispatchers.IO) {
             LocalPhotoStore.deleteOrphanedPhotos(appContext, referenced)
         }

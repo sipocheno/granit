@@ -23,7 +23,7 @@
 ## Архитектура (6 модулей)
 ```text
 core/model             # Pure Kotlin (JVM), 0 зависимостей от Android: сущности, контракты PortalProvider / PortalRegistry, GradeCalculator, AnalyticsCalculator, RussianPlural
-core/storage           # Android Library: 2 Room БД (v1, WAL, exportSchema = true, без миграций): granit_diary.db (кэш) и granit_user.db (пользовательские данные), Tink + Keystore EncryptedSessionStore, UserPreferencesStore
+core/storage           # Android Library: 2 Room БД (WAL, exportSchema = true): granit_diary.db (кэш, v1, без миграций) и granit_user.db (пользовательские данные, v2, MIGRATION_1_2), Tink + Keystore EncryptedSessionStore, UserPreferencesStore
 provider/contract-test # Pure Kotlin (JVM): общие проверки PortalProviderContractChecks
 provider/spb           # Pure Kotlin (JVM): Ktor + OkHttp, вся специфика dnevnik2.petersburgedu.ru, DTO, мапперы (SpbMappers, SpbDateParser), SpbPortalProvider, FakeSpbRemoteSource, SpbPortalContractTest
 app                    # Android Application: Compose Material 3, Navigation 3, Koin, DiaryRepositoryImpl, UpdateManager/UpdateChecker, SessionBackupCrypto, CrashReporter, BackupZipHelper, WorkManager, Jetpack Glance
@@ -55,8 +55,9 @@ baselineprofile        # Macrobenchmark-модуль: BaselineProfileGenerator �
    - Не возвращай цветные точки рядом с названиями предметов.
 
 ## Room и резервные копии
-- Для обеих БД сохраняй **`version = 1`**, `exportSchema = true`, `fallbackToDestructiveMigration(dropAllTables = true)` и `fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)`. Ручные миграции `Migration(x, y)` не добавляй.
-- При изменении схемы обнови и проверь соответствующий `core/storage/schemas/.../1.json`. При прежней версии смена хеша может вызвать ошибку открытия; деструктивный fallback срабатывает при смене версии без пути миграции и может удалить все таблицы; экспорт схемы не меняет установленную БД.
+- Для `DiaryDatabase` сохраняй **`version = 1`**, `exportSchema = true`, `fallbackToDestructiveMigration(dropAllTables = true)` и `fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)`. Ручные миграции `Migration(x, y)` не добавляй.
+- Для `UserDatabase` сохраняй **`version = 2`**, `exportSchema = true` и `MIGRATION_1_2`. Не включай деструктивные fallback и тихий сброс пользовательских данных.
+- При изменении схемы обнови и проверь соответствующий `core/storage/schemas/.../1.json` для `DiaryDatabase` или `2.json` для `UserDatabase` с сохранением `1.json`. При прежней версии смена хеша может вызвать ошибку открытия; деструктивный fallback срабатывает при смене версии без пути миграции и может удалить все таблицы; экспорт схемы не меняет установленную БД.
 - **Кэш (`DiaryDatabase`):** обёртка `SelfHealingOpenHelperFactory` при `Room cannot verify the data integrity` удаляет только файл кэша и повторяет открытие. Очистка кэша сохраняет `UserDatabase`, сессию и настройки.
 - **Пользовательские данные (`UserDatabase`):** такого автовосстановления нет; автоматический сброс не добавляй. Несовместимую схему проверяй на чистой установке или после явно согласованного сброса тестовых данных. Перед распространением обновления проверяй открытие БД с предыдущей схемой и сохранность записей; при несовместимости согласуй способ перехода до выпуска.
 - **JSON (`DiaryBackupManager`):** отметки выполнения ДЗ, личные задания, заметки к урокам, дням и оценкам, индивидуальные веса оценок, веса типов работ, даты профилей звонков, приоритетные предметы, звуки уведомлений по предметам и целевые оценки.

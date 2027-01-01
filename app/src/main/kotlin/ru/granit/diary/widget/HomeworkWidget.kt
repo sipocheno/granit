@@ -47,9 +47,11 @@ import org.koin.core.component.inject
 import ru.granit.diary.MainActivity
 import ru.granit.diary.core.model.entity.Homework
 import ru.granit.diary.data.DiaryRepository
+import ru.granit.diary.data.homeworkKind
 import ru.granit.diary.sync.NotificationHelper
 
 private val HW_ID_KEY = ActionParameters.Key<String>("homework_id")
+private val HW_KIND_KEY = ActionParameters.Key<String>("homework_kind")
 private val HW_DONE_KEY = ActionParameters.Key<Boolean>("homework_done")
 private val HW_DAY_OFFSET_PREF = intPreferencesKey("hw_day_offset")
 
@@ -194,7 +196,7 @@ class HomeworkWidget : GlanceAppWidget() {
                 }
             } else {
                 LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                    items(snapshot.items, itemId = { stableWidgetItemId(it.id) }) { hw ->
+                    items(snapshot.items, itemId = { stableWidgetItemId(it.homeworkKind + ":" + it.id) }) { hw ->
                         Column {
                             HomeworkWidgetRow(hw = hw, scale = scale)
                             Spacer(GlanceModifier.height(5.dp))
@@ -218,6 +220,7 @@ class HomeworkWidget : GlanceAppWidget() {
                     actionRunCallback<ToggleHomeworkAction>(
                         actionParametersOf(
                             HW_ID_KEY to hw.id,
+                            HW_KIND_KEY to hw.homeworkKind,
                             HW_DONE_KEY to nextState,
                         ),
                     ),
@@ -284,7 +287,10 @@ class ToggleHomeworkAction : ActionCallback, KoinComponent {
     ) {
         val hwId = parameters[HW_ID_KEY] ?: return
         val done = parameters[HW_DONE_KEY] ?: return
-        repository.toggleHomeworkCompleted(hwId, done)
+        val kind = parameters[HW_KIND_KEY] ?: return
+        val cfg = WidgetDataReader.loadInstanceConfig(context, glanceId)
+        val studentId = repository.activeWidgetStudentId(cfg.studentId) ?: return
+        repository.toggleHomeworkCompleted(hwId, done, kind, studentId)
         HomeworkWidget().update(context, glanceId)
         WidgetUpdater.refreshAll(context)
     }

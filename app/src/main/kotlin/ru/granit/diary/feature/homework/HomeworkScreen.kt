@@ -33,6 +33,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
+import ru.granit.diary.data.attachmentKind
+import ru.granit.diary.data.homeworkKind
 import ru.granit.diary.data.LocalPhotoStore
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -126,6 +128,8 @@ fun HomeworkScreen(
     var seriesDeleteCandidate by remember { mutableStateOf<Homework?>(null) }
     var photoTargetHomeworkId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
+    var photoTargetKind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+
     val undoLabel = stringResource(R.string.action_undo)
     LaunchedEffect(state.deletedHomeworkNotice) {
         val msg = state.deletedHomeworkNotice ?: return@LaunchedEffect
@@ -136,12 +140,14 @@ fun HomeworkScreen(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         val hwId = photoTargetHomeworkId
+        val ownerKind = photoTargetKind
+        photoTargetKind = null
         photoTargetHomeworkId = null
-        if (uri != null && hwId != null) {
+        if (uri != null && hwId != null && ownerKind != null) {
             coroutineScope.launch {
                 val saved = LocalPhotoStore.copyFromUriAsync(context, uri)
                 if (saved != null) {
-                    viewModel.addHomeworkAttachment(hwId, saved.first, saved.second)
+                    viewModel.addHomeworkAttachment(ownerKind, hwId, saved.first, saved.second)
                 } else {
                     Toast.makeText(context, "Не удалось сохранить фото", Toast.LENGTH_SHORT).show()
                 }
@@ -348,13 +354,13 @@ fun HomeworkScreen(
                                             )
                                         }
                                     }
-                                    items(items, key = { it.id }, contentType = { "homework" }) { hw ->
+                                    items(items, key = { it.homeworkKind + ":" + it.id }, contentType = { "homework" }) { hw ->
                                         @Suppress("DEPRECATION")
                                         val dismissState = rememberSwipeToDismissBoxState(
                                             confirmValueChange = { value ->
                                                 when (value) {
                                                     SwipeToDismissBoxValue.StartToEnd -> {
-                                                        viewModel.toggleCompleted(hw.id, !hw.isCompleted)
+                                                        viewModel.toggleCompleted(hw, !hw.isCompleted)
                                                         false
                                                     }
                                                     SwipeToDismissBoxValue.EndToStart -> {
@@ -395,10 +401,11 @@ fun HomeworkScreen(
                                             HomeworkItemCard(
                                                 homework = hw,
                                                 downloadingAttachmentId = state.downloadingAttachmentId,
-                                                personalPhotos = state.personalAttachments[hw.id].orEmpty(),
-                                                onCardClick = if (isWide) ({ wideSelectedHwId = hw.id }) else null,
+                                                personalPhotos = state.personalAttachments[hw.attachmentKind to hw.id].orEmpty(),
+                                                onCardClick = if (isWide) ({ wideSelectedHwId = hw.homeworkKind + ":" + hw.id }) else null,
                                                 onAddPhoto = {
                                                     photoTargetHomeworkId = hw.id
+                                                    photoTargetKind = hw.attachmentKind
                                                     photoPickerLauncher.launch(
                                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                                                     )
@@ -406,7 +413,7 @@ fun HomeworkScreen(
                                                 onOpenPhoto = viewModel::openPersonalAttachment,
                                                 onDeletePhoto = { photo -> viewModel.deleteHomeworkAttachment(photo.id, photo.localPath) },
                                                 onDownloadAttachment = viewModel::downloadAndOpenAttachment,
-                                                onToggle = { checked -> viewModel.toggleCompleted(hw.id, checked) },
+                                                onToggle = { checked -> viewModel.toggleCompleted(hw, checked) },
                                                 onToggleInProgress = if (hw.isPersonal) {
                                                     { viewModel.togglePersonalInProgress(hw) }
                                                 } else {
@@ -443,7 +450,7 @@ fun HomeworkScreen(
 
                     if (isWide) {
                         val allVisible = state.groupedByDate.values.flatten()
-                        val selectedHw = allVisible.firstOrNull { it.id == wideSelectedHwId } ?: allVisible.firstOrNull()
+                        val selectedHw = allVisible.firstOrNull { it.homeworkKind + ":" + it.id == wideSelectedHwId } ?: allVisible.firstOrNull()
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
@@ -477,7 +484,7 @@ fun HomeworkScreen(
                                         text = selectedHw.text,
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
-                                    val photos = state.personalAttachments[selectedHw.id].orEmpty()
+                                    val photos = state.personalAttachments[selectedHw.attachmentKind to selectedHw.id].orEmpty()
                                     photos.forEach { photo ->
                                         AssistChip(
                                             onClick = { viewModel.openPersonalAttachment(photo) },
@@ -492,7 +499,7 @@ fun HomeworkScreen(
                                         )
                                     }
                                     Button(
-                                        onClick = { viewModel.toggleCompleted(selectedHw.id, !selectedHw.isCompleted) },
+                                        onClick = { viewModel.toggleCompleted(selectedHw, !selectedHw.isCompleted) },
                                         shape = RoundedCornerShape(14.dp),
                                     ) {
                                         Text(if (selectedHw.isCompleted) "Отметить невыполненным" else stringResource(R.string.action_done))
@@ -520,7 +527,7 @@ fun HomeworkScreen(
         PomodoroDialog(
             homework = hw,
             onComplete = {
-                viewModel.toggleCompleted(hw.id, true)
+                viewModel.toggleCompleted(hw, true)
                 focusHomework = null
             },
             onDismiss = { focusHomework = null },
@@ -537,7 +544,7 @@ fun HomeworkScreen(
     if (showArchiveSheet) {
         PersonalHomeworkArchiveSheet(
             items = state.completedPersonalHomeworks,
-            onRestore = { hw -> viewModel.toggleCompleted(hw.id, false) },
+            onRestore = { hw -> viewModel.toggleCompleted(hw, false) },
             onCopyToTomorrow = { hw -> viewModel.copyPersonalHomeworkToTomorrow(hw) },
             onDismiss = { showArchiveSheet = false },
         )

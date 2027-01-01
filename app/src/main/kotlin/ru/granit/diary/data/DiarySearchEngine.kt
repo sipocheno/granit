@@ -13,6 +13,7 @@ object DiarySearchEngine {
         database: DiaryDatabase,
         userDatabase: UserDatabase,
         studentId: String,
+        portalId: String,
     ): DiarySearchIndex {
         val hits = mutableListOf<DiarySearchHit>()
         val today = AppClock.today.value
@@ -27,7 +28,7 @@ object DiarySearchEngine {
         homeworks.forEach { hw ->
             hits += DiarySearchHit("hw-${hw.id}", SearchHitKind.HOMEWORK, hw.subjectId, hw.subjectName, LocalDate.ofEpochDay(hw.dateEpochDay), hw.lessonId, hw.text)
         }
-        val personal = userDatabase.userHomeworkDao().getAllPersonalHomeworks(studentId)
+        val personal = userDatabase.userHomeworkDao().getAllPersonalHomeworks(portalId, studentId)
         personal.forEach { hw ->
             hits += DiarySearchHit("phw-${hw.id}", SearchHitKind.HOMEWORK, hw.subjectId, hw.subjectName, LocalDate.ofEpochDay(hw.dateEpochDay), null, hw.text)
         }
@@ -39,25 +40,25 @@ object DiarySearchEngine {
             }
         }
         val lessonById = lessons.associateByTo(mutableMapOf()) { it.id }
-        val notes = userDatabase.lessonNoteDao().getAll()
+        val notes = userDatabase.lessonNoteDao().getAll(portalId, studentId)
         // Заметки могут относиться к урокам за пределами периода поиска по темам.
         val missingIds = notes.mapNotNull { it.lessonId.takeUnless(lessonById::containsKey) }
         for (ids in missingIds.chunked(900)) {
             database.lessonDao().getLessonsByIds(studentId, ids).associateByTo(lessonById) { it.id }
         }
         notes.forEach { n ->
-            val lesson = lessonById[n.lessonId] ?: return@forEach
+            val lesson = lessonById[n.lessonId]
             hits += DiarySearchHit(
                 id = "note-${n.lessonId}",
                 kind = SearchHitKind.NOTE,
-                subjectId = lesson.subjectId,
-                subjectName = lesson.subjectName,
-                date = LocalDate.ofEpochDay(lesson.dateEpochDay),
-                lessonId = lesson.id,
+                subjectId = lesson?.subjectId ?: n.subjectId,
+                subjectName = lesson?.subjectName ?: n.subjectName.orEmpty(),
+                date = (lesson?.dateEpochDay ?: n.dateEpochDay)?.let(LocalDate::ofEpochDay),
+                lessonId = lesson?.id,
                 snippet = n.text,
             )
         }
-        val dayNotes = userDatabase.dayNoteDao().getAllForStudent(studentId)
+        val dayNotes = userDatabase.dayNoteDao().getAllForStudent(portalId, studentId)
         dayNotes.forEach { dn ->
             val date = LocalDate.ofEpochDay(dn.dateEpochDay)
             hits += DiarySearchHit(
@@ -71,16 +72,21 @@ object DiarySearchEngine {
             )
         }
         val gradeById = grades.associateBy { it.id }
-        val gradeNotes = userDatabase.gradeNoteDao().getAll()
+        val gradeNotes = userDatabase.gradeNoteDao().getAll(portalId, studentId)
+        val gradeLessonIds = gradeNotes.mapNotNull { gradeById[it.gradeId]?.lessonId }
+            .distinct().filterNot(lessonById::containsKey)
+        for (ids in gradeLessonIds.chunked(900)) {
+            database.lessonDao().getLessonsByIds(studentId, ids).associateByTo(lessonById) { it.id }
+        }
         gradeNotes.forEach { gn ->
-            val g = gradeById[gn.gradeId] ?: return@forEach
+            val g = gradeById[gn.gradeId]
             hits += DiarySearchHit(
                 id = "gradenote-${gn.gradeId}",
                 kind = SearchHitKind.NOTE,
-                subjectId = g.subjectId,
-                subjectName = g.subjectName,
-                date = LocalDate.ofEpochDay(g.dateEpochDay),
-                lessonId = g.lessonId,
+                subjectId = g?.subjectId ?: gn.subjectId,
+                subjectName = g?.subjectName ?: gn.subjectName.orEmpty(),
+                date = (g?.dateEpochDay ?: gn.dateEpochDay)?.let(LocalDate::ofEpochDay),
+                lessonId = g?.lessonId?.takeIf(lessonById::containsKey),
                 snippet = gn.text,
             )
         }

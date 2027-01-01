@@ -34,28 +34,38 @@ object DiaryBackupManager {
         providerId: String,
         includePhotos: Boolean,
     ): String {
+        require(studentId.isNotBlank() && providerId.isNotBlank())
         val lessonIds = database.lessonDao().getLessonIds(studentId).toSet()
         val gradeIds = database.gradeDao().getGradeIds(studentId).toSet()
         val homeworkIds = database.homeworkDao().getHomeworkIds(studentId).toSet()
         val prefs = preferencesStore.getPreferences()
         val payload = userDatabase.withTransaction {
-            val personal = userDatabase.userHomeworkDao().getAllPersonalHomeworks(studentId)
-            val ownedHomework = homeworkIds + personal.map { it.id }
-            val checks = userDatabase.userHomeworkDao().getAllChecks().filter { it.homeworkId in ownedHomework }
-            val notes = userDatabase.lessonNoteDao().getAll().filter { it.lessonId in lessonIds }
-            val dayNotes = userDatabase.dayNoteDao().getAllForStudent(studentId)
-            val gradeNotes = userDatabase.gradeNoteDao().getAll().filter { it.gradeId in gradeIds }
-            val overrides = userDatabase.gradeWeightDao().getAll().filter { it.gradeId in gradeIds }
-            val bellDates = userDatabase.bellProfileDateDao().getForStudent(studentId)
+            val personal = userDatabase.userHomeworkDao().getAllPersonalHomeworks(providerId, studentId)
+            // В v4 тип ДЗ определяется по наличию ID в personalHomeworks.
+            val personalIds = personal.map { it.id }.toSet()
+            val checks = userDatabase.userHomeworkDao().getAllChecks(providerId, studentId).filter {
+                when (it.homeworkKind) {
+                    "personal" -> it.homeworkId in personalIds
+                    "portal" -> it.homeworkId in homeworkIds && it.homeworkId !in personalIds
+                    else -> false
+                }
+            }
+            val notes = userDatabase.lessonNoteDao().getAll(providerId, studentId).filter { it.lessonId in lessonIds }
+            val dayNotes = userDatabase.dayNoteDao().getAllForStudent(providerId, studentId)
+            val gradeNotes = userDatabase.gradeNoteDao().getAll(providerId, studentId).filter { it.gradeId in gradeIds }
+            val overrides = userDatabase.gradeWeightDao().getAll(providerId, studentId).filter { it.gradeId in gradeIds }
+            val bellDates = userDatabase.bellProfileDateDao().getForStudent(providerId, studentId)
             val photos = if (includePhotos) {
-                userDatabase.personalAttachmentDao().getAll().filter {
+                userDatabase.personalAttachmentDao().getAll(providerId, studentId).filter {
                     when (it.ownerKind) {
-                        "homework" -> it.ownerId in ownedHomework
+                        "homework" -> it.ownerId in personalIds
+                        "portal_homework" -> it.ownerId in homeworkIds && it.ownerId !in personalIds
                         "lesson_note" -> it.ownerId in lessonIds
                         else -> false
                     }
                 }.map {
-                    BackupPhoto(it.id, it.ownerKind, it.ownerId, File(it.localPath).name, it.displayName, it.createdAtEpochMillis)
+                    val kind = if (it.ownerKind == "portal_homework") "homework" else it.ownerKind
+                    BackupPhoto(it.id, kind, it.ownerId, File(it.localPath).name, it.displayName, it.createdAtEpochMillis)
                 }
             } else {
                 emptyList()
@@ -150,36 +160,33 @@ object DiaryBackupManager {
         try {
             userDatabase.withTransaction {
                 val homeworkDao = userDatabase.userHomeworkDao()
-                val checks = homeworkDao.getAllChecks().associateBy { it.homeworkId }
-                val homeworkIds = payload.personalHomeworks.map { it.id } +
-                    payload.homeworkChecks.map { it.homeworkId } +
-                    payload.photos.filter { it.ownerKind == "homework" }.map { it.ownerId }
-                for (id in homeworkIds.toSet()) {
-                    val owner = homeworkDao.getPersonalHomework(id)?.studentId
-                    require(owner == null || owner == studentId)
-                }
-                val lessonNotes = userDatabase.lessonNoteDao().getAll().associateBy { it.lessonId }
-                val dayNotes = userDatabase.dayNoteDao().getAllForStudent(studentId).associateBy { it.dateEpochDay }
-                val gradeNotes = userDatabase.gradeNoteDao().getAll().associateBy { it.gradeId }
-                val overrides = userDatabase.gradeWeightDao().getAll().associateBy { it.gradeId }
-                val bellDates = userDatabase.bellProfileDateDao().getForStudent(studentId).map { it.dateEpochDay }.toSet()
+                val checks = homeworkDao.getAllChecks(providerId, studentId)
+                    .associateBy { it.homeworkKind to it.homeworkId }
+                val personalIds = payload.personalHomeworks.map { it.id }.toSet()
+                val lessonNotes = userDatabase.lessonNoteDao().getAll(providerId, studentId).associateBy { it.lessonId }
+                val dayNotes = userDatabase.dayNoteDao().getAllForStudent(providerId, studentId).associateBy { it.dateEpochDay }
+                val gradeNotes = userDatabase.gradeNoteDao().getAll(providerId, studentId).associateBy { it.gradeId }
+                val overrides = userDatabase.gradeWeightDao().getAll(providerId, studentId).associateBy { it.gradeId }
+                val bellDates = userDatabase.bellProfileDateDao().getForStudent(providerId, studentId).map { it.dateEpochDay }.toSet()
                 for (item in payload.homeworkChecks) {
-                    if ((checks[item.homeworkId]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) {
+                    val kind = if (item.homeworkId in personalIds) "personal" else "portal"
+                    if ((checks[kind to item.homeworkId]?.updatedAtEpochMillis ?: Long.MIN_VALUE) >= item.updatedAt) {
                         skipped++
                         continue
                     }
-                    homeworkDao.upsertCheck(HomeworkCheckEntity(item.homeworkId, item.isCompleted, item.updatedAt))
+                    homeworkDao.upsertCheck(HomeworkCheckEntity(item.homeworkId, item.isCompleted, item.updatedAt, providerId, studentId, kind))
                     restored++
                 }
                 for (item in payload.personalHomeworks) {
-                    if (homeworkDao.getPersonalHomework(item.id) != null) {
+                    if (homeworkDao.getPersonalHomework(providerId, studentId, item.id) != null) {
                         skipped++
                         continue
                     }
                     homeworkDao.insertPersonalHomework(
                         PersonalHomeworkEntity(
-                            item.id, studentId, item.subjectId, item.subjectName, item.dateEpochDay, item.text,
+                            item.id, item.subjectId, item.subjectName, item.dateEpochDay, item.text,
                             item.createdAt, item.isInProgress, item.isHighPriority, item.seriesId,
+                            providerId, studentId, item.createdAt,
                         ),
                     )
                     restored++
@@ -189,7 +196,7 @@ object DiaryBackupManager {
                         skipped++
                         continue
                     }
-                    userDatabase.lessonNoteDao().upsert(LessonNoteEntity(item.lessonId, item.text, item.updatedAt, item.reminderAt))
+                    userDatabase.lessonNoteDao().upsert(LessonNoteEntity(item.lessonId, item.text, item.updatedAt, item.reminderAt, providerId, studentId))
                     restored++
                 }
                 for (item in payload.dayNotes) {
@@ -197,7 +204,7 @@ object DiaryBackupManager {
                         skipped++
                         continue
                     }
-                    userDatabase.dayNoteDao().upsert(DayNoteEntity(studentId, item.dateEpochDay, item.text, item.updatedAt))
+                    userDatabase.dayNoteDao().upsert(DayNoteEntity(item.dateEpochDay, item.text, item.updatedAt, providerId, studentId))
                     restored++
                 }
                 for (item in payload.gradeNotes) {
@@ -205,7 +212,7 @@ object DiaryBackupManager {
                         skipped++
                         continue
                     }
-                    userDatabase.gradeNoteDao().upsert(GradeNoteEntity(item.gradeId, item.text, item.updatedAt))
+                    userDatabase.gradeNoteDao().upsert(GradeNoteEntity(item.gradeId, item.text, item.updatedAt, providerId, studentId))
                     restored++
                 }
                 for (item in payload.gradeWeightOverrides) {
@@ -213,7 +220,7 @@ object DiaryBackupManager {
                         skipped++
                         continue
                     }
-                    userDatabase.gradeWeightDao().upsert(GradeWeightOverrideEntity(item.gradeId, item.weight, item.updatedAt))
+                    userDatabase.gradeWeightDao().upsert(GradeWeightOverrideEntity(item.gradeId, item.weight, item.updatedAt, providerId, studentId))
                     restored++
                 }
                 for (item in payload.bellProfileDates) {
@@ -221,15 +228,20 @@ object DiaryBackupManager {
                         skipped++
                         continue
                     }
-                    userDatabase.bellProfileDateDao().upsert(BellProfileDateEntity(item.dateEpochDay, item.profileId, studentId))
+                    userDatabase.bellProfileDateDao().upsert(BellProfileDateEntity(item.dateEpochDay, item.profileId, providerId, studentId, System.currentTimeMillis()))
                     restored++
                 }
                 val attachments = userDatabase.personalAttachmentDao()
-                val existing = attachments.getAll().associateBy { it.id }
+                val existing = attachments.getAll(providerId, studentId).associateBy { it.id }
                 for (photo in payload.photos) {
+                    val ownerKind = if (photo.ownerKind == "homework" && photo.ownerId !in personalIds) {
+                        "portal_homework"
+                    } else {
+                        photo.ownerKind
+                    }
                     val current = existing[photo.id]
                     if (current != null) {
-                        require(current.ownerKind == photo.ownerKind && current.ownerId == photo.ownerId)
+                        require(current.ownerKind == ownerKind && current.ownerId == photo.ownerId)
                         if (File(current.localPath).isFile) {
                             skipped++
                             continue
@@ -240,7 +252,8 @@ object DiaryBackupManager {
                     published += target
                     check(source.renameTo(target)) { "Не удалось восстановить фото" }
                     attachments.upsert(PersonalAttachmentEntity(
-                        photo.id, photo.ownerKind, photo.ownerId, target.absolutePath, photo.displayName, photo.createdAt,
+                        photo.id, ownerKind, photo.ownerId, target.absolutePath, photo.displayName, photo.createdAt,
+                        providerId, studentId,
                     ))
                 }
             }

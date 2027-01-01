@@ -2,16 +2,27 @@ package ru.granit.diary.core.storage.db.entity
 
 import androidx.room.Entity
 import androidx.room.Index
-import androidx.room.PrimaryKey
+
+data class UserOwner(val portalId: String, val studentId: String) {
+    init {
+        require(portalId.isNotBlank() && studentId.isNotBlank())
+    }
+}
 
 /**
  * Локальные отметки выполнения ДЗ (живут в отдельной БД `granit_user.db`).
  */
-@Entity(tableName = "homework_checks")
+@Entity(
+    tableName = "homework_checks",
+    primaryKeys = ["portalId", "studentId", "homeworkKind", "homeworkId"],
+)
 data class HomeworkCheckEntity(
-    @PrimaryKey val homeworkId: String,
+    val homeworkId: String,
     val isCompleted: Boolean,
     val updatedAtEpochMillis: Long,
+    val portalId: String,
+    val studentId: String,
+    val homeworkKind: String,
 )
 
 /**
@@ -19,11 +30,14 @@ data class HomeworkCheckEntity(
  */
 @Entity(
     tableName = "personal_homeworks",
-    indices = [Index(value = ["studentId", "dateEpochDay"])],
+    primaryKeys = ["portalId", "studentId", "id"],
+    indices = [
+        Index(value = ["portalId", "studentId", "dateEpochDay"]),
+        Index(value = ["portalId", "studentId", "seriesId"]),
+    ],
 )
 data class PersonalHomeworkEntity(
-    @PrimaryKey val id: String,
-    val studentId: String,
+    val id: String,
     val subjectId: String,
     val subjectName: String,
     val dateEpochDay: Long,
@@ -32,27 +46,50 @@ data class PersonalHomeworkEntity(
     val isInProgress: Boolean = false,
     val isHighPriority: Boolean = false,
     val seriesId: String? = null,
+    val portalId: String,
+    val studentId: String,
+    val updatedAtEpochMillis: Long,
 )
 
 /**
  * Пользовательские коэффициенты (веса) оценок.
  */
-@Entity(tableName = "grade_weight_overrides")
+@Entity(
+    tableName = "grade_weight_overrides",
+    primaryKeys = ["portalId", "studentId", "gradeId"],
+)
 data class GradeWeightOverrideEntity(
-    @PrimaryKey val gradeId: String,
+    val gradeId: String,
     val weight: Double,
     val updatedAtEpochMillis: Long,
+    val portalId: String,
+    val studentId: String,
+    val dateEpochDay: Long? = null,
+    val subjectId: String? = null,
+    val subjectName: String? = null,
 )
 
 /**
  * Личные заметки к урокам (с опциональным напоминанием).
  */
-@Entity(tableName = "lesson_notes")
+@Entity(
+    tableName = "lesson_notes",
+    primaryKeys = ["portalId", "studentId", "lessonId"],
+    indices = [
+        Index(value = ["portalId", "studentId", "reminderAtEpochMillis"]),
+    ],
+)
+// До привязки при импорте Markdown заметка существует только в памяти.
 data class LessonNoteEntity(
-    @PrimaryKey val lessonId: String,
+    val lessonId: String,
     val text: String,
     val updatedAtEpochMillis: Long,
     val reminderAtEpochMillis: Long? = null,
+    val portalId: String = "",
+    val studentId: String = "",
+    val dateEpochDay: Long? = null,
+    val subjectId: String? = null,
+    val subjectName: String? = null,
 )
 
 /**
@@ -60,40 +97,55 @@ data class LessonNoteEntity(
  */
 @Entity(
     tableName = "day_notes",
-    primaryKeys = ["studentId", "dateEpochDay"],
+    primaryKeys = ["portalId", "studentId", "dateEpochDay"],
 )
 data class DayNoteEntity(
-    val studentId: String,
     val dateEpochDay: Long,
     val text: String,
     val updatedAtEpochMillis: Long,
+    val portalId: String,
+    val studentId: String,
 )
 
 /**
  * Личные заметки / причины к конкретным оценкам и пропускам.
  */
-@Entity(tableName = "grade_notes")
+@Entity(
+    tableName = "grade_notes",
+    primaryKeys = ["portalId", "studentId", "gradeId"],
+)
 data class GradeNoteEntity(
-    @PrimaryKey val gradeId: String,
+    val gradeId: String,
     val text: String,
     val updatedAtEpochMillis: Long,
+    val portalId: String,
+    val studentId: String,
+    val dateEpochDay: Long? = null,
+    val subjectId: String? = null,
+    val subjectName: String? = null,
+    val rawValue: String? = null,
 )
 
 /**
  * Локальные фото/файлы, прикреплённые к личному ДЗ или заметке урока.
- * [ownerKind] = "homework" | "lesson_note".
+ * [ownerKind] = "homework" (личное) | "portal_homework" | "lesson_note".
  */
 @Entity(
     tableName = "personal_attachments",
-    indices = [Index(value = ["ownerKind", "ownerId"])],
+    primaryKeys = ["portalId", "studentId", "id"],
+    indices = [
+        Index(value = ["portalId", "studentId", "ownerKind", "ownerId"]),
+    ],
 )
 data class PersonalAttachmentEntity(
-    @PrimaryKey val id: String,
+    val id: String,
     val ownerKind: String,
     val ownerId: String,
     val localPath: String,
     val displayName: String,
     val createdAtEpochMillis: Long,
+    val portalId: String,
+    val studentId: String,
 )
 
 /**
@@ -101,14 +153,14 @@ data class PersonalAttachmentEntity(
  */
 @Entity(
     tableName = "schedule_changes",
+    primaryKeys = ["portalId", "studentId", "id"],
     indices = [
-        Index(value = ["studentId", "detectedAtEpochMillis"]),
-        Index(value = ["studentId", "isRead"]),
+        Index(value = ["portalId", "studentId", "detectedAtEpochMillis"]),
+        Index(value = ["portalId", "studentId", "isRead"]),
     ],
 )
 data class ScheduleChangeEntity(
-    @PrimaryKey val id: String,
-    val studentId: String,
+    val id: String,
     val dateEpochDay: Long,
     val lessonNumber: Int,
     val subjectId: String,
@@ -116,6 +168,8 @@ data class ScheduleChangeEntity(
     val description: String,
     val detectedAtEpochMillis: Long,
     val isRead: Boolean = false,
+    val portalId: String,
+    val studentId: String,
 )
 
 /**
@@ -124,10 +178,12 @@ data class ScheduleChangeEntity(
  */
 @Entity(
     tableName = "bell_profile_dates",
-    primaryKeys = ["studentId", "dateEpochDay"],
+    primaryKeys = ["portalId", "studentId", "dateEpochDay"],
 )
 data class BellProfileDateEntity(
     val dateEpochDay: Long,
     val profileId: String,
-    val studentId: String = "",
+    val portalId: String,
+    val studentId: String,
+    val updatedAtEpochMillis: Long,
 )

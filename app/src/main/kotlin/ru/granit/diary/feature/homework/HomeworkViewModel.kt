@@ -28,6 +28,7 @@ import ru.granit.diary.core.model.contract.DiaryResult
 import ru.granit.diary.core.model.entity.Attachment
 import ru.granit.diary.core.model.entity.Homework
 import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
+import ru.granit.diary.data.homeworkKind
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.data.DeletedHomework
@@ -59,7 +60,7 @@ data class HomeworkUiState(
     val previewAttachment: PreviewableAttachment? = null,
     val syncError: DiaryError? = null,
     val lastSyncEpochMillis: Long? = null,
-    val personalAttachments: Map<String, List<PersonalAttachmentEntity>> = emptyMap(),
+    val personalAttachments: Map<Pair<String, String>, List<PersonalAttachmentEntity>> = emptyMap(),
     val searchQuery: String = "",
     val deletedHomeworkNotice: String? = null,
 )
@@ -101,7 +102,7 @@ class HomeworkViewModel(
     }
 
     private val homeworkAttachmentsFlow = repository.observeAllPersonalAttachments()
-        .map { list -> list.filter { it.ownerKind == "homework" }.groupBy { it.ownerId } }
+        .map { list -> list.filter { it.ownerKind != "lesson_note" }.groupBy { it.ownerKind to it.ownerId } }
 
     val uiState: StateFlow<HomeworkUiState> = combine(
         homeworkFlow,
@@ -228,9 +229,9 @@ class HomeworkViewModel(
         }
     }
 
-    fun addHomeworkAttachment(homeworkId: String, localPath: String, displayName: String) {
+    fun addHomeworkAttachment(ownerKind: String, homeworkId: String, localPath: String, displayName: String) {
         viewModelScope.launch {
-            repository.addPersonalAttachment("homework", homeworkId, localPath, displayName)
+            repository.addPersonalAttachment(ownerKind, homeworkId, localPath, displayName)
         }
     }
 
@@ -257,9 +258,9 @@ class HomeworkViewModel(
         }
     }
 
-    fun toggleCompleted(homeworkId: String, completed: Boolean) {
+    fun toggleCompleted(homework: Homework, completed: Boolean) {
         viewModelScope.launch {
-            repository.toggleHomeworkCompleted(homeworkId, completed)
+            repository.toggleHomeworkCompleted(homework.id, completed, homework.homeworkKind)
         }
     }
 
@@ -379,8 +380,9 @@ class HomeworkViewModel(
         lastDeletedHomework = null
         lastDeletedSingleAttachment = null
         if (filesToRemove.isNotEmpty()) {
+            val referenced = repository.referencedPhotoPaths()
             withContext(Dispatchers.IO) {
-                filesToRemove.forEach { ru.granit.diary.data.LocalPhotoStore.deleteFile(it) }
+                filesToRemove.filterNot { it in referenced }.forEach { ru.granit.diary.data.LocalPhotoStore.deleteFile(it) }
             }
         }
     }
@@ -486,7 +488,7 @@ private data class HwFlags(
 
 private data class HwMeta(
     val syncStatus: ru.granit.diary.data.SyncStatus,
-    val personalAttachments: Map<String, List<PersonalAttachmentEntity>>,
+    val personalAttachments: Map<Pair<String, String>, List<PersonalAttachmentEntity>>,
     val searchQuery: String,
     val deletedNotice: String?,
 )

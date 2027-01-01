@@ -62,6 +62,7 @@ internal class ScheduleSyncService(
                         changes.map { ch ->
                             ScheduleChangeEntity(
                                 id = ch.journalId(providerId, studentId),
+                                portalId = providerId,
                                 studentId = studentId,
                                 dateEpochDay = ch.date.toEpochDay(),
                                 lessonNumber = ch.lessonNumber,
@@ -73,7 +74,7 @@ internal class ScheduleSyncService(
                             )
                         },
                     )
-                    userDatabase.scheduleChangeDao().deleteOlderThan(studentId, now - 14L * 24 * 60 * 60_000L)
+                    userDatabase.scheduleChangeDao().deleteOlderThan(providerId, studentId, now - 14L * 24 * 60 * 60_000L)
                 }
                 database.lessonDao().replaceRange(
                     studentId = studentId,

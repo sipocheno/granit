@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -47,6 +49,7 @@ import ru.granit.diary.core.model.entity.Student
 import ru.granit.diary.core.model.entity.Teacher
 import ru.granit.diary.core.storage.db.DiaryDatabase
 import ru.granit.diary.core.storage.db.UserDatabase
+import ru.granit.diary.core.storage.db.entity.UserOwner
 import ru.granit.diary.core.storage.db.entity.BellProfileDateEntity
 import ru.granit.diary.core.storage.db.entity.GradeWeightOverrideEntity
 import ru.granit.diary.core.storage.db.entity.HomeworkCheckEntity
@@ -255,7 +258,7 @@ interface DiaryRepository {
     suspend fun bootstrapStudent(studentId: String, force: Boolean = false): DiaryError?
     suspend fun markScheduleChangesRead(studentId: String)
 
-    suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean)
+    suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean, homeworkKind: String = "portal", studentId: String? = null)
     suspend fun setGradeWeightOverride(gradeId: String, weight: Double)
     suspend fun setGradeWeightOverrides(gradeIds: Set<String>, weight: Double)
     suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long? = null)
@@ -267,6 +270,7 @@ interface DiaryRepository {
     suspend fun restorePersonalAttachment(entity: PersonalAttachmentEntity)
     suspend fun getAttachmentsForOwner(ownerKind: String, ownerId: String): List<PersonalAttachmentEntity>
     suspend fun deletePersonalAttachment(id: String)
+    suspend fun referencedPhotoPaths(): Set<String>
     suspend fun pruneMissingAttachments(): Int
     suspend fun setBellProfileForDate(date: LocalDate, profileId: String?, studentId: String? = null)
     suspend fun movePersonalHomeworkToDate(homeworkId: String, newDate: LocalDate)
@@ -312,9 +316,10 @@ interface DiaryRepository {
  * - Сетевые запросы делегируются активному `PortalProvider` из `PortalRegistry`
  *   (никакого хардкода конкретного регионального портала).
  */
-class DiaryRepositoryImpl(
+class DiaryRepositoryImpl internal constructor(
     private val database: DiaryDatabase,
     private val userDatabase: UserDatabase,
+    private val notesRepository: LessonNotesRepository,
     private val sessionStorage: SessionStorage,
     private val preferencesStore: UserPreferencesStore,
     private val portalRegistry: PortalRegistry,
@@ -343,7 +348,6 @@ class DiaryRepositoryImpl(
         }
     }
 
-    private val notesRepository = LessonNotesRepository(userDatabase)
     private val attachmentsRepository = AttachmentsRepository(userDatabase)
     private val homeworkRepository = HomeworkRepository(database, userDatabase, attachmentsRepository)
     private val scheduleSyncService = ScheduleSyncService(
@@ -418,19 +422,29 @@ class DiaryRepositoryImpl(
             list.filter { it.type == PeriodType.VACATION }.sortedBy { it.startDate }
         }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    override fun observeBellProfileDates(studentId: String?): Flow<Map<Long, String>> {
-        val dao = userDatabase.bellProfileDateDao()
-        val sourceFlow = if (studentId != null) {
-            dao.observeForStudent(studentId)
-        } else {
-            sessionFlow.flatMapLatest { session ->
-                val sid = session?.selectedStudentId
-                if (sid != null) dao.observeForStudent(sid) else dao.observeAll()
-            }
-        }
-        return sourceFlow.map { list -> list.associate { it.dateEpochDay to it.profileId } }
+    private fun SessionCredentials.owner(studentId: String?): UserOwner? {
+        val id = studentId ?: selectedStudentId
+        if (id.isNullOrBlank() || resolvedProviderId.isBlank()) return null
+        return UserOwner(resolvedProviderId, id)
     }
+
+    private suspend fun requireOwner(studentId: String? = null): UserOwner =
+        requireNotNull(getSession()?.owner(studentId))
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun <T> observeOwned(
+        studentId: String? = null,
+        empty: T,
+        source: (UserOwner) -> Flow<T>,
+    ): Flow<T> = sessionFlow.map { it?.owner(studentId) }.distinctUntilChanged().flatMapLatest { owner ->
+        if (owner == null) flowOf(empty) else source(owner)
+    }
+
+    override fun observeBellProfileDates(studentId: String?): Flow<Map<Long, String>> =
+        observeOwned(studentId, emptyMap()) { owner ->
+            userDatabase.bellProfileDateDao().observeForStudent(owner.portalId, owner.studentId)
+                .map { list -> list.associate { it.dateEpochDay to it.profileId } }
+        }
 
     private fun observeLessonPrefsSlice() =
         preferencesStore.preferencesFlow
@@ -456,7 +470,7 @@ class DiaryRepositoryImpl(
         val fromDay = from.toEpochDay()
         val toDay = to.toEpochDay()
         val settingsTriple = combine(
-            observeGradeWeightOverrides(),
+            observeWeights(studentId),
             observeLessonPrefsSlice(),
             observeBellProfileDates(studentId),
         ) { w, p, bd -> Triple(w, p, bd) }
@@ -465,10 +479,12 @@ class DiaryRepositoryImpl(
             database.lessonDao().observeLessonsInRange(studentId, fromDay, toDay),
             database.gradeDao().observeGradesInRange(studentId, fromDay, toDay),
             database.homeworkDao().observeHomeworksInRange(studentId, fromDay, toDay),
-            userDatabase.userHomeworkDao().observeChecks(),
+            observeOwned(studentId, emptyList()) { owner ->
+                userDatabase.userHomeworkDao().observeChecks(owner.portalId, owner.studentId)
+            },
             settingsTriple,
         ) { lessons, grades, homeworks, checks, (overrides, prefs, bellDates) ->
-            val checkMap = checks.associate { it.homeworkId to it.isCompleted }
+            val checkMap = checks.filter { it.homeworkKind == "portal" }.associate { it.homeworkId to it.isCompleted }
             val uniqueLessons = lessons.groupBy { it.dateEpochDay to it.subjectId }
                 .mapValues { (_, entries) -> entries.singleOrNull()?.id }
             val gradesByLesson = grades.groupBy {
@@ -515,34 +531,37 @@ class DiaryRepositoryImpl(
     override fun observeDistinctWorkTypes(studentId: String): Flow<List<String>> =
         database.gradeDao().observeDistinctWorkTypes(studentId)
 
-    override fun observeGradeWeightOverrides(): Flow<Map<String, Double>> =
-        userDatabase.gradeWeightDao().observeAll().map { list ->
-            list.associate { it.gradeId to it.weight }
+    override fun observeGradeWeightOverrides(): Flow<Map<String, Double>> = observeWeights(null)
+
+    private fun observeWeights(studentId: String?): Flow<Map<String, Double>> =
+        observeOwned(studentId, emptyMap()) { owner ->
+            userDatabase.gradeWeightDao().observeAll(owner.portalId, owner.studentId)
+                .map { list -> list.associate { it.gradeId to it.weight } }
         }
 
     override fun observeLessonNotes(): Flow<Map<String, String>> =
-        notesRepository.observeLessonNotes()
+        observeOwned(empty = emptyMap(), source = notesRepository::observeLessonNotes)
 
     override fun observeLessonNoteEntities(): Flow<Map<String, LessonNoteEntity>> =
-        notesRepository.observeLessonNoteEntities()
+        observeOwned(empty = emptyMap(), source = notesRepository::observeLessonNoteEntities)
 
     override fun observeDayNotes(studentId: String): Flow<Map<Long, String>> =
-        notesRepository.observeDayNotes(studentId)
+        observeOwned(studentId, emptyMap(), notesRepository::observeDayNotes)
 
     override fun observeGradeNotes(): Flow<Map<String, String>> =
-        notesRepository.observeGradeNotes()
+        observeOwned(empty = emptyMap(), source = notesRepository::observeGradeNotes)
 
     override fun observePersonalAttachments(ownerKind: String, ownerId: String): Flow<List<PersonalAttachmentEntity>> =
-        attachmentsRepository.observeForOwner(ownerKind, ownerId)
+        observeOwned(empty = emptyList()) { attachmentsRepository.observeForOwner(it, ownerKind, ownerId) }
 
     override fun observeAllPersonalAttachments(): Flow<List<PersonalAttachmentEntity>> =
-        attachmentsRepository.observeAll()
+        observeOwned(empty = emptyList(), source = attachmentsRepository::observeAll)
 
     override fun observeScheduleChanges(studentId: String): Flow<List<ScheduleChangeEntity>> =
-        userDatabase.scheduleChangeDao().observeChanges(studentId)
+        observeOwned(studentId, emptyList()) { userDatabase.scheduleChangeDao().observeChanges(it.portalId, it.studentId) }
 
     override fun observeUnreadChangesCount(studentId: String): Flow<Int> =
-        userDatabase.scheduleChangeDao().observeUnreadCount(studentId)
+        observeOwned(studentId, 0) { userDatabase.scheduleChangeDao().observeUnreadCount(it.portalId, it.studentId) }
 
     private fun observeWorkTypeWeights(): Flow<Map<String, Double>> =
         preferencesStore.preferencesFlow.map { it.workTypeWeights }.distinctUntilChanged()
@@ -550,7 +569,7 @@ class DiaryRepositoryImpl(
     override fun observeGradesForPeriod(studentId: String, periodId: String): Flow<List<Grade>> =
         combine(
             database.gradeDao().observeGradesForPeriod(studentId, periodId),
-            observeGradeWeightOverrides(),
+            observeWeights(studentId),
             observeWorkTypeWeights(),
         ) { list, overrides, typeWeights ->
             list.map { it.toDomain().applyWeights(overrides, typeWeights) }
@@ -559,7 +578,7 @@ class DiaryRepositoryImpl(
     override fun observeGradesInRange(studentId: String, from: LocalDate, to: LocalDate): Flow<List<Grade>> =
         combine(
             database.gradeDao().observeGradesInRange(studentId, from.toEpochDay(), to.toEpochDay()),
-            observeGradeWeightOverrides(),
+            observeWeights(studentId),
             observeWorkTypeWeights(),
         ) { list, overrides, typeWeights ->
             list.map { it.toDomain().applyWeights(overrides, typeWeights) }
@@ -572,7 +591,7 @@ class DiaryRepositoryImpl(
     ): Flow<List<Grade>> =
         combine(
             database.gradeDao().observeGradesForSubject(studentId, subjectId, periodId),
-            observeGradeWeightOverrides(),
+            observeWeights(studentId),
             observeWorkTypeWeights(),
         ) { list, overrides, typeWeights ->
             list.map { it.toDomain().applyWeights(overrides, typeWeights) }
@@ -586,7 +605,7 @@ class DiaryRepositoryImpl(
     ): Flow<List<Grade>> =
         combine(
             database.gradeDao().observeGradesForSubjectInRange(studentId, subjectId, from.toEpochDay(), to.toEpochDay()),
-            observeGradeWeightOverrides(),
+            observeWeights(studentId),
             observeWorkTypeWeights(),
         ) { list, overrides, typeWeights ->
             list.map { it.toDomain().applyWeights(overrides, typeWeights) }
@@ -601,7 +620,7 @@ class DiaryRepositoryImpl(
             .map { list -> list.map { it.toDomain() } }
 
     override fun observeAllHomework(studentId: String): Flow<List<Homework>> =
-        homeworkRepository.observeAllHomework(studentId)
+        observeOwned(studentId, emptyList(), homeworkRepository::observeAllHomework)
 
     override fun observeSubjects(studentId: String): Flow<List<SubjectOption>> =
         database.lessonDao().observeSubjects(studentId)
@@ -627,10 +646,10 @@ class DiaryRepositoryImpl(
         observeLessonsInRange(studentId, from, to).firstOrNull().orEmpty()
 
     override suspend fun getHomeworksForDate(studentId: String, date: LocalDate): List<Homework> =
-        homeworkRepository.getHomeworksForDate(studentId, date)
+        getSession()?.owner(studentId)?.let { homeworkRepository.getHomeworksForDate(it, date) }.orEmpty()
 
     override suspend fun getNotesWithReminders(): List<LessonNoteEntity> =
-        notesRepository.getNotesWithReminders()
+        getSession()?.owner(null)?.let { notesRepository.getNotesWithReminders(it) }.orEmpty()
 
     override suspend fun authenticate(session: SessionCredentials): DiaryResult<List<Student>> {
         val provider = portalRegistry.get(session.resolvedProviderId)
@@ -954,11 +973,16 @@ class DiaryRepositoryImpl(
     }
 
     override suspend fun markScheduleChangesRead(studentId: String) {
-        userDatabase.scheduleChangeDao().markAllRead(studentId)
+        val owner = requireOwner(studentId)
+        userDatabase.scheduleChangeDao().markAllRead(owner.portalId, owner.studentId)
     }
 
-    override suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean) =
-        homeworkRepository.toggleCompleted(homeworkId, isCompleted)
+    override suspend fun toggleHomeworkCompleted(
+        homeworkId: String, isCompleted: Boolean, homeworkKind: String, studentId: String?,
+    ) {
+        val owner = getSession()?.owner(studentId) ?: return
+        homeworkRepository.toggleCompleted(owner, homeworkId, isCompleted, homeworkKind)
+    }
 
     override suspend fun setGradeWeightOverride(gradeId: String, weight: Double) =
         setGradeWeightOverrides(setOf(gradeId), weight)
@@ -966,28 +990,45 @@ class DiaryRepositoryImpl(
     override suspend fun setGradeWeightOverrides(gradeIds: Set<String>, weight: Double) {
         val safeWeight = weight.coerceIn(0.5, 5.0)
         val now = System.currentTimeMillis()
-        userDatabase.gradeWeightDao().upsertAll(gradeIds.map { GradeWeightOverrideEntity(it, safeWeight, now) })
+        val owner = requireOwner()
+        val grades = database.gradeDao().observeAllGrades(owner.studentId).first().associateBy { it.id }
+        val dao = userDatabase.gradeWeightDao()
+        val previous = dao.getAll(owner.portalId, owner.studentId).associateBy { it.gradeId }
+        dao.upsertAll(gradeIds.map { id ->
+            val grade = grades[id]
+            val old = previous[id]
+            GradeWeightOverrideEntity(
+                gradeId = id,
+                weight = safeWeight,
+                updatedAtEpochMillis = now,
+                portalId = owner.portalId,
+                studentId = owner.studentId,
+                dateEpochDay = grade?.dateEpochDay ?: old?.dateEpochDay,
+                subjectId = grade?.subjectId ?: old?.subjectId,
+                subjectName = grade?.subjectName ?: old?.subjectName,
+            )
+        })
     }
 
     override suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long?) =
-        notesRepository.saveLessonNote(lessonId, text, reminderAtEpochMillis)
+        notesRepository.saveLessonNote(requireOwner(), lessonId, text, reminderAtEpochMillis)
 
     override suspend fun saveDayNote(studentId: String, date: LocalDate, text: String) =
-        notesRepository.saveDayNote(studentId, date.toEpochDay(), text)
+        notesRepository.saveDayNote(requireOwner(studentId), date.toEpochDay(), text)
 
     override suspend fun saveGradeNote(gradeId: String, text: String) =
-        notesRepository.saveGradeNote(gradeId, text)
+        notesRepository.saveGradeNote(requireOwner(), gradeId, text)
 
     override suspend fun getLessonNotesForStudent(studentId: String): Map<String, LessonNoteEntity> {
-        val lessonIds = database.lessonDao().getLessonIds(studentId).toSet()
-        return userDatabase.lessonNoteDao().getAll().filter { it.lessonId in lessonIds }.associateBy { it.lessonId }
+        val owner = getSession()?.owner(studentId) ?: return emptyMap()
+        return userDatabase.lessonNoteDao().getAll(owner.portalId, owner.studentId).associateBy { it.lessonId }
     }
 
     override suspend fun importLessonNotes(notes: List<LessonNoteEntity>): Int {
-        val studentId = getSession()?.selectedStudentId ?: return 0
-        val lessonIds = database.lessonDao().getLessonIds(studentId).toSet()
+        val owner = getSession()?.owner(null) ?: return 0
+        val lessonIds = database.lessonDao().getLessonIds(owner.studentId).toSet()
         val owned = notes.filter { it.lessonId in lessonIds }
-        return notesRepository.importLessonNotes(owned)
+        return notesRepository.importLessonNotes(owner, owned)
     }
 
     override suspend fun addPersonalAttachment(
@@ -995,38 +1036,42 @@ class DiaryRepositoryImpl(
         ownerId: String,
         localPath: String,
         displayName: String,
-    ) = attachmentsRepository.add(ownerKind, ownerId, localPath, displayName)
+    ) = attachmentsRepository.add(requireOwner(), ownerKind, ownerId, localPath, displayName)
 
     override suspend fun restorePersonalAttachment(entity: PersonalAttachmentEntity) =
         attachmentsRepository.restore(entity)
 
     override suspend fun getAttachmentsForOwner(ownerKind: String, ownerId: String): List<PersonalAttachmentEntity> =
-        attachmentsRepository.getForOwner(ownerKind, ownerId)
+        getSession()?.owner(null)?.let { attachmentsRepository.getForOwner(it, ownerKind, ownerId) }.orEmpty()
 
     override suspend fun deletePersonalAttachment(id: String) =
-        attachmentsRepository.delete(id)
+        attachmentsRepository.delete(requireOwner(), id)
+
+    override suspend fun referencedPhotoPaths(): Set<String> =
+        userDatabase.personalAttachmentDao().getReferencedPaths().toSet()
 
     override suspend fun pruneMissingAttachments(): Int =
-        attachmentsRepository.pruneMissingFiles()
+        getSession()?.owner(null)?.let { attachmentsRepository.pruneMissingFiles(it) } ?: 0
 
     override suspend fun setBellProfileForDate(date: LocalDate, profileId: String?, studentId: String?) {
-        val sid = studentId ?: getSession()?.selectedStudentId.orEmpty()
+        val owner = requireOwner(studentId)
         if (profileId.isNullOrBlank()) {
-            userDatabase.bellProfileDateDao().deleteForStudent(sid, date.toEpochDay())
+            userDatabase.bellProfileDateDao().deleteForStudent(owner.portalId, owner.studentId, date.toEpochDay())
         } else {
-            userDatabase.bellProfileDateDao().upsert(BellProfileDateEntity(date.toEpochDay(), profileId, sid))
+            userDatabase.bellProfileDateDao().upsert(BellProfileDateEntity(date.toEpochDay(), profileId, owner.portalId, owner.studentId, System.currentTimeMillis()))
         }
     }
 
     override suspend fun movePersonalHomeworkToDate(homeworkId: String, newDate: LocalDate) =
-        homeworkRepository.movePersonalToDate(homeworkId, newDate)
+        homeworkRepository.movePersonalToDate(requireOwner(), homeworkId, newDate)
 
     override suspend fun buildDiagnosticReport(studentId: String?): String {
         val meta = aggregateSyncMeta(database.syncMetaDao().getAll(), studentId)
-        val overrides = userDatabase.gradeWeightDao().getAll().size
-        val notes = userDatabase.lessonNoteDao().getAll().size
-        val dayNotes = userDatabase.dayNoteDao().getAll().size
-        val gradeNotes = userDatabase.gradeNoteDao().getAll().size
+        val owner = getSession()?.owner(studentId)
+        val overrides = owner?.let { userDatabase.gradeWeightDao().getAll(it.portalId, it.studentId).size } ?: 0
+        val notes = owner?.let { userDatabase.lessonNoteDao().getAll(it.portalId, it.studentId).size } ?: 0
+        val dayNotes = owner?.let { userDatabase.dayNoteDao().getAll(it.portalId, it.studentId).size } ?: 0
+        val gradeNotes = owner?.let { userDatabase.gradeNoteDao().getAll(it.portalId, it.studentId).size } ?: 0
         val prefs = preferencesStore.getPreferences()
         val portal = activePortalDescriptor()
         val periodsCount = studentId?.let { database.periodDao().getPeriods(it).size } ?: 0
@@ -1037,7 +1082,7 @@ class DiaryRepositoryImpl(
         return buildString {
             appendLine("Гранит — диагностический отчёт")
             appendLine("Портал: ${portal.shortName} (${portal.id})")
-            appendLine("БД кэша / пользователя: v1 / v1 (разделены)")
+            appendLine("БД кэша / пользователя: v1 / v2 (разделены)")
             appendLine("Расширенный режим: ${if (prefs.advancedModeEnabled) "вкл" else "выкл"}")
             appendLine("Периоды (включая каникулы): $periodsCount")
             appendLine("Оценки: $gradesCount")
@@ -1073,7 +1118,7 @@ class DiaryRepositoryImpl(
     }
 
     override suspend fun loadSearchIndex(studentId: String): DiarySearchIndex =
-        DiarySearchEngine.load(database, userDatabase, studentId)
+        DiarySearchEngine.load(database, userDatabase, studentId, requireOwner(studentId).portalId)
 
     private fun Grade.applyWeights(
         overrides: Map<String, Double>,
@@ -1099,16 +1144,17 @@ class DiaryRepositoryImpl(
         isHighPriority: Boolean,
         seriesId: String?,
     ) = homeworkRepository.addPersonal(
-        studentId, subjectId, subjectName, date, text, existingId, isInProgress, isHighPriority, seriesId,
+        requireOwner(studentId), subjectId, subjectName, date, text, existingId, isInProgress, isHighPriority, seriesId,
     )
 
     override suspend fun addPersonalHomeworkSeries(
         studentId: String, subjectId: String, subjectName: String, dates: List<LocalDate>, text: String,
     ) {
+        val owner = requireOwner(studentId)
         val seriesId = if (dates.size > 1) "series-${UUID.randomUUID()}" else null
         userDatabase.withTransaction {
             dates.forEach { date ->
-                homeworkRepository.addPersonal(studentId, subjectId, subjectName, date, text, seriesId = seriesId)
+                homeworkRepository.addPersonal(owner, subjectId, subjectName, date, text, seriesId = seriesId)
             }
         }
     }
@@ -1118,16 +1164,16 @@ class DiaryRepositoryImpl(
         homework: Homework,
         isInProgress: Boolean,
         isHighPriority: Boolean,
-    ) = homeworkRepository.updatePersonalStatus(studentId, homework, isInProgress, isHighPriority)
+    ) = homeworkRepository.updatePersonalStatus(requireOwner(studentId), homework, isInProgress, isHighPriority)
 
     override suspend fun deletePersonalHomework(homeworkId: String) =
-        homeworkRepository.deletePersonal(homeworkId)
+        homeworkRepository.deletePersonal(requireOwner(), homeworkId)
 
     override suspend fun restorePersonalHomework(snapshot: DeletedHomework) =
         homeworkRepository.restorePersonal(snapshot)
 
     override suspend fun deletePersonalHomeworkSeries(seriesId: String): DeletedSeries =
-        homeworkRepository.deletePersonalSeries(seriesId)
+        homeworkRepository.deletePersonalSeries(requireOwner(), seriesId)
 
     private suspend fun isFresh(key: String, ttlMillis: Long): Boolean {
         val meta = database.syncMetaDao().getMeta(key) ?: return false
