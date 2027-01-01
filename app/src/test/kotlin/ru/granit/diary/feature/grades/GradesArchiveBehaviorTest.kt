@@ -10,17 +10,17 @@ import ru.granit.diary.core.model.entity.FinalGrade
 class GradesArchiveBehaviorTest {
 
     @Test
-    fun `deduplicates year exam and final grades per normalized subject name`() {
+    fun `deduplicates grades for one subject and matches missing ids by normalized name`() {
         val finals = listOf(
             FinalGrade("alg", "Алгебра", "arch_2025_year", 4, "4", LocalDate.of(2026, 5, 25), "3011", "Годовая"),
-            FinalGrade("alg_2", "алгебра", "arch_2025_year", 5, "5", LocalDate.of(2026, 6, 10), "3012", "Экзамен"),
-            FinalGrade("alg_3", "АЛГЕБРА ", "arch_2025_year", 5, "5", LocalDate.of(2026, 6, 15), "3013", "Итоговая"),
-            FinalGrade("alg_dup", "Алгебра", "arch_2025_year", 4, "4", null, "3011", "Годовая"),
+            FinalGrade("alg", "алгебра", "arch_2025_year", 5, "5", LocalDate.of(2026, 6, 10), "3012", "Экзамен"),
+            FinalGrade("", "АЛГЕБРА ", "arch_2025_year", 5, "5", LocalDate.of(2026, 6, 15), "3013", "Итоговая"),
+            FinalGrade("", "Алгебра", "arch_2025_year", 4, "4", null, "3011", "Годовая"),
         )
         val rows = ArchiveGradesCalculator.buildArchiveRows(finals)
         assertEquals(1, rows.size)
         assertEquals(listOf("3011", "3012", "3013"), rows.first().finals.map { it.estimateTypeCode })
-        assertEquals(4, rows.first().finals[0].value)
+        assertEquals(finals.first(), rows.first().finals.first())
     }
 
     @Test
