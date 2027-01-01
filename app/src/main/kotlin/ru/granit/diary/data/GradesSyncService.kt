@@ -37,9 +37,12 @@ internal class GradesSyncService(
             return SyncGradesResult(error = null, newGrades = emptyList(), skippedAsFresh = true)
         }
         val source = provider.remoteSource
+        val from = period.startDate.toEpochDay()
+        val to = period.endDate.toEpochDay()
+        val initialized = appStateStore.hasLoadedGrades(studentId, from, to)
         val previousIds = if (detectNewGrades) {
             database.gradeDao().getGradeIdsInRange(
-                studentId, period.startDate.toEpochDay(), period.endDate.toEpochDay(),
+                studentId, from, to,
             ).toSet()
         } else {
             emptySet()
@@ -48,26 +51,27 @@ internal class GradesSyncService(
         val result = source.fetchGrades(studentId, period.id, period.startDate, period.endDate)
         return when (result) {
             is DiaryResult.Success -> {
-                val incoming = result.data
+                val incoming = result.data.filter { it.date.toEpochDay() in from..to }
                 val prefs = preferencesStore.getPreferences()
                 val overrides = userDatabase.gradeWeightDao().getAll(provider.descriptor.id, studentId).associate { it.gradeId to it.weight }
                 val weightedIncoming = incoming.map { applyWeights(it, overrides, prefs.workTypeWeights) }
-                val newNumeric = if (detectNewGrades && previousIds.isNotEmpty()) {
+                val newNumeric = if (detectNewGrades && (initialized || previousIds.isNotEmpty())) {
                     weightedIncoming.filter { it.id !in previousIds && it.isNumeric }
                 } else {
                     emptyList()
                 }
-                val newRemarks = if (detectNewGrades && previousIds.isNotEmpty()) {
+                val newRemarks = if (detectNewGrades && (initialized || previousIds.isNotEmpty())) {
                     weightedIncoming.filter { it.id !in previousIds && it.isRemark }
                 } else {
                     emptyList()
                 }
                 database.gradeDao().replaceInRange(
                     studentId = studentId,
-                    fromEpochDay = period.startDate.toEpochDay(),
-                    toEpochDay = period.endDate.toEpochDay(),
+                    fromEpochDay = from,
+                    toEpochDay = to,
                     items = incoming.map { it.toEntity(studentId, fallbackPeriodId = period.id) },
                 )
+                if (!initialized) appStateStore.markGradesLoaded(studentId, from, to)
                 if (provider.descriptor.capabilities.supportsFinalGrades && !period.id.startsWith("arch_")) {
                     val finalsResult = source.fetchFinalGrades(
                         studentId = studentId,

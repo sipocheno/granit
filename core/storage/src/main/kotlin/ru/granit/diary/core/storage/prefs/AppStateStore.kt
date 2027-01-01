@@ -62,6 +62,26 @@ class AppStateStore(private val context: Context) {
         }
     }
 
+    private fun gradesKey(studentId: String) = stringSetPreferencesKey("loaded_grades_$studentId")
+
+    suspend fun hasLoadedGrades(studentId: String, from: Long, to: Long): Boolean =
+        dataStore.data.first()[gradesKey(studentId)].orEmpty().any { range ->
+            val start = range.substringBefore(':').toLongOrNull()
+            val end = range.substringAfter(':').toLongOrNull()
+            start != null && end != null && start <= from && end >= to
+        }
+
+    suspend fun markGradesLoaded(studentId: String, from: Long, to: Long) {
+        val key = gradesKey(studentId)
+        dataStore.edit { it[key] = it[key].orEmpty() + "$from:$to" }
+    }
+
+    suspend fun clearLoadedGrades() {
+        dataStore.edit { prefs ->
+            prefs.asMap().keys.filter { it.name.startsWith("loaded_grades_") }.forEach { prefs.remove(it) }
+        }
+    }
+
     private fun pendingKey(studentId: String) = stringSetPreferencesKey("pending_notifications_$studentId")
 
     suspend fun pendingNotifications(studentId: String): Set<String> =
