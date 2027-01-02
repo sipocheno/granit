@@ -50,9 +50,10 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            val prefs by preferencesStore.preferencesFlow.collectAsStateWithLifecycle(
-                initialValue = SentinelLoadingPrefs,
+            val prefsState by preferencesStore.preferencesFlow.collectAsStateWithLifecycle(
+                initialValue = null,
             )
+            val prefs = prefsState ?: UserPreferences()
             val sessionState by sessionStorage.sessionFlow.collectAsStateWithLifecycle(
                 initialValue = SentinelLoadingSession,
             )
@@ -68,7 +69,7 @@ class MainActivity : ComponentActivity() {
                 val uiScope = rememberCoroutineScope()
                 Surface(modifier = Modifier.fillMaxSize()) {
                     when {
-                        sessionState === SentinelLoadingSession || prefs === SentinelLoadingPrefs -> {
+                        sessionState === SentinelLoadingSession || prefsState == null -> {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center,
@@ -153,5 +154,3 @@ private val SentinelLoadingSession = ru.granit.diary.core.model.contract.Session
     cookies = emptyMap(),
     userAgent = "__loading__",
 )
-
-private val SentinelLoadingPrefs = UserPreferences()

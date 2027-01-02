@@ -51,6 +51,7 @@ fun LessonCard(
     onToggleHomework: (homeworkId: String, completed: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     hasNote: Boolean = false,
+    noteText: String? = null,
     changeBadge: String? = null,
 ) {
     val isCancelled = lesson.isCancelled
@@ -171,7 +172,7 @@ fun LessonCard(
                         }
                     }
 
-                    val importantLabel = if (!isCancelled) ImportantWorkDetector.detectForLesson(lesson) else null
+                    val importantLabel = if (!isCancelled) ImportantWorkDetector.detectForLesson(lesson, noteText) else null
                     if (importantLabel != null || !changeBadge.isNullOrBlank()) {
                         Spacer(Modifier.height(3.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -610,6 +610,7 @@ fun DiaryScreen(
                                             isCurrentLesson = isCurrent,
                                             nowTime = liveNowTime,
                                             hasNote = !state.lessonNotes[lesson.id].isNullOrBlank(),
+                                            noteText = state.lessonNotes[lesson.id],
                                             changeBadge = changeBadge,
                                             onClick = { viewModel.openLessonDetails(lesson) },
                                             onToggleHomework = viewModel::toggleHomework,

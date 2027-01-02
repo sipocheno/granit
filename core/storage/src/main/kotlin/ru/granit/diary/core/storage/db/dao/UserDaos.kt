@@ -62,11 +62,21 @@ abstract class UserHomeworkDao {
     @Query("SELECT * FROM personal_homeworks WHERE $OWNER ORDER BY dateEpochDay ASC, createdAtEpochMillis DESC")
     abstract suspend fun getAllPersonalHomeworks(portalId: String, studentId: String): List<PersonalHomeworkEntity>
 
+    suspend fun upsertPersonalHomework(item: PersonalHomeworkEntity) {
+        UserOwner(item.portalId, item.studentId)
+        replacePersonalHomework(item)
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    abstract suspend fun upsertPersonalHomework(item: PersonalHomeworkEntity)
+    protected abstract suspend fun replacePersonalHomework(item: PersonalHomeworkEntity)
+
+    suspend fun insertPersonalHomework(item: PersonalHomeworkEntity) {
+        UserOwner(item.portalId, item.studentId)
+        insertPersonalHomeworkRaw(item)
+    }
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    abstract suspend fun insertPersonalHomework(item: PersonalHomeworkEntity)
+    protected abstract suspend fun insertPersonalHomeworkRaw(item: PersonalHomeworkEntity)
 
     @Query("SELECT * FROM personal_homeworks WHERE $OWNER AND dateEpochDay = :day ORDER BY createdAtEpochMillis DESC")
     abstract suspend fun getPersonalHomeworksForDate(portalId: String, studentId: String, day: Long): List<PersonalHomeworkEntity>
@@ -101,24 +111,28 @@ abstract class UserHomeworkDao {
 }
 
 @Dao
-interface GradeWeightDao {
+abstract class GradeWeightDao {
     @Query("SELECT * FROM grade_weight_overrides WHERE $OWNER")
-    fun observeAll(portalId: String, studentId: String): Flow<List<GradeWeightOverrideEntity>>
+    abstract fun observeAll(portalId: String, studentId: String): Flow<List<GradeWeightOverrideEntity>>
 
     @Query("SELECT * FROM grade_weight_overrides WHERE $OWNER")
-    suspend fun getAll(portalId: String, studentId: String): List<GradeWeightOverrideEntity>
+    abstract suspend fun getAll(portalId: String, studentId: String): List<GradeWeightOverrideEntity>
+
+    suspend fun upsert(item: GradeWeightOverrideEntity) = upsertAll(listOf(item))
+
+    suspend fun upsertAll(items: List<GradeWeightOverrideEntity>) {
+        items.forEach { UserOwner(it.portalId, it.studentId) }
+        insertWeights(items)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(item: GradeWeightOverrideEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(items: List<GradeWeightOverrideEntity>)
+    protected abstract suspend fun insertWeights(items: List<GradeWeightOverrideEntity>)
 
     @Query("DELETE FROM grade_weight_overrides WHERE $OWNER AND gradeId = :gradeId")
-    suspend fun delete(portalId: String, studentId: String, gradeId: String)
+    abstract suspend fun delete(portalId: String, studentId: String, gradeId: String)
 
     @Query("DELETE FROM grade_weight_overrides WHERE $OWNER")
-    suspend fun deleteAll(portalId: String, studentId: String)
+    abstract suspend fun deleteAll(portalId: String, studentId: String)
 }
 
 @Dao
@@ -153,115 +167,138 @@ abstract class LessonNoteDao {
 }
 
 @Dao
-interface DayNoteDao {
+abstract class DayNoteDao {
     @Query("SELECT * FROM day_notes WHERE $OWNER")
-    fun observeForStudent(portalId: String, studentId: String): Flow<List<DayNoteEntity>>
+    abstract fun observeForStudent(portalId: String, studentId: String): Flow<List<DayNoteEntity>>
 
     @Query("SELECT * FROM day_notes WHERE $OWNER")
-    suspend fun getAll(portalId: String, studentId: String): List<DayNoteEntity>
+    abstract suspend fun getAll(portalId: String, studentId: String): List<DayNoteEntity>
 
     @Query("SELECT * FROM day_notes WHERE $OWNER")
-    suspend fun getAllForStudent(portalId: String, studentId: String): List<DayNoteEntity>
+    abstract suspend fun getAllForStudent(portalId: String, studentId: String): List<DayNoteEntity>
+
+    suspend fun upsert(item: DayNoteEntity) = upsertAll(listOf(item))
+
+    suspend fun upsertAll(items: List<DayNoteEntity>) {
+        items.forEach { UserOwner(it.portalId, it.studentId) }
+        insertDayNotes(items)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(item: DayNoteEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(items: List<DayNoteEntity>)
+    protected abstract suspend fun insertDayNotes(items: List<DayNoteEntity>)
 
     @Query("DELETE FROM day_notes WHERE $OWNER AND dateEpochDay = :dateEpochDay")
-    suspend fun delete(portalId: String, studentId: String, dateEpochDay: Long)
+    abstract suspend fun delete(portalId: String, studentId: String, dateEpochDay: Long)
 }
 
 @Dao
-interface GradeNoteDao {
+abstract class GradeNoteDao {
     @Query("SELECT * FROM grade_notes WHERE $OWNER")
-    fun observeAll(portalId: String, studentId: String): Flow<List<GradeNoteEntity>>
+    abstract fun observeAll(portalId: String, studentId: String): Flow<List<GradeNoteEntity>>
 
     @Query("SELECT * FROM grade_notes WHERE $OWNER AND gradeId = :gradeId")
-    suspend fun getForGrade(portalId: String, studentId: String, gradeId: String): GradeNoteEntity?
+    abstract suspend fun getForGrade(portalId: String, studentId: String, gradeId: String): GradeNoteEntity?
 
     @Query("SELECT * FROM grade_notes WHERE $OWNER")
-    suspend fun getAll(portalId: String, studentId: String): List<GradeNoteEntity>
+    abstract suspend fun getAll(portalId: String, studentId: String): List<GradeNoteEntity>
+
+    suspend fun upsert(item: GradeNoteEntity) = upsertAll(listOf(item))
+
+    suspend fun upsertAll(items: List<GradeNoteEntity>) {
+        items.forEach { UserOwner(it.portalId, it.studentId) }
+        insertGradeNotes(items)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(item: GradeNoteEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(items: List<GradeNoteEntity>)
+    protected abstract suspend fun insertGradeNotes(items: List<GradeNoteEntity>)
 
     @Query("DELETE FROM grade_notes WHERE $OWNER AND gradeId = :gradeId")
-    suspend fun delete(portalId: String, studentId: String, gradeId: String)
+    abstract suspend fun delete(portalId: String, studentId: String, gradeId: String)
 }
 
 @Dao
-interface PersonalAttachmentDao {
+abstract class PersonalAttachmentDao {
     @Query(
         "SELECT * FROM personal_attachments " +
             "WHERE $OWNER AND ownerKind = :ownerKind AND ownerId = :ownerId " +
             "ORDER BY createdAtEpochMillis ASC",
     )
-    fun observeForOwner(portalId: String, studentId: String, ownerKind: String, ownerId: String): Flow<List<PersonalAttachmentEntity>>
+    abstract fun observeForOwner(portalId: String, studentId: String, ownerKind: String, ownerId: String): Flow<List<PersonalAttachmentEntity>>
 
     // Только для защиты файлов от удаления, включая вложения с неизвестным владельцем.
     @Query("SELECT localPath FROM personal_attachments")
-    suspend fun getReferencedPaths(): List<String>
+    abstract suspend fun getReferencedPaths(): List<String>
 
     @Query("SELECT * FROM personal_attachments WHERE $OWNER")
-    suspend fun getAll(portalId: String, studentId: String): List<PersonalAttachmentEntity>
+    abstract suspend fun getAll(portalId: String, studentId: String): List<PersonalAttachmentEntity>
 
     @Query("SELECT * FROM personal_attachments WHERE $OWNER")
-    fun observeAll(portalId: String, studentId: String): Flow<List<PersonalAttachmentEntity>>
+    abstract fun observeAll(portalId: String, studentId: String): Flow<List<PersonalAttachmentEntity>>
+
+    suspend fun upsert(item: PersonalAttachmentEntity) {
+        UserOwner(item.portalId, item.studentId)
+        insertAttachment(item)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(item: PersonalAttachmentEntity)
+    protected abstract suspend fun insertAttachment(item: PersonalAttachmentEntity)
 
     @Query("DELETE FROM personal_attachments WHERE $OWNER AND id = :id")
-    suspend fun delete(portalId: String, studentId: String, id: String)
+    abstract suspend fun delete(portalId: String, studentId: String, id: String)
 
     @Query(
         "SELECT * FROM personal_attachments " +
             "WHERE $OWNER AND ownerKind = :ownerKind AND ownerId = :ownerId " +
             "ORDER BY createdAtEpochMillis ASC",
     )
-    suspend fun getForOwner(portalId: String, studentId: String, ownerKind: String, ownerId: String): List<PersonalAttachmentEntity>
+    abstract suspend fun getForOwner(portalId: String, studentId: String, ownerKind: String, ownerId: String): List<PersonalAttachmentEntity>
 
     @Query("DELETE FROM personal_attachments WHERE $OWNER AND ownerKind = :ownerKind AND ownerId = :ownerId")
-    suspend fun deleteForOwner(portalId: String, studentId: String, ownerKind: String, ownerId: String)
+    abstract suspend fun deleteForOwner(portalId: String, studentId: String, ownerKind: String, ownerId: String)
 }
 
 @Dao
-interface ScheduleChangeDao {
+abstract class ScheduleChangeDao {
     @Query("SELECT * FROM schedule_changes WHERE $OWNER ORDER BY detectedAtEpochMillis DESC LIMIT 100")
-    fun observeChanges(portalId: String, studentId: String): Flow<List<ScheduleChangeEntity>>
+    abstract fun observeChanges(portalId: String, studentId: String): Flow<List<ScheduleChangeEntity>>
 
     @Query("SELECT COUNT(*) FROM schedule_changes WHERE $OWNER AND isRead = 0")
-    fun observeUnreadCount(portalId: String, studentId: String): Flow<Int>
+    abstract fun observeUnreadCount(portalId: String, studentId: String): Flow<Int>
+
+    suspend fun insertAll(items: List<ScheduleChangeEntity>) {
+        items.forEach { UserOwner(it.portalId, it.studentId) }
+        insertChanges(items)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(items: List<ScheduleChangeEntity>)
+    protected abstract suspend fun insertChanges(items: List<ScheduleChangeEntity>)
 
     @Query("UPDATE schedule_changes SET isRead = 1 WHERE $OWNER AND isRead = 0")
-    suspend fun markAllRead(portalId: String, studentId: String)
+    abstract suspend fun markAllRead(portalId: String, studentId: String)
 
     @Query("DELETE FROM schedule_changes WHERE $OWNER AND detectedAtEpochMillis < :olderThanMillis")
-    suspend fun deleteOlderThan(portalId: String, studentId: String, olderThanMillis: Long)
+    abstract suspend fun deleteOlderThan(portalId: String, studentId: String, olderThanMillis: Long)
 }
 
 @Dao
-interface BellProfileDateDao {
+abstract class BellProfileDateDao {
     @Query("SELECT * FROM bell_profile_dates WHERE $OWNER ORDER BY dateEpochDay ASC")
-    fun observeForStudent(portalId: String, studentId: String): Flow<List<BellProfileDateEntity>>
+    abstract fun observeForStudent(portalId: String, studentId: String): Flow<List<BellProfileDateEntity>>
 
     @Query("SELECT * FROM bell_profile_dates WHERE $OWNER ORDER BY dateEpochDay ASC")
-    suspend fun getForStudent(portalId: String, studentId: String): List<BellProfileDateEntity>
+    abstract suspend fun getForStudent(portalId: String, studentId: String): List<BellProfileDateEntity>
+
+    suspend fun upsert(item: BellProfileDateEntity) {
+        UserOwner(item.portalId, item.studentId)
+        insertBellProfileDate(item)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(item: BellProfileDateEntity)
+    protected abstract suspend fun insertBellProfileDate(item: BellProfileDateEntity)
 
     @Query("DELETE FROM bell_profile_dates WHERE $OWNER AND dateEpochDay = :dateEpochDay")
-    suspend fun deleteForStudent(portalId: String, studentId: String, dateEpochDay: Long)
+    abstract suspend fun deleteForStudent(portalId: String, studentId: String, dateEpochDay: Long)
 
     @Query("DELETE FROM bell_profile_dates WHERE $OWNER AND dateEpochDay = :dateEpochDay")
-    suspend fun delete(portalId: String, studentId: String, dateEpochDay: Long)
+    abstract suspend fun delete(portalId: String, studentId: String, dateEpochDay: Long)
 }
