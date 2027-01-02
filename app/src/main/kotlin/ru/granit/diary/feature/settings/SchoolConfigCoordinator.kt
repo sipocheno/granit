@@ -57,12 +57,7 @@ internal class SchoolConfigCoordinator(
             if (cfg.roundingThreshold.isFinite()) {
                 preferencesStore.setRoundingThreshold(cfg.roundingThreshold)
             }
-            preferencesStore.resetWorkTypeWeights()
-            cfg.workTypeWeights.forEach { (k, v) ->
-                if (v.isFinite() && v > 0.0) {
-                    preferencesStore.setWorkTypeWeight(k, v)
-                }
-            }
+            preferencesStore.replaceWorkTypeWeights(cfg.workTypeWeights, useDefaults = true)
             if (cfg.bellProfiles.isNotEmpty()) {
                 preferencesStore.saveBellProfiles(cfg.bellProfiles)
             }

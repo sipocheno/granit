@@ -131,4 +131,29 @@ class AnalyticsCalculatorTest {
         assertEquals(50.0, report.attendancePercent)
         assertEquals(2, report.absencesCount)
     }
+
+    @Test
+    fun `picks highest-priority final grade once per subject`() {
+        val date = LocalDate.of(2026, 5, 28)
+        val grades = listOf(
+            Grade("g1", "s1", "Алгебра", null, date, 4, "4"),
+        )
+        val finals = listOf(
+            FinalGrade("s1", "Алгебра", "arch_2025_year", 3, "3", estimateTypeCode = "3011"),
+            FinalGrade("s1", "Алгебра", "arch_2025_year", 4, "4", estimateTypeCode = "3012"),
+            FinalGrade("s1", "Алгебра", "arch_2025_year", 5, "5", estimateTypeCode = "3013"),
+        )
+        val report = AnalyticsCalculator.compute(
+            grades = grades,
+            finalGrades = finals,
+            lessons = emptyList(),
+            homeworks = emptyList(),
+            teachersCount = 0,
+        )
+        assertEquals(5, report.bestSubjects.single().officialFinal)
+        val summary = assertNotNull(report.finalSummary)
+        assertEquals(1, summary.distribution.total)
+        assertEquals(1, summary.distribution.count5)
+        assertEquals(1, summary.higherThanProjected)
+    }
 }

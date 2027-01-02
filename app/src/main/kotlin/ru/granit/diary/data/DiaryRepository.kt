@@ -995,11 +995,16 @@ class DiaryRepositoryImpl internal constructor(
         setGradeWeightOverrides(setOf(gradeId), weight)
 
     override suspend fun setGradeWeightOverrides(gradeIds: Set<String>, weight: Double) {
+        if (gradeIds.isEmpty()) return
+        val owner = requireOwner()
+        val dao = userDatabase.gradeWeightDao()
+        if (!weight.isFinite() || weight <= 0.0) {
+            gradeIds.forEach { id -> dao.delete(owner.portalId, owner.studentId, id) }
+            return
+        }
         val safeWeight = weight.coerceIn(0.5, 5.0)
         val now = System.currentTimeMillis()
-        val owner = requireOwner()
         val grades = database.gradeDao().observeAllGrades(owner.studentId).first().associateBy { it.id }
-        val dao = userDatabase.gradeWeightDao()
         val previous = dao.getAll(owner.portalId, owner.studentId).associateBy { it.gradeId }
         dao.upsertAll(gradeIds.map { id ->
             val grade = grades[id]

@@ -8,6 +8,7 @@ import ru.granit.diary.core.model.entity.FinalGrade
 import ru.granit.diary.core.model.entity.Grade
 import ru.granit.diary.core.model.entity.Homework
 import ru.granit.diary.core.model.entity.Lesson
+import ru.granit.diary.core.model.entity.certificatePriority
 
 /**
  * Вспомогательные расчёты детализированных срезов аналитики (предметы, время, ДЗ, рычаги роста).
@@ -29,14 +30,24 @@ internal object AnalyticsDetailsCalculator {
         return running to bestStreak
     }
 
+    private fun bestFinalPerSubject(
+        finalGrades: List<FinalGrade>,
+        keySelector: (FinalGrade) -> String,
+    ): Map<String, FinalGrade> = finalGrades
+        .groupBy(keySelector)
+        .mapValues { (_, list) ->
+            list.filter { it.value != null }.minByOrNull { it.certificatePriority }
+                ?: list.minBy { it.certificatePriority }
+        }
+
     fun computeSubjectStats(
         grades: List<Grade>,
         finalGrades: List<FinalGrade>,
         roundingThreshold: Double,
         offset: Double,
     ): List<SubjectAnalytics> {
-        val finalBySubjectId = finalGrades.associateBy { it.subjectId }
-        val finalByName = finalGrades.associateBy { it.subjectName.lowercase(RU_LOCALE) }
+        val finalBySubjectId = bestFinalPerSubject(finalGrades) { it.subjectId }
+        val finalByName = bestFinalPerSubject(finalGrades) { it.subjectName.lowercase(RU_LOCALE) }
         return grades
             .groupBy { it.subjectId }
             .map { (subjectId, list) ->
@@ -134,7 +145,10 @@ internal object AnalyticsDetailsCalculator {
         var lower = 0
         val statsById = subjectStats.associateBy { it.subjectId }
         val statsByName = subjectStats.associateBy { it.subjectName.lowercase(RU_LOCALE) }
-        for (fg in finalGrades) {
+        val bestFinals = bestFinalPerSubject(finalGrades) {
+            it.subjectId.ifBlank { it.subjectName.lowercase(RU_LOCALE) }
+        }.values
+        for (fg in bestFinals) {
             val v = fg.value ?: continue
             when (v) {
                 5 -> c5++

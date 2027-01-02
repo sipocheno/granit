@@ -66,8 +66,9 @@ object GradeCalculator {
      * в дробное смещение в диапазоне 0.40..0.95.
      */
     fun normalizeOffset(threshold: Double): Double {
+        if (!threshold.isFinite()) return 0.50
         val raw = if (threshold >= 1.0) threshold - floor(threshold) else threshold
-        return raw.coerceIn(0.40, 0.95)
+        return if (raw.isFinite()) raw.coerceIn(0.40, 0.95) else 0.50
     }
 
     /**

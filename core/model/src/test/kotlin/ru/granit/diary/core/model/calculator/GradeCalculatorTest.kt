@@ -172,4 +172,11 @@ class GradeCalculatorTest {
         assertEquals(3, GradeCalculator.projectFinalGrade(2.40, roundingThreshold = 4.40))
         assertEquals(2, GradeCalculator.projectFinalGrade(2.39, roundingThreshold = 4.40))
     }
+
+    @Test
+    fun `non-finite rounding thresholds fall back to 0_50`() {
+        assertEquals(0.50, GradeCalculator.normalizeOffset(Double.NaN), 1e-9)
+        assertEquals(0.50, GradeCalculator.normalizeOffset(Double.POSITIVE_INFINITY), 1e-9)
+        assertEquals(0.50, GradeCalculator.normalizeOffset(Double.NEGATIVE_INFINITY), 1e-9)
+    }
 }

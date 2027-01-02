@@ -164,7 +164,7 @@ class UserPreferencesStore(private val context: Context) {
                         .getOrNull()
                 }
                 ?: GradeColorScheme.CLASSIC,
-            roundingThreshold = (prefs[KEY_ROUNDING_THRESHOLD] ?: 4.50).coerceIn(4.40, 4.85),
+            roundingThreshold = sanitizeRoundingThreshold(prefs[KEY_ROUNDING_THRESHOLD]),
             weekDays = if (prefs[KEY_WEEK_DAYS] == 6) 6 else 5,
             showSunday = prefs[KEY_SHOW_SUNDAY] ?: false,
             autoSwitchTomorrowMinutes = (prefs[KEY_AUTO_SWITCH_MINUTES] ?: (17 * 60)).coerceIn(0, 1439),
@@ -192,13 +192,7 @@ class UserPreferencesStore(private val context: Context) {
             useDefaultTypeWeights = prefs[KEY_USE_DEFAULT_TYPE_WEIGHTS] ?: true,
             subjectTargets = subjectTargets,
             advancedModeEnabled = prefs[KEY_ADVANCED_MODE] ?: false,
-            hiddenTabs = prefs[KEY_HIDDEN_TABS]
-                ?.let { raw ->
-                    runCatching { prefsJson.decodeFromString<Set<String>>(raw) }
-                        .onFailure { ParseDiagnostics.report("UserPreferencesStore", "hiddenTabs", it) }
-                        .getOrNull()
-                }
-                ?: emptySet(),
+            hiddenTabs = decodeHiddenTabs(prefs[KEY_HIDDEN_TABS]),
             launcherIconPreset = prefs[KEY_LAUNCHER_ICON_PRESET] ?: "classic",
             customBellsEnabled = prefs[KEY_CUSTOM_BELLS_ENABLED] ?: false,
             customBells = customBells,
@@ -214,6 +208,16 @@ class UserPreferencesStore(private val context: Context) {
             onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
         )
     }
+
+    private fun decodeHiddenTabs(raw: String?): Set<String> =
+        raw?.let {
+            runCatching { prefsJson.decodeFromString<Set<String>>(it) }
+                .onFailure { e -> ParseDiagnostics.report("UserPreferencesStore", "hiddenTabs", e) }
+                .getOrNull()
+        }.orEmpty()
+
+    private fun sanitizeRoundingThreshold(value: Double?): Double =
+        value?.takeIf { it.isFinite() }?.coerceIn(4.40, 4.85) ?: 4.50
 
     private inline fun <reified V> decodeMap(raw: String?, field: String = "map"): Map<String, V> =
         raw?.let {
@@ -262,7 +266,7 @@ class UserPreferencesStore(private val context: Context) {
     }
 
     suspend fun setRoundingThreshold(threshold: Double) {
-        dataStore.edit { it[KEY_ROUNDING_THRESHOLD] = threshold.coerceIn(4.40, 4.85) }
+        dataStore.edit { it[KEY_ROUNDING_THRESHOLD] = sanitizeRoundingThreshold(threshold) }
     }
 
     suspend fun setWeekDays(days: Int) {
@@ -452,12 +456,32 @@ class UserPreferencesStore(private val context: Context) {
         if (key.isEmpty()) return
         dataStore.edit { prefs ->
             val current = decodeMap<Double>(prefs[KEY_WORK_TYPE_WEIGHTS]).toMutableMap()
-            if (weight == null || weight <= 0.0) {
+            if (weight == null || !weight.isFinite() || weight <= 0.0) {
                 current.remove(key)
             } else {
                 current[key] = weight.coerceIn(0.5, 5.0)
             }
             prefs[KEY_WORK_TYPE_WEIGHTS] = prefsJson.encodeToString(current)
+        }
+    }
+
+    suspend fun replaceWorkTypeWeights(
+        weights: Map<String, Double>,
+        useDefaults: Boolean = true,
+    ) {
+        val sanitized = linkedMapOf<String, Double>()
+        for ((rawKey, value) in weights) {
+            val key = WorkTypeWeights.normalize(rawKey)
+            if (key.isEmpty() || !value.isFinite() || value <= 0.0) continue
+            sanitized[key] = value.coerceIn(0.5, 5.0)
+        }
+        dataStore.edit { prefs ->
+            if (sanitized.isEmpty()) {
+                prefs.remove(KEY_WORK_TYPE_WEIGHTS)
+            } else {
+                prefs[KEY_WORK_TYPE_WEIGHTS] = prefsJson.encodeToString(sanitized)
+            }
+            prefs[KEY_USE_DEFAULT_TYPE_WEIGHTS] = useDefaults
         }
     }
 
@@ -476,7 +500,7 @@ class UserPreferencesStore(private val context: Context) {
 
     suspend fun toggleHiddenTab(tabName: String) {
         dataStore.edit { prefs ->
-            val current = prefs[KEY_HIDDEN_TABS]?.let { prefsJson.decodeFromString<Set<String>>(it) }.orEmpty()
+            val current = decodeHiddenTabs(prefs[KEY_HIDDEN_TABS])
             val updated = if (tabName in current) current - tabName else current + tabName
             prefs[KEY_HIDDEN_TABS] = prefsJson.encodeToString(updated)
         }
