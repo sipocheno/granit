@@ -1,10 +1,13 @@
 package ru.granit.diary.provider.spb.mapper
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import ru.granit.diary.core.model.contract.ParseDiagnostics
+import ru.granit.diary.provider.spb.session.SpbSessionConfig
 
 /**
  * Парсинг дат, времени и дефолтного расписания звонков для ответов портала СПб.
@@ -29,9 +32,21 @@ internal object SpbDateParser {
             }
     }
 
+    private val OFFSET_SUFFIX = Regex("""(?:Z|[+-]\d{2}:?\d{2})$""", RegexOption.IGNORE_CASE)
+
     fun parseTime(raw: String?): LocalTime? {
         if (raw.isNullOrBlank()) return null
-        val cleaned = raw.trim().replace("T", " ")
+        val trimmed = raw.trim()
+        if (OFFSET_SUFFIX.containsMatchIn(trimmed)) {
+            val isoCandidate = if (' ' in trimmed && 'T' !in trimmed) trimmed.replaceFirst(' ', 'T') else trimmed
+            val offsetTime = runCatching {
+                OffsetDateTime.parse(isoCandidate).atZoneSameInstant(SpbSessionConfig.MOSCOW_ZONE).toLocalTime()
+            }.getOrNull() ?: runCatching {
+                Instant.parse(isoCandidate).atZone(SpbSessionConfig.MOSCOW_ZONE).toLocalTime()
+            }.getOrNull()
+            if (offsetTime != null) return offsetTime
+        }
+        val cleaned = trimmed.replace("T", " ")
         val timePart = if (" " in cleaned) cleaned.substringAfterLast(" ") else cleaned
         val parts = timePart.split(":")
         if (parts.size >= 2) {

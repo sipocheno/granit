@@ -1,9 +1,12 @@
 package ru.granit.diary.provider.spb.session
 
+import java.time.ZoneId
+
 /**
  * Константы и заголовки запросов к порталу dnevnik2.petersburgedu.ru.
  */
 object SpbSessionConfig {
+    val MOSCOW_ZONE: ZoneId = ZoneId.of("Europe/Moscow")
     const val BASE_URL = "https://dnevnik2.petersburgedu.ru"
     const val LOGIN_URL = "$BASE_URL/login"
     const val DEFAULT_USER_AGENT =

@@ -208,7 +208,7 @@ class FakeSpbRemoteSource(
         studentId: String,
     ): DiaryResult<List<FinalGrade>> {
         pause()
-        val today = LocalDate.now()
+        val today = anchorDate
         val currentYearStart = if (today.monthValue >= 9) today.year else today.year - 1
         val result = mutableListOf<FinalGrade>()
         listOf(currentYearStart - 1, currentYearStart - 2).forEachIndexed { idx, ys ->

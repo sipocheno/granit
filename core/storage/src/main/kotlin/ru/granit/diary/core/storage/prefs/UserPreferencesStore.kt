@@ -522,7 +522,11 @@ class UserPreferencesStore(private val context: Context) {
         if (slots.isEmpty()) return
         val normalized = slots
             .sortedBy { it.number }
-            .map { it.copy(startMinutes = it.startMinutes.coerceIn(0, 1438), endMinutes = it.endMinutes.coerceIn(1, 1439)) }
+            .map {
+                val start = it.startMinutes.coerceIn(0, 1438)
+                val end = it.endMinutes.coerceIn(start + 1, 1439)
+                it.copy(startMinutes = start, endMinutes = end)
+            }
         dataStore.edit { it[KEY_CUSTOM_BELLS] = prefsJson.encodeToString(normalized) }
     }
 

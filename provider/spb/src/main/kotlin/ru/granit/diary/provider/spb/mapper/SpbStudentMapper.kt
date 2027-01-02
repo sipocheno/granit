@@ -115,7 +115,7 @@ internal object SpbStudentMapper {
 
     fun parsePeriodsJson(raw: String): List<Period> {
         val items = SpbJsonHelpers.extractItems(raw)
-        val today = LocalDate.now()
+        val today = LocalDate.now(ru.granit.diary.provider.spb.session.SpbSessionConfig.MOSCOW_ZONE)
         val rawParsed = mutableListOf<Period>()
 
         for (item in items) {

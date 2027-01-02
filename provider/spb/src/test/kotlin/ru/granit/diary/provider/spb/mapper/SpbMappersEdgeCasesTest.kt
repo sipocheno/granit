@@ -1,6 +1,7 @@
 package ru.granit.diary.provider.spb.mapper
 
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -72,5 +73,34 @@ class SpbMappersEdgeCasesTest {
         val parsed = SpbScheduleMapper.parseScheduleJson(raw)
         assertEquals(listOf(1, 1, 2, 1, 2), parsed.map { it.number })
         assertEquals(listOf("Алгебра", "Физика", "История", "Химия", "Биология"), parsed.map { it.subjectName })
+    }
+
+    @Test
+    fun homeworkEncodesUuidAndAlignsTaskIdsAndParsesOffsetTimeInMoscow() {
+        val raw = """
+            {
+              "data": {
+                "items": [
+                  {
+                    "id": 10,
+                    "date": "14.12.2026",
+                    "subject_name": "Физика",
+                    "tasks": [
+                      { "id": 101, "task_name": "§ 1", "files": [{ "uuid": "a/b+c=d", "name": "f.pdf" }] },
+                      { "id": 102, "task_name": "№ 2" }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val fromList = SpbHomeworkMapper.parseHomeworkJson(raw, studentId = "1")
+        val fromLesson = SpbMappers.parseScheduleJson(raw, studentId = "1").single().homework
+        assertEquals(2, fromList.size)
+        assertEquals(fromList.first().id, fromLesson?.id)
+        assertEquals("§ 1\n№ 2", fromLesson?.text)
+        assertTrue(fromLesson?.attachments?.single()?.url?.endsWith("p_uuid=a%2Fb%2Bc%3Dd") == true)
+        assertEquals(LocalTime.of(9, 0), SpbDateParser.parseTime("2026-12-14T06:00:00Z"))
+        assertEquals(LocalTime.of(9, 0), SpbDateParser.parseTime("2026-12-14T06:00:00+00:00"))
     }
 }

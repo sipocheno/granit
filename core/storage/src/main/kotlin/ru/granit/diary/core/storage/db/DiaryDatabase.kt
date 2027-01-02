@@ -99,20 +99,23 @@ private class SelfHealingOpenHelperFactory(
             override val readableDatabase: SupportSQLiteDatabase
                 get() = openWithReset { helper.readableDatabase }
 
-            private fun openWithReset(block: () -> SupportSQLiteDatabase): SupportSQLiteDatabase = try {
-                block()
-            } catch (e: IllegalStateException) {
-                if (e.message?.contains("Room cannot verify the data integrity") == true) {
+            private fun openWithReset(block: () -> SupportSQLiteDatabase): SupportSQLiteDatabase =
+                synchronized(this) {
                     try {
-                        helper.close()
-                    } catch (_: Exception) {
+                        block()
+                    } catch (e: IllegalStateException) {
+                        if (e.message?.contains("Room cannot verify the data integrity") == true) {
+                            try {
+                                helper.close()
+                            } catch (_: Exception) {
+                            }
+                            context.deleteDatabase(dbName)
+                            block()
+                        } else {
+                            throw e
+                        }
                     }
-                    context.deleteDatabase(dbName)
-                    block()
-                } else {
-                    throw e
                 }
-            }
         }
     }
 }

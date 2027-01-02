@@ -208,7 +208,7 @@ interface GradeDao {
     @Query("DELETE FROM final_grades WHERE studentId = :studentId AND periodId = :periodId AND estimateTypeCode NOT IN ('3011', '3012', '5544', '3013')")
     suspend fun deleteFinalForPeriod(studentId: String, periodId: String)
 
-    @Query("DELETE FROM final_grades WHERE studentId = :studentId AND (periodId LIKE 'arch_%' OR estimateTypeCode IN ('3011', '3012', '5544', '3013'))")
+    @Query("DELETE FROM final_grades WHERE studentId = :studentId AND (SUBSTR(periodId, 1, 5) = 'arch_' OR estimateTypeCode IN ('3011', '3012', '5544', '3013'))")
     suspend fun deleteYearlyFinalGrades(studentId: String)
 
     @Transaction

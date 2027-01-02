@@ -75,13 +75,4 @@ internal object SpbJsonHelpers {
 
     fun normalizeRawMark(raw: String, numeric: Int?): String =
         numeric?.toString() ?: raw.trim().lowercase(RU_LOCALE)
-
-    fun inferWeight(workType: String?): Double {
-        val lower = workType?.lowercase(RU_LOCALE).orEmpty()
-        return when {
-            "контрольн" in lower || "итогов" in lower || "экзамен" in lower -> 2.0
-            "лабораторн" in lower || "самостоятельн" in lower || "проверочн" in lower || "диктант" in lower -> 1.5
-            else -> 1.0
-        }
-    }
 }

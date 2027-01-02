@@ -30,6 +30,19 @@ class AcademicCalendarAndBellsTest {
     }
 
     @Test
+    fun `daysUntilPeriodEnd stops before next vacation when period endDate is expanded`() {
+        val periods = listOf(
+            Period("q1", "1 четв.", "1 четверть", PeriodType.QUARTER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 11, 4), isCurrent = true),
+            Period("q2", "2 четв.", "2 четверть", PeriodType.QUARTER, LocalDate.of(2026, 11, 5), LocalDate.of(2026, 12, 30)),
+            Period("v1", "Осенние каникулы", "Осенние каникулы", PeriodType.VACATION, LocalDate.of(2026, 10, 26), LocalDate.of(2026, 11, 4)),
+        )
+        val snap = AcademicCalendarCalculator.compute(periods, today = LocalDate.of(2026, 10, 19))
+        assertNotNull(snap)
+        assertEquals(6, snap.daysUntilPeriodEnd)
+        assertEquals(7, snap.daysUntilVacation)
+    }
+
+    @Test
     fun `applies custom bell schedule when enabled`() {
         val lesson = Lesson(
             id = "l1",

@@ -139,7 +139,7 @@ class AnalyticsViewModel(
             advancedModeEnabled = prefs.advancedModeEnabled,
             roundingThreshold = prefs.roundingThreshold,
             report = report,
-            calendar = AcademicCalendarCalculator.compute(allPeriods),
+            calendar = AcademicCalendarCalculator.compute(allPeriods, today = ru.granit.diary.data.AppClock.today.value),
             isRefreshing = refreshing,
             syncError = syncStatus.lastError,
             lastSyncEpochMillis = syncStatus.lastSuccessEpochMillis,

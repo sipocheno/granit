@@ -3,7 +3,6 @@ package ru.granit.diary.core.storage.prefs
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -142,7 +141,5 @@ class AppStateStore(private val context: Context) {
         val KEY_LAST_SEEN_VERSION = stringPreferencesKey("last_seen_version")
         val KEY_SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
         val KEY_WALLPAPER_STATE = stringPreferencesKey("wallpaper_state_json")
-        @Suppress("unused")
-        val KEY_MARKER = booleanPreferencesKey("migrated_from_sp")
     }
 }

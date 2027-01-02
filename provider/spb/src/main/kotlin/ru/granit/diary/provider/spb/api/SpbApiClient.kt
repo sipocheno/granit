@@ -198,7 +198,7 @@ class SpbApiClient internal constructor(
                 add("p_date_from" to SpbEndpoints.formatDate(from))
                 add("p_date_to" to SpbEndpoints.formatDate(to))
             } else {
-                val today = LocalDate.now()
+                val today = LocalDate.now(SpbSessionConfig.MOSCOW_ZONE)
                 val yearStart = if (today.monthValue >= 9) LocalDate.of(today.year, 9, 1) else LocalDate.of(today.year - 1, 9, 1)
                 add("p_date_from" to SpbEndpoints.formatDate(yearStart))
                 add("p_date_to" to SpbEndpoints.formatDate(today))

@@ -58,14 +58,24 @@ object AcademicCalendarCalculator {
             ?: subYear.firstOrNull { !today.isBefore(it.startDate) && !today.isAfter(it.endDate) }
             ?: subYear.firstOrNull { it.startDate.isAfter(today) }
 
-        val daysUntilPeriodEnd = currentAcademic?.let { p ->
-            ChronoUnit.DAYS.between(today, p.endDate).toInt().coerceAtLeast(0)
-        }
-
         val activeVacation = vacations.firstOrNull { !today.isBefore(it.startDate) && !today.isAfter(it.endDate) }
         val nextVacation = vacations.firstOrNull { it.startDate.isAfter(today) }
         val daysUntilVacation = nextVacation?.let { v ->
             ChronoUnit.DAYS.between(today, v.startDate).toInt().coerceAtLeast(0)
+        }
+
+        val effectivePeriodEnd = currentAcademic?.let { p ->
+            when {
+                activeVacation != null && p.type != PeriodType.YEAR && !activeVacation.endDate.isBefore(p.endDate) ->
+                    activeVacation.startDate.minusDays(1)
+                nextVacation != null && p.type != PeriodType.YEAR &&
+                    !nextVacation.startDate.isBefore(p.startDate) && !nextVacation.startDate.isAfter(p.endDate) ->
+                    nextVacation.startDate.minusDays(1)
+                else -> p.endDate
+            }
+        }
+        val daysUntilPeriodEnd = effectivePeriodEnd?.let { end ->
+            ChronoUnit.DAYS.between(today, end).toInt().coerceAtLeast(0)
         }
 
         return AcademicCalendarSnapshot(

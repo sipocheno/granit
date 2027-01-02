@@ -32,5 +32,8 @@ class FakeSpbRemoteSourceTest {
 
         val homework = source.fetchHomework(students.first().id, monday, monday.plusDays(5)).getOrNull().orEmpty()
         assertTrue(homework.any { it.attachments.isNotEmpty() })
+
+        val yearly = source.fetchYearlyFinalGrades(students.first().id).getOrNull().orEmpty()
+        assertEquals(setOf("arch_2025_year", "arch_2024_year"), yearly.map { it.periodId }.toSet())
     }
 }

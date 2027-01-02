@@ -1,5 +1,6 @@
 package ru.granit.diary.provider.spb.mapper
 
+import java.net.URLEncoder
 import java.time.LocalDate
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -54,31 +55,16 @@ internal object SpbHomeworkMapper {
     ): Homework? = with(SpbJsonHelpers) {
         val tasksArr = row["tasks"] as? JsonArray
         if (tasksArr != null && tasksArr.isNotEmpty()) {
-            val parts = mutableListOf<String>()
-            val allFiles = mutableListOf<Attachment>()
-            var firstTaskId = ""
-            for (el in tasksArr) {
-                val taskObj = el as? JsonObject ?: continue
-                if (firstTaskId.isBlank()) {
-                    firstTaskId = taskObj.pickStr("id").takeIf { it != "0" }.orEmpty()
-                }
-                val text = pickHomeworkText(taskObj)
-                if (text.isNotBlank()) parts += text
-                allFiles += extractAttachments(taskObj)
+            val parsedTasks = tasksArr.mapNotNull { el ->
+                val taskObj = el as? JsonObject ?: return@mapNotNull null
+                buildHomeworkFromTaskObject(taskObj, studentId, lessonId, date, subjectId, subjectName)
             }
-            if (parts.isEmpty() && allFiles.isEmpty()) return null
-            val combinedText = parts.joinToString("\n").ifBlank { "Файлы к заданию" }
-            val id = if (firstTaskId.isNotBlank()) firstTaskId else stableId("hw", "$studentId|$date|$subjectId|$combinedText")
-            return Homework(
-                id = id,
-                subjectId = subjectId,
-                subjectName = subjectName,
-                lessonId = lessonId,
-                date = date,
-                text = combinedText,
-                attachments = allFiles,
-                isCompleted = false,
-                isPersonal = false,
+            if (parsedTasks.isEmpty()) return null
+            val primary = parsedTasks.first()
+            if (parsedTasks.size == 1) return primary
+            return primary.copy(
+                text = parsedTasks.joinToString("\n") { it.text },
+                attachments = parsedTasks.flatMap { it.attachments },
             )
         }
         return buildHomeworkFromTaskObject(row, studentId, lessonId, date, subjectId, subjectName)
@@ -143,7 +129,10 @@ internal object SpbHomeworkMapper {
             val url = when {
                 rawUrl.startsWith("http") -> rawUrl
                 rawUrl.isNotBlank() -> "${SpbSessionConfig.BASE_URL}${if (rawUrl.startsWith("/")) "" else "/"}$rawUrl"
-                uuid.isNotBlank() -> "${SpbSessionConfig.BASE_URL}${SpbEndpoints.FILEKIT_DOWNLOAD}?p_uuid=$uuid"
+                uuid.isNotBlank() -> {
+                    val encodedUuid = URLEncoder.encode(uuid, Charsets.UTF_8.name())
+                    "${SpbSessionConfig.BASE_URL}${SpbEndpoints.FILEKIT_DOWNLOAD}?p_uuid=$encodedUuid"
+                }
                 else -> return@mapIndexedNotNull null
             }
             val fileId = fileObj.pickStr("id", "uuid").ifBlank { stableId("att", "$url|$idx") }
