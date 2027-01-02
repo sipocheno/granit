@@ -6,14 +6,18 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -62,6 +66,11 @@ object UpdateChecker {
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/sipocheno/granit/releases/latest"
     private const val PREFERRED_ASSET = "app-release.apk"
     private const val MAX_REDIRECTS = 5
+    private const val CONNECT_TIMEOUT_MS = 15_000
+    private const val READ_TIMEOUT_MS = 20_000
+    internal const val MAX_API_JSON_BYTES = 1 * 1024 * 1024
+    internal const val MAX_SHA256_BYTES = 4 * 1024
+    internal const val MAX_APK_BYTES = 150L * 1024 * 1024
     const val AUTO_CHECK_INTERVAL_MS = 12 * 60 * 60_000L
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -114,55 +123,145 @@ object UpdateChecker {
             ?.lowercase()
             ?.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
 
+    internal fun requireHttpsUrl(rawUrl: String): URL {
+        val url = URL(rawUrl)
+        if (!url.protocol.equals("https", ignoreCase = true)) {
+            error("Разрешены только защищённые HTTPS-адреса")
+        }
+        return url
+    }
+
+    internal fun resolveRedirectUrl(baseUrl: URL, location: String): URL =
+        requireHttpsUrl(URL(baseUrl, location).toString())
+
+    internal fun readBoundedBytes(
+        input: InputStream,
+        maxBytes: Int,
+        ensureActive: () -> Unit = {},
+    ): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(minOf(8 * 1024, maxBytes).coerceAtLeast(1))
+        var total = 0
+        while (true) {
+            ensureActive()
+            val read = input.read(buffer)
+            if (read == -1) break
+            if (read > maxBytes - total) {
+                error("Ответ сервера превышает допустимый размер ($maxBytes байт)")
+            }
+            output.write(buffer, 0, read)
+            total += read
+        }
+        return output.toByteArray()
+    }
+
     private fun openConnectionFollowingRedirects(
         startUrl: String,
         accept: String? = null,
         userAgent: String,
+        activeConnection: AtomicReference<HttpURLConnection?>? = null,
+        ensureActive: () -> Unit = {},
     ): HttpURLConnection {
-        var currentUrl = startUrl
-        repeat(MAX_REDIRECTS) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 60_000
+        var currentUrl = requireHttpsUrl(startUrl)
+        repeat(MAX_REDIRECTS + 1) { hop ->
+            ensureActive()
+            val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", userAgent)
                 if (accept != null) setRequestProperty("Accept", accept)
             }
-            val code = conn.responseCode
-            if (code in 300..399) {
-                val location = conn.getHeaderField("Location")
-                conn.disconnect()
-                if (location.isNullOrBlank()) {
-                    error("Пустой заголовок редиректа (HTTP $code)")
+            activeConnection?.set(conn)
+            try {
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location")
+                    activeConnection?.compareAndSet(conn, null)
+                    conn.disconnect()
+                    if (hop == MAX_REDIRECTS) {
+                        error("Слишком много редиректов при загрузке")
+                    }
+                    if (location.isNullOrBlank()) {
+                        error("Пустой заголовок редиректа (HTTP $code)")
+                    }
+                    currentUrl = resolveRedirectUrl(currentUrl, location)
+                } else {
+                    return conn
                 }
-                currentUrl = URL(URL(currentUrl), location).toString()
-            } else {
-                return conn
+            } catch (e: Exception) {
+                activeConnection?.compareAndSet(conn, null)
+                conn.disconnect()
+                throw e
             }
         }
         error("Слишком много редиректов при загрузке")
     }
 
+    private suspend fun <T> withCancellableConnection(
+        startUrl: String,
+        accept: String? = null,
+        userAgent: String,
+        block: (HttpURLConnection, () -> Unit) -> T,
+    ): T {
+        val activeConn = AtomicReference<HttpURLConnection?>(null)
+        val context = currentCoroutineContext()
+        val ensureActive = { context.ensureActive() }
+        val handle = context[Job]?.invokeOnCompletion { cause ->
+            if (cause !is CancellationException) return@invokeOnCompletion
+            val conn = activeConn.getAndSet(null) ?: return@invokeOnCompletion
+            Thread {
+                try {
+                    conn.disconnect()
+                } catch (_: Exception) {
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
+        }
+        return try {
+            val conn = openConnectionFollowingRedirects(
+                startUrl = startUrl,
+                accept = accept,
+                userAgent = userAgent,
+                activeConnection = activeConn,
+                ensureActive = ensureActive,
+            )
+            ensureActive()
+            block(conn, ensureActive)
+        } finally {
+            handle?.dispose()
+            activeConn.getAndSet(null)?.let { conn ->
+                try {
+                    conn.disconnect()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
     suspend fun checkLatest(currentVersion: String = BuildConfig.VERSION_NAME): Result<AppUpdateInfo?> =
         withContext(Dispatchers.IO) {
             try {
-                val conn = openConnectionFollowingRedirects(
+                withCancellableConnection(
                     startUrl = LATEST_RELEASE_API,
                     accept = "application/vnd.github+json",
                     userAgent = "GranitDiary/$currentVersion",
-                )
-                try {
+                ) { conn, ensureActive ->
                     val code = conn.responseCode
                     if (code !in 200..299) {
                         error("HTTP $code")
                     }
-                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val body = conn.inputStream.use { input ->
+                        readBoundedBytes(input, MAX_API_JSON_BYTES, ensureActive)
+                    }.toString(Charsets.UTF_8)
                     val release = json.decodeFromString<GithubReleaseDto>(body)
                     if (!isNewerVersion(release.tagName, currentVersion)) {
-                        return@withContext Result.success(null)
+                        return@withCancellableConnection Result.success(null)
                     }
                     val apkAsset = release.assets.firstOrNull { it.name.equals(PREFERRED_ASSET, ignoreCase = true) }
-                        ?: return@withContext Result.success(null)
+                        ?: return@withCancellableConnection Result.success(null)
                     val shaAsset = release.assets.firstOrNull {
                         it.name.equals("${apkAsset.name}.sha256", ignoreCase = true)
                     }
@@ -177,29 +276,26 @@ object UpdateChecker {
                             sha256Url = shaAsset?.browserDownloadUrl,
                         ),
                     )
-                } finally {
-                    conn.disconnect()
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Exception) {
+                currentCoroutineContext().ensureActive()
                 Result.failure(t)
             }
         }
 
-    private fun fetchExpectedSha256(shaUrl: String): String? {
-        val conn = openConnectionFollowingRedirects(
+    private suspend fun fetchExpectedSha256(shaUrl: String): String? =
+        withCancellableConnection(
             startUrl = shaUrl,
             userAgent = "GranitDiary/${BuildConfig.VERSION_NAME}",
-        )
-        return try {
-            if (conn.responseCode !in 200..299) return null
-            val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        ) { conn, ensureActive ->
+            if (conn.responseCode !in 200..299) return@withCancellableConnection null
+            val text = conn.inputStream.use { input ->
+                readBoundedBytes(input, MAX_SHA256_BYTES, ensureActive)
+            }.toString(Charsets.UTF_8)
             parseSha256Text(text)
-        } finally {
-            conn.disconnect()
         }
-    }
 
     suspend fun downloadApk(
         context: Context,
@@ -209,33 +305,42 @@ object UpdateChecker {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val targetFile = File(dir, "granit-${java.util.UUID.randomUUID()}.apk")
         try {
+            if (update.apkSizeBytes > MAX_APK_BYTES) {
+                error("Файл обновления превышает допустимый размер (150 МБ)")
+            }
             val expectedSha = update.sha256Url?.let { fetchExpectedSha256(it) }
                 ?: error("Не удалось получить контрольную сумму SHA-256")
             currentCoroutineContext().ensureActive()
             dir.listFiles()?.forEach { if (it.isFile && it != targetFile) it.delete() }
 
-            val conn = openConnectionFollowingRedirects(
+            withCancellableConnection(
                 startUrl = update.apkUrl,
                 userAgent = "GranitDiary/${BuildConfig.VERSION_NAME}",
-            )
-            try {
+            ) { conn, ensureActive ->
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     error("Не удалось скачать обновление (HTTP $code)")
                 }
-                val total = conn.contentLengthLong.takeIf { it > 0L } ?: update.apkSizeBytes
+                val contentLength = conn.contentLengthLong
+                if (contentLength > MAX_APK_BYTES) {
+                    error("Файл обновления превышает допустимый размер (150 МБ)")
+                }
+                val total = contentLength.takeIf { it > 0L } ?: update.apkSizeBytes
                 var downloaded = 0L
                 var lastReported = -1
                 conn.inputStream.use { input ->
                     FileOutputStream(targetFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
                         while (true) {
-                            currentCoroutineContext().ensureActive()
+                            ensureActive()
                             val read = input.read(buffer)
                             if (read == -1) break
+                            if (read > MAX_APK_BYTES - downloaded) {
+                                error("Файл обновления превышает допустимый размер (150 МБ)")
+                            }
                             output.write(buffer, 0, read)
                             downloaded += read
-                            if (total > 0L) {
+                            if (total > 0L && total <= MAX_APK_BYTES) {
                                 val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
                                 if (pct != lastReported) {
                                     lastReported = pct
@@ -245,8 +350,6 @@ object UpdateChecker {
                         }
                     }
                 }
-            } finally {
-                conn.disconnect()
             }
             currentCoroutineContext().ensureActive()
             val actualSha = computeSha256Hex(targetFile)
@@ -260,6 +363,7 @@ object UpdateChecker {
             throw e
         } catch (t: Exception) {
             if (targetFile.exists()) targetFile.delete()
+            currentCoroutineContext().ensureActive()
             Result.failure(t)
         }
     }

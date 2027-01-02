@@ -1,8 +1,11 @@
 package ru.granit.diary.data
 
+import java.io.ByteArrayInputStream
+import java.net.URL
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import ru.granit.diary.core.model.contract.PortalIds
 import ru.granit.diary.core.model.contract.SessionCredentials
@@ -57,6 +60,29 @@ class UpdateAndBackupTest {
             assertEquals(null, UpdateChecker.parseSha256Text("invalid-checksum"))
         } finally {
             temp.delete()
+        }
+    }
+
+    @Test
+    fun updateCheckerRejectsHttpDowngradeAndOversizedBody() {
+        assertEquals("https", UpdateChecker.requireHttpsUrl("https://example.com/app.apk").protocol)
+        assertThrows(IllegalStateException::class.java) {
+            UpdateChecker.requireHttpsUrl("http://example.com/app.apk")
+        }
+        val base = URL("https://example.com/releases/latest")
+        assertEquals(
+            "https://example.com/files/app.apk",
+            UpdateChecker.resolveRedirectUrl(base, "/files/app.apk").toString(),
+        )
+        assertThrows(IllegalStateException::class.java) {
+            UpdateChecker.resolveRedirectUrl(base, "http://example.com/files/app.apk")
+        }
+        assertEquals(
+            "abcd",
+            UpdateChecker.readBoundedBytes(ByteArrayInputStream("abcd".toByteArray()), 4).toString(Charsets.UTF_8),
+        )
+        assertThrows(IllegalStateException::class.java) {
+            UpdateChecker.readBoundedBytes(ByteArrayInputStream("abcde".toByteArray()), 4)
         }
     }
 }

@@ -39,6 +39,8 @@ class UpdateManager(
     private val appStateStore: AppStateStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var checkJob: Job? = null
+    private val checkMutex = Mutex()
     private var downloadJob: Job? = null
     private val downloadMutex = Mutex()
 
@@ -46,25 +48,42 @@ class UpdateManager(
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
     fun checkSilentlyIfDue(isDemoMode: Boolean) {
-        if (isDemoMode || _state.value.isChecking || _state.value.availableUpdate != null) return
-        scope.launch {
-            val userPrefs = preferencesStore.getPreferences()
-            val elapsed = System.currentTimeMillis() - userPrefs.lastUpdateCheckEpochMillis
-            if (!userPrefs.autoCheckUpdatesEnabled || elapsed in 0 until UpdateChecker.AUTO_CHECK_INTERVAL_MS) {
-                return@launch
+        if (isDemoMode || _state.value.availableUpdate != null || checkJob?.isActive == true) return
+        checkJob = scope.launch {
+            if (!checkMutex.tryLock()) return@launch
+            try {
+                val userPrefs = preferencesStore.getPreferences()
+                val elapsed = System.currentTimeMillis() - userPrefs.lastUpdateCheckEpochMillis
+                if (!userPrefs.autoCheckUpdatesEnabled || elapsed in 0 until UpdateChecker.AUTO_CHECK_INTERVAL_MS) {
+                    return@launch
+                }
+                performCheck(manual = false)
+            } finally {
+                checkMutex.unlock()
             }
-            performCheck(manual = false)
         }
     }
 
     fun checkNow() {
-        if (_state.value.isChecking) return
-        scope.launch { performCheck(manual = true) }
+        if (checkJob?.isActive == true) return
+        checkJob = scope.launch {
+            if (!checkMutex.tryLock()) return@launch
+            try {
+                performCheck(manual = true)
+            } finally {
+                checkMutex.unlock()
+            }
+        }
     }
 
     private suspend fun performCheck(manual: Boolean) {
         _state.update { it.copy(isChecking = true, statusMessage = null) }
-        val result = UpdateChecker.checkLatest(BuildConfig.VERSION_NAME)
+        val result = try {
+            UpdateChecker.checkLatest(BuildConfig.VERSION_NAME)
+        } catch (e: CancellationException) {
+            _state.update { it.copy(isChecking = false) }
+            throw e
+        }
         preferencesStore.setLastUpdateCheckEpochMillis(System.currentTimeMillis())
         val skipped = appStateStore.getSkippedUpdateVersion()
         result.fold(
@@ -139,7 +158,9 @@ class UpdateManager(
     }
 
     fun cancelDownload() {
-        downloadJob?.cancel()
+        val job = downloadJob
+        downloadJob = null
+        job?.cancel()
     }
 
     fun dismissBanner() {
@@ -148,8 +169,9 @@ class UpdateManager(
 
     fun skipCurrentVersion() {
         val version = _state.value.availableUpdate?.versionName ?: return
+        cancelDownload()
         scope.launch { appStateStore.setSkippedUpdateVersion(version) }
-        _state.update { it.copy(availableUpdate = null, bannerDismissed = true) }
+        _state.update { it.copy(availableUpdate = null, downloadProgress = null, bannerDismissed = true) }
     }
 
     fun consumeStatusMessage() {
