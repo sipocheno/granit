@@ -10,6 +10,15 @@ import ru.granit.diary.provider.spb.api.SpbEndpoints
 internal object SpbGradesMapper {
     private val RU_LOCALE = Locale.forLanguageTag("ru-RU")
     private val FINAL_KEYWORDS = listOf("итогов", "четверт", "полугод", "годов", "триместр", "экзамен", "за год")
+    private val NON_FINAL_WORK_KEYWORDS = listOf("контрольн", "тест", "пробн", "подготовк", "самостоятельн", "проверочн", "диктант")
+
+    private fun isFinalEstimate(typeCode: String, workType: String?): Boolean {
+        if (typeCode.isNotBlank()) return typeCode in SpbEndpoints.FINAL_ESTIMATE_TYPE_CODES
+        val lower = workType?.lowercase(RU_LOCALE).orEmpty()
+        if (lower.isBlank()) return false
+        if (NON_FINAL_WORK_KEYWORDS.any { it in lower }) return false
+        return FINAL_KEYWORDS.any { it in lower }
+    }
 
     fun parseGradesJson(
         raw: String,
@@ -39,8 +48,7 @@ internal object SpbGradesMapper {
             with(SpbJsonHelpers) {
                 val code = row.pickStr("estimate_type_code", "type_code")
                 val workType = row.pickStr("estimate_type_name", "type_name", "work_type", "type")
-                val isFinal = code in SpbEndpoints.FINAL_ESTIMATE_TYPE_CODES ||
-                    (workType.isNotBlank() && FINAL_KEYWORDS.any { it in workType.lowercase(RU_LOCALE) })
+                val isFinal = isFinalEstimate(code, workType)
                 val hasExplicitFinal = row.containsKey("period_id") && !row.containsKey("estimate_type_name")
                 if (!isFinal && !hasExplicitFinal) return@with
 
@@ -85,7 +93,8 @@ internal object SpbGradesMapper {
         fallbackPeriodId: String?,
         occurrences: MutableMap<String, Int>,
     ): Grade? = with(SpbJsonHelpers) {
-        val code = row.pickStr("estimate_type_code", "type_code", "estimate_value_code", "estimate_code", "code")
+        val typeCode = row.pickStr("estimate_type_code", "type_code")
+        val code = typeCode.ifBlank { row.pickStr("estimate_value_code", "estimate_code", "code") }
         val rawValueInput = row.pickStr("estimate_value_name", "value_name", "value", "mark", "estimate_value")
         val date = SpbDateParser.parseDate(row.pickStr("date", "date_estimate", "lesson_date")) ?: fallbackDate ?: return null
         val subjectName = row.pickStr("subject_name", "subject").ifBlank { fallbackSubjectName }.ifBlank { "Предмет" }
@@ -107,18 +116,24 @@ internal object SpbGradesMapper {
             ?: 1.0
         val periodId = row.pickStr("period_id").takeIf { it.isNotBlank() && it != "0" } ?: fallbackPeriodId
 
-        val isFinalCode = code in SpbEndpoints.FINAL_ESTIMATE_TYPE_CODES
-        if (isFinalCode || (workType != null && FINAL_KEYWORDS.any { it in workType.lowercase(RU_LOCALE) })) {
+        if (isFinalEstimate(typeCode, workType)) {
             return null
         }
 
+        val lowerComment = comment?.lowercase(RU_LOCALE).orEmpty()
         val (numeric, rawDisplay, isAttendance) = when (code) {
-            SpbEndpoints.ABSENCE_CODE -> Triple(null, "н", true)
+            SpbEndpoints.ABSENCE_CODE -> {
+                val mark = when {
+                    "болезн" in lowerComment -> "б"
+                    "уважительн" in lowerComment -> "уп"
+                    else -> "н"
+                }
+                Triple(null, mark, true)
+            }
             SpbEndpoints.LATE_CODE -> Triple(null, "о", true)
             else -> {
                 val lowerRaw = rawValueInput.trim().lowercase(RU_LOCALE)
                 val lowerType = workType?.lowercase(RU_LOCALE).orEmpty()
-                val lowerComment = comment?.lowercase(RU_LOCALE).orEmpty()
                 when {
                     lowerRaw.startsWith("замечан") || lowerRaw == "!" || lowerType.startsWith("замечан") ->
                         Triple(null, "!", true)

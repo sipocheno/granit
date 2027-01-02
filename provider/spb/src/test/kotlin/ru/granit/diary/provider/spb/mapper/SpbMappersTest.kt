@@ -442,4 +442,29 @@ class SpbMappersTest {
         assertEquals("999", finals[2].periodId)
         assertEquals("3013", finals[2].estimateTypeCode)
     }
+
+    @Test
+    fun `keeps regular works with final-like names and resolves absence comment for code 30000`() {
+        val raw = """
+            {
+              "data": {
+                "items": [
+                  { "subject_name": "Алгебра", "date": "16.12.2026", "estimate_type_code": "1001", "estimate_type_name": "Итоговая контрольная работа", "estimate_value_name": "5" },
+                  { "subject_name": "Физика", "date": "17.12.2026", "estimate_type_name": "Пробный экзамен", "estimate_value_name": "4" },
+                  { "subject_name": "История", "date": "18.12.2026", "estimate_type_code": "30000", "estimate_value_name": "", "comment": "по болезни" },
+                  { "subject_name": "Химия", "date": "19.12.2026", "estimate_type_code": "30000", "estimate_value_name": "", "comment": "уважительная причина" }
+                ]
+              }
+            }
+        """.trimIndent()
+        val grades = SpbGradesMapper.parseGradesJson(raw, fallbackPeriodId = "q2", studentId = "1")
+        assertEquals(4, grades.size)
+        assertEquals(5, grades[0].value)
+        assertEquals(4, grades[1].value)
+        assertEquals("б", grades[2].rawValue)
+        assertTrue(grades[2].isAttendanceMark)
+        assertEquals("уп", grades[3].rawValue)
+        assertTrue(grades[3].isAttendanceMark)
+        assertTrue(SpbGradesMapper.parseFinalGradesJson(raw, fallbackPeriodId = "q2").isEmpty())
+    }
 }
