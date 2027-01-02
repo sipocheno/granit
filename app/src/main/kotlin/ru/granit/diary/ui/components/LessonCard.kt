@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -254,7 +255,18 @@ fun LessonCard(
                         Checkbox(
                             checked = hw.isCompleted,
                             onCheckedChange = { checked -> onToggleHomework(hw.id, checked) },
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints)
+                                    val sizePx = 28.dp.roundToPx()
+                                    layout(sizePx, sizePx) {
+                                        placeable.place(
+                                            (sizePx - placeable.width) / 2,
+                                            (sizePx - placeable.height) / 2,
+                                        )
+                                    }
+                                },
                             colors = CheckboxDefaults.colors(
                                 checkedColor = MaterialTheme.colorScheme.primary,
                             ),

@@ -4,8 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,7 +80,8 @@ fun GradeBadge(
 
     Box(
         modifier = modifier
-            .size(size)
+            .height(size)
+            .defaultMinSize(minWidth = size)
             .semantics { contentDescription = a11yLabel }
             .clip(shape)
             .then(
@@ -114,6 +115,7 @@ fun GradeBadge(
             ),
             color = pair.content,
             maxLines = 1,
+            modifier = if (rawValue.length > 2) Modifier.padding(horizontal = 6.dp) else Modifier,
         )
     }
 }

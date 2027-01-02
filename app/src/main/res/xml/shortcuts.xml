@@ -28,30 +28,4 @@
             <extra android:name="extra_open_action" android:value="search" />
         </intent>
     </shortcut>
-    <shortcut
-        android:shortcutId="shortcut_grades"
-        android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/tab_grades"
-        android:shortcutLongLabel="@string/tab_grades">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="ru.granit.diary"
-            android:targetClass="ru.granit.diary.MainActivity">
-            <extra android:name="extra_open_tab" android:value="grades" />
-        </intent>
-    </shortcut>
-    <shortcut
-        android:shortcutId="shortcut_diary"
-        android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/tab_diary"
-        android:shortcutLongLabel="@string/tab_diary">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="ru.granit.diary"
-            android:targetClass="ru.granit.diary.MainActivity">
-            <extra android:name="extra_open_tab" android:value="diary" />
-        </intent>
-    </shortcut>
 </shortcuts>

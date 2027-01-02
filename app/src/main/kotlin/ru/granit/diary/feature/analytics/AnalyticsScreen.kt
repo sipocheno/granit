@@ -148,8 +148,15 @@ fun AnalyticsScreen(
                         selected = state.selectedSection == section,
                         onClick = { viewModel.selectSection(section) },
                         shape = SegmentedButtonDefaults.itemShape(idx, visibleSections.size),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                     ) {
-                        Text(section.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = section.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

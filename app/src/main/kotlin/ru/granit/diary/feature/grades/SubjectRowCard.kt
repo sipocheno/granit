@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -133,9 +135,11 @@ private fun MiniGradeChip(
     val pair = palette.forRawGrade(rawValue, numericValue)
     Box(
         modifier = Modifier
-            .size(24.dp)
+            .height(24.dp)
+            .defaultMinSize(minWidth = 24.dp)
             .clip(RoundedCornerShape(7.dp))
-            .background(pair.container),
+            .background(pair.container)
+            .padding(horizontal = if (rawValue.length > 2) 6.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

@@ -15,7 +15,7 @@ import ru.granit.diary.widget.activeWidgetStudentId
 
 /**
  * Обновляет динамические App Shortcuts (долгий тап по иконке приложения):
- * 2 ближайших урока + быстрый доступ к «Оценкам» и «Домашке».
+ * до 2 ближайших уроков (вместе с 2 статическими ярлыками укладывается в лимит лаунчера 4).
  */
 object DynamicShortcutsUpdater {
 
@@ -45,33 +45,9 @@ object DynamicShortcutsUpdater {
             }
         }
 
-        shortcuts += ShortcutInfoCompat.Builder(context, "dyn_grades")
-            .setShortLabel("Оценки")
-            .setLongLabel("Открыть оценки")
-            .setIcon(IconCompat.createWithResource(context, R.drawable.ic_tile_next_lesson))
-            .setIntent(
-                Intent(context, MainActivity::class.java).apply {
-                    action = Intent.ACTION_VIEW
-                    putExtra(NotificationHelper.EXTRA_OPEN_TAB, NotificationHelper.TAB_GRADES)
-                },
-            )
-            .build()
-
-        shortcuts += ShortcutInfoCompat.Builder(context, "dyn_homework")
-            .setShortLabel("Домашка")
-            .setLongLabel("Открыть домашние задания")
-            .setIcon(IconCompat.createWithResource(context, R.drawable.ic_tile_next_lesson))
-            .setIntent(
-                Intent(context, MainActivity::class.java).apply {
-                    action = Intent.ACTION_VIEW
-                    putExtra(NotificationHelper.EXTRA_OPEN_TAB, NotificationHelper.TAB_HOMEWORK)
-                },
-            )
-            .build()
-
         try {
             ShortcutManagerCompat.removeAllDynamicShortcuts(context)
-            shortcuts.take(4).forEach { ShortcutManagerCompat.pushDynamicShortcut(context, it) }
+            shortcuts.take(2).forEach { ShortcutManagerCompat.pushDynamicShortcut(context, it) }
         } catch (_: Exception) {
         }
     }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
@@ -273,7 +274,8 @@ fun GranitNavHost(
                     NavigationRail(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .statusBarsPadding(),
+                            .statusBarsPadding()
+                            .navigationBarsPadding(),
                     ) {
                         Spacer(Modifier.weight(1f))
                         visibleTabs.forEach { tab ->

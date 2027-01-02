@@ -119,7 +119,6 @@ class WidgetConfigureActivity : ComponentActivity() {
                     topBar = {
                         TopAppBar(
                             title = { Text("Настройка виджета") },
-                            modifier = Modifier.statusBarsPadding(),
                         )
                     },
                 ) { innerPadding ->
