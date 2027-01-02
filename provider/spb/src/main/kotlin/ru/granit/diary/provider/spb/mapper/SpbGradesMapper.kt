@@ -112,7 +112,7 @@ internal object SpbGradesMapper {
         val weight = row.pickStr("weight", "estimate_weight", "rate", "coefficient")
             .replace(',', '.')
             .toDoubleOrNull()
-            ?.takeIf { it > 0.0 }
+            ?.takeIf { it.isFinite() && it > 0.0 }
             ?: 1.0
         val periodId = row.pickStr("period_id").takeIf { it.isNotBlank() && it != "0" } ?: fallbackPeriodId
 

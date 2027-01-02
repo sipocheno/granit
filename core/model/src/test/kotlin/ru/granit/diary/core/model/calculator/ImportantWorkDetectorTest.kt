@@ -12,6 +12,11 @@ class ImportantWorkDetectorTest {
         assertEquals("Лабораторная", ImportantWorkDetector.detectLabel("Лабораторная работа по оптике"))
         assertEquals("ВПР", ImportantWorkDetector.detectLabel("Подготовка к ВПР"))
         assertEquals("Зачёт", ImportantWorkDetector.detectLabel("Зачет по геометрии"))
+        assertEquals("Тест", ImportantWorkDetector.detectLabel("Тест"))
+        assertEquals("Тест", ImportantWorkDetector.detectLabel("Тестирование"))
+        assertEquals("Тест", ImportantWorkDetector.detectLabel("Мини-тест"))
+        assertNull(ImportantWorkDetector.detectLabel("Промежуточная аттестация"))
+        assertNull(ImportantWorkDetector.detectLabel("Аттестационная работа"))
         assertNull(ImportantWorkDetector.detectLabel("Повторение изученного материала"))
         assertNull(ImportantWorkDetector.detectLabel(null, ""))
     }

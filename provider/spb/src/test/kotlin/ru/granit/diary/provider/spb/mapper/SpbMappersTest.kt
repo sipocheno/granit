@@ -467,4 +467,11 @@ class SpbMappersTest {
         assertTrue(grades[3].isAttendanceMark)
         assertTrue(SpbGradesMapper.parseFinalGradesJson(raw, fallbackPeriodId = "q2").isEmpty())
     }
+
+    @Test
+    fun `falls back to default weight when portal weight is Infinity`() {
+        val raw = """[{"subject_name":"Алгебра","date":"20.12.2026","estimate_value_name":"5","weight":"Infinity"}]"""
+        val grade = SpbGradesMapper.parseGradesJson(raw, fallbackPeriodId = "q2", studentId = "1").single()
+        assertEquals(1.0, grade.weight)
+    }
 }

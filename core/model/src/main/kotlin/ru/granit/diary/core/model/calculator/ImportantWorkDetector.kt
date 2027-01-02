@@ -24,10 +24,14 @@ object ImportantWorkDetector {
         "тест" to "Тест",
     )
 
+    private val TEST_WORD_REGEX = Regex("""(?<![а-яё])тест""", RegexOption.IGNORE_CASE)
+
     fun detectLabel(vararg texts: String?): String? {
         val combined = texts.filterNotNull().joinToString(" ").lowercase()
         if (combined.isBlank()) return null
-        return RULES.firstOrNull { (stem, _) -> stem in combined }?.second
+        return RULES.firstOrNull { (stem, _) ->
+            if (stem == "тест") TEST_WORD_REGEX.containsMatchIn(combined) else stem in combined
+        }?.second
     }
 
     fun detectForLesson(lesson: Lesson, noteText: String? = null): String? {

@@ -10,6 +10,7 @@ import kotlin.math.roundToInt
  */
 object WorkTypeWeights {
     private val RU_LOCALE = Locale.forLanguageTag("ru-RU")
+    private val TEST_WORD_REGEX = Regex("""(?<![а-яё])тест""", RegexOption.IGNORE_CASE)
 
     val PRESET_WEIGHTS: List<Double> = listOf(1.0, 1.3, 1.5, 2.0, 3.0)
 
@@ -63,7 +64,9 @@ object WorkTypeWeights {
     private fun defaultWeightOrNull(workType: String?): Double? {
         val key = workType?.let(::normalize).orEmpty()
         if (key.isEmpty()) return null
-        return DEFAULT_WEIGHT_RULES.firstOrNull { (phrase, _) -> phrase in key }?.second
+        return DEFAULT_WEIGHT_RULES.firstOrNull { (phrase, _) ->
+            if (phrase == "тест") TEST_WORD_REGEX.containsMatchIn(key) else phrase in key
+        }?.second
     }
 
     fun defaultWeightFor(workType: String?): Double =

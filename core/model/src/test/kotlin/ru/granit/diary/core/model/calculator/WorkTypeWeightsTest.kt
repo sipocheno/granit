@@ -96,5 +96,8 @@ class WorkTypeWeightsTest {
             ),
         )
         assertEquals(2.0, WorkTypeWeights.resolveWeight("Тест", 1.0, emptyMap(), 2.0, false))
+        assertEquals(2.0, WorkTypeWeights.resolveWeight("Промежуточная аттестация", 2.0, emptyMap(), null, true))
+        assertEquals(1.0, WorkTypeWeights.resolveWeight("Мини-тест", 2.0, emptyMap(), null, true))
+        assertEquals(1.0, WorkTypeWeights.resolveWeight("Тестирование", 2.0, emptyMap(), null, true))
     }
 }
