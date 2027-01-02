@@ -12,3 +12,5 @@
 *.keystore
 !debug.keystore
 /IDEAS.md
+/FIX.md
+/ADD.md
