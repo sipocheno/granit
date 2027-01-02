@@ -4,9 +4,12 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import okhttp3.Protocol
 import okhttp3.Response
@@ -46,6 +49,22 @@ class SpbNetworkSafetyTest {
         storage.clearSession()
         SpbCookieRotator.persist(storage, next, listOf("test=d"))
         assertNull(storage.getSession())
+    }
+
+    @Test
+    fun concurrentRotationsFromSameSnapshotPreserveBothCookies() = runBlocking {
+        val initial = SessionCredentials(cookies = mapOf("jwt" to "1", "sso" to "1"))
+        storage.saveSession(initial)
+        coroutineScope {
+            val first = async { SpbCookieRotator.persist(storage, initial, listOf("jwt=2")) }
+            val second = async { SpbCookieRotator.persist(storage, initial, listOf("sso=2")) }
+            assertTrue(first.await())
+            assertTrue(second.await())
+        }
+        assertFalse(SpbCookieRotator.persist(storage, initial, listOf("jwt=stale")))
+        val updated = storage.getSession()
+        assertEquals("2", updated?.cookies?.get("jwt"))
+        assertEquals("2", updated?.cookies?.get("sso"))
     }
 
     @Test

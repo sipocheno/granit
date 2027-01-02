@@ -71,8 +71,9 @@ class SpbApiClient internal constructor(
     private var directory = Directory()
 
     suspend fun validateSession(candidate: SessionCredentials): DiaryResult<ValidatedSession> {
+        val stamped = SpbCookieRotator.assignSessionId(candidate)
         val temporary = object : SessionStorage {
-            override val sessionFlow = MutableStateFlow<SessionCredentials?>(candidate)
+            override val sessionFlow = MutableStateFlow<SessionCredentials?>(stamped)
             override suspend fun getSession() = sessionFlow.value
             override suspend fun saveSession(session: SessionCredentials) { sessionFlow.value = session }
             override suspend fun compareAndSet(expected: SessionCredentials?, replacement: SessionCredentials?) =
