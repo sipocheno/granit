@@ -7,6 +7,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
@@ -22,24 +23,32 @@ object LocalPhotoStore {
     suspend fun copyFromUriAsync(context: Context, uri: Uri): Pair<String, String>? =
         withContext(Dispatchers.IO) { copyFromUri(context, uri) }
 
-    fun copyFromUri(context: Context, uri: Uri): Pair<String, String>? = try {
-        val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
-        val displayName = resolveDisplayName(context, uri)
-            ?.takeIf { it.isNotBlank() }
-            ?: "Фото_${System.currentTimeMillis()}.jpg"
-        val ext = displayName.substringAfterLast('.', "jpg").lowercase()
-            .takeIf { it in setOf("jpg", "jpeg", "png", "webp") }
-            ?: "jpg"
-        val target = File(dir, "${UUID.randomUUID()}.$ext")
-        val input = context.contentResolver.openInputStream(uri) ?: return null
-        input.use { src ->
-            FileOutputStream(target).use { dst ->
-                src.copyTo(dst)
+    fun copyFromUri(context: Context, uri: Uri): Pair<String, String>? {
+        var target: File? = null
+        return try {
+            val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
+            val displayName = resolveDisplayName(context, uri)
+                ?.takeIf { it.isNotBlank() }
+                ?: "Фото_${System.currentTimeMillis()}.jpg"
+            val ext = displayName.substringAfterLast('.', "jpg").lowercase()
+                .takeIf { it in setOf("jpg", "jpeg", "png", "webp") }
+                ?: "jpg"
+            val dstFile = File(dir, "${UUID.randomUUID()}.$ext")
+            target = dstFile
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            input.use { src ->
+                FileOutputStream(dstFile).use { dst ->
+                    src.copyTo(dst)
+                }
             }
+            dstFile.absolutePath to displayName
+        } catch (e: CancellationException) {
+            target?.delete()
+            throw e
+        } catch (_: Exception) {
+            target?.delete()
+            null
         }
-        target.absolutePath to displayName
-    } catch (_: Exception) {
-        null
     }
 
     fun deleteFile(localPath: String) {
@@ -77,17 +86,33 @@ object LocalPhotoStore {
     }
 
     fun toPreviewable(context: Context, entity: PersonalAttachmentEntity): PreviewableAttachment? {
+        val dir = File(context.filesDir, DIR_NAME)
         val file = File(entity.localPath)
         if (!file.exists()) return null
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val mime = when (file.extension.lowercase()) {
+        val canonicalDir = try {
+            dir.canonicalFile
+        } catch (_: Exception) {
+            return null
+        }
+        val canonicalFile = try {
+            file.canonicalFile
+        } catch (_: Exception) {
+            return null
+        }
+        if (canonicalFile.parentFile != canonicalDir) return null
+        val uri = try {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", canonicalFile)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val mime = when (canonicalFile.extension.lowercase()) {
             "png" -> "image/png"
             "webp" -> "image/webp"
             else -> "image/jpeg"
         }
         return PreviewableAttachment(
             fileName = entity.displayName,
-            localFile = file,
+            localFile = canonicalFile,
             uri = uri,
             mimeType = mime,
         )

@@ -291,7 +291,6 @@ class ToggleHomeworkAction : ActionCallback, KoinComponent {
         val cfg = WidgetDataReader.loadInstanceConfig(context, glanceId)
         val studentId = repository.activeWidgetStudentId(cfg.studentId) ?: return
         repository.toggleHomeworkCompleted(hwId, done, kind, studentId)
-        HomeworkWidget().update(context, glanceId)
         WidgetUpdater.refreshAll(context)
     }
 }

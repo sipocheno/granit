@@ -217,19 +217,24 @@ class BootCompletedReceiver : BroadcastReceiver(), KoinComponent {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         val isBootOrUpdate = action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED
-        val isWidgetRefreshEvent = action == Intent.ACTION_DATE_CHANGED ||
-            action == Intent.ACTION_TIME_CHANGED ||
-            action == Intent.ACTION_TIMEZONE_CHANGED
+        val isTimeOrZoneChanged = action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED
+        val isWidgetRefreshEvent = action == Intent.ACTION_DATE_CHANGED || isTimeOrZoneChanged
         if (!isBootOrUpdate && !isWidgetRefreshEvent) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 WidgetUpdater.refreshAll(context.applicationContext)
                 LessonAlarmScheduler.scheduleNext(context.applicationContext)
-                if (isBootOrUpdate) {
+                if (isBootOrUpdate || isTimeOrZoneChanged) {
                     val prefs = preferencesStore.getPreferences()
-                    SyncScheduler.schedule(context, prefs.notificationsEnabled, prefs.syncIntervalMinutes)
-                    EveningDigestScheduler.schedule(context, prefs.notificationsEnabled && prefs.eveningDigestEnabled, prefs.eveningDigestMinutes)
+                    if (isBootOrUpdate) {
+                        SyncScheduler.schedule(context, prefs.notificationsEnabled, prefs.syncIntervalMinutes)
+                    }
+                    EveningDigestScheduler.schedule(
+                        context,
+                        prefs.notificationsEnabled && prefs.eveningDigestEnabled,
+                        prefs.eveningDigestMinutes,
+                    )
                     val now = System.currentTimeMillis()
                     repository.getNotesWithReminders()
                         .forEach { note ->

@@ -103,8 +103,11 @@ object BackupZipHelper {
         val staging = File(context.filesDir, "backup-${UUID.randomUUID()}")
         check(staging.mkdir())
         try {
+            val inputSizeBytes = runCatching {
+                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+            }.getOrNull()?.takeIf { it > 0L }
             val input = requireNotNull(context.contentResolver.openInputStream(uri))
-            val (json, photos) = input.use { extractZip(it, staging, onProgress) }
+            val (json, photos) = input.use { extractZip(it, staging, onProgress, inputSizeBytes) }
             val photoDir = File(context.filesDir, PHOTOS_DIR).apply { mkdirs() }
             return repository.importBackupJson(studentId, json, photos, photoDir)
         } finally {
@@ -112,17 +115,30 @@ object BackupZipHelper {
         }
     }
 
+    private class CountingInputStream(private val delegate: InputStream) : InputStream() {
+        @Volatile
+        var bytesRead: Long = 0L
+            private set
+
+        override fun read(): Int = delegate.read().also { if (it >= 0) bytesRead++ }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int =
+            delegate.read(b, off, len).also { if (it > 0) bytesRead += it }
+    }
+
     internal suspend fun extractZip(
         input: InputStream,
         staging: File,
         onProgress: (Int) -> Unit,
+        totalInputBytes: Long? = null,
     ): Pair<String, Map<String, File>> {
+        val countingInput = CountingInputStream(input)
         var processed = 0L
         var json: String? = null
         val photos = mutableMapOf<String, File>()
         val buffer = ByteArray(16 * 1024)
         onProgress(0)
-        ZipInputStream(input).use { zip ->
+        ZipInputStream(countingInput).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 require(!entry.isDirectory)
@@ -150,7 +166,12 @@ object BackupZipHelper {
                 require(entrySize > 0)
                 if (isJson) json = (output as ByteArrayOutputStream).toString(Charsets.UTF_8.name())
                 zip.closeEntry()
-                onProgress((processed * 100 / MAX_TOTAL_EXTRACT_BYTES).toInt().coerceAtMost(99))
+                val pct = if (totalInputBytes != null && totalInputBytes > 0L) {
+                    (countingInput.bytesRead * 100L / totalInputBytes).toInt().coerceIn(0, 99)
+                } else {
+                    0
+                }
+                onProgress(pct)
             }
         }
         val text = requireNotNull(json)

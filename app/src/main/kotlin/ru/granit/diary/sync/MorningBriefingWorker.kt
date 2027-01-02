@@ -73,7 +73,9 @@ object MorningBriefingScheduler : KoinComponent {
         val session = repository.getSession()
         val studentId = session?.selectedStudentId
         if (!prefs.notificationsEnabled || !prefs.morningBriefingEnabled || studentId == null || session.isDemoMode) {
+            manager.cancelUniqueWork(NAME)
             manager.cancelAllWorkByTag(NAME)
+            appStateStore.setLastBriefingRunAtMillis(-1L)
             return
         }
         val now = LocalDateTime.now()
@@ -91,15 +93,18 @@ object MorningBriefingScheduler : KoinComponent {
             val end = today.atStartOfDay().plusMinutes(prefs.quietHoursEndMinutes.toLong())
             if (end > now && start != null && end.toLocalTime() < start) end else today.plusDays(1).atStartOfDay()
         } else target
+        val runAtMillis = runAt.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        if (!fromWorker && appStateStore.getLastBriefingRunAtMillis() == runAtMillis) {
+            return
+        }
         val delayMillis = Duration.between(now, runAt).toMillis()
         val request = OneTimeWorkRequestBuilder<MorningBriefingWorker>()
             .addTag(NAME)
             .setInitialDelay(delayMillis.coerceAtLeast(if (fromWorker) 60_000L else 0L), TimeUnit.MILLISECONDS)
             .build()
-        val workName = "${NAME}_${runAt.toLocalDate()}_${runAt.toLocalTime()}"
-        if (!fromWorker) manager.cancelAllWorkByTag(NAME)
-        val policy = if (fromWorker) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
-        manager.enqueueUniqueWork(workName, policy, request)
+        val policy = if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
+        manager.enqueueUniqueWork(NAME, policy, request)
+        appStateStore.setLastBriefingRunAtMillis(runAtMillis)
     }
 
     private const val NAME = "granit_morning_briefing"

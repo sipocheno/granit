@@ -349,5 +349,11 @@ object WidgetUpdater {
         safeRefresh { AverageGradesWidget().updateAll(context) }
         safeRefresh { HomeworkWidget().updateAll(context) }
         safeRefresh { WidgetDataReader.refreshDynamicShortcuts(context) }
+        safeRefresh {
+            android.service.quicksettings.TileService.requestListeningState(
+                context,
+                android.content.ComponentName(context, ru.granit.diary.tile.NextLessonTileService::class.java),
+            )
+        }
     }
 }

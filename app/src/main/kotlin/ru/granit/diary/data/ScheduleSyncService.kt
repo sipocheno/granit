@@ -35,8 +35,7 @@ internal class ScheduleSyncService(
         val sunday = monday.plusDays(6)
         val key = "week:$studentId:$monday"
         if (!force && isFresh(key, ttlWeekMs)) {
-            val hasData = database.lessonDao().getLessonsInRange(studentId, monday.toEpochDay(), sunday.toEpochDay()).isNotEmpty()
-            if (hasData) return SyncWeekResult(error = null, skippedAsFresh = true)
+            return SyncWeekResult(error = null, skippedAsFresh = true)
         }
 
         val previousLessons = if (detectChangesEnabled) {

@@ -575,16 +575,22 @@ class DiaryViewModel(
         val path = lastDeletedAttachment?.localPath
         lastDeletedAttachment = null
         if (!path.isNullOrBlank()) {
-            withContext(Dispatchers.IO) {
-                ru.granit.diary.data.LocalPhotoStore.deleteFile(path)
+            val referenced = repository.referencedPhotoPaths()
+            if (path !in referenced) {
+                withContext(Dispatchers.IO) {
+                    ru.granit.diary.data.LocalPhotoStore.deleteFile(path)
+                }
             }
         }
     }
 
     override fun onCleared() {
         val path = lastDeletedAttachment?.localPath ?: return
+        lastDeletedAttachment = null
         (appContext.applicationContext as ru.granit.diary.GranitApp).appScope.launch(Dispatchers.IO) {
-            ru.granit.diary.data.LocalPhotoStore.deleteFile(path)
+            if (path !in repository.referencedPhotoPaths()) {
+                ru.granit.diary.data.LocalPhotoStore.deleteFile(path)
+            }
         }
     }
 

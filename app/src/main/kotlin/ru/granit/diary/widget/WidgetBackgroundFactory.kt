@@ -17,6 +17,19 @@ import kotlin.math.roundToInt
  * произвольную альфу для динамической палитры виджета.
  */
 internal object WidgetBackgroundFactory {
+    private const val MAX_CACHE_ENTRIES = 16
+
+    private data class CacheKey(
+        val opacityPercent: Int,
+        val darkTheme: Boolean,
+        val cornerRadiusDp: Float,
+        val density: Float,
+    )
+
+    private val cache = object : LinkedHashMap<CacheKey, Bitmap>(MAX_CACHE_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, Bitmap>?): Boolean =
+            size > MAX_CACHE_ENTRIES
+    }
 
     fun modifier(
         context: Context,
@@ -26,19 +39,26 @@ internal object WidgetBackgroundFactory {
     ): GlanceModifier {
         val safeOpacity = opacityPercent.coerceIn(50, 100)
         val density = context.resources.displayMetrics.density
-        val widthPx = (160f * density).roundToInt().coerceAtLeast(160)
-        val heightPx = (160f * density).roundToInt().coerceAtLeast(160)
-        val radiusPx = cornerRadiusDp * density
-        val alpha = ((safeOpacity / 100f) * 255f).roundToInt().coerceIn(0, 255)
-        val baseColor = if (darkTheme) {
-            android.graphics.Color.argb(alpha, 24, 28, 36)
-        } else {
-            android.graphics.Color.argb(alpha, 248, 250, 252)
+        val key = CacheKey(safeOpacity, darkTheme, cornerRadiusDp, density)
+        val bitmap = synchronized(cache) {
+            cache[key] ?: run {
+                val widthPx = (160f * density).roundToInt().coerceAtLeast(160)
+                val heightPx = (160f * density).roundToInt().coerceAtLeast(160)
+                val radiusPx = cornerRadiusDp * density
+                val alpha = ((safeOpacity / 100f) * 255f).roundToInt().coerceIn(0, 255)
+                val baseColor = if (darkTheme) {
+                    android.graphics.Color.argb(alpha, 24, 28, 36)
+                } else {
+                    android.graphics.Color.argb(alpha, 248, 250, 252)
+                }
+                createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { bmp ->
+                    val canvas = Canvas(bmp)
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = baseColor }
+                    canvas.drawRoundRect(RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), radiusPx, radiusPx, paint)
+                    cache[key] = bmp
+                }
+            }
         }
-        val bitmap = createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = baseColor }
-        canvas.drawRoundRect(RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), radiusPx, radiusPx, paint)
         return GlanceModifier.background(ImageProvider(bitmap))
     }
 }

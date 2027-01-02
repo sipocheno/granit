@@ -117,6 +117,16 @@ class AppStateStore(private val context: Context) {
         dataStore.edit { it[longPreferencesKey("digest_last_day_$studentId")] = epochDay }
     }
 
+    suspend fun getLastBriefingRunAtMillis(): Long =
+        dataStore.data.first()[KEY_BRIEFING_SCHEDULED_AT_MS] ?: -1L
+
+    suspend fun setLastBriefingRunAtMillis(millis: Long) {
+        dataStore.edit {
+            if (millis < 0L) it.remove(KEY_BRIEFING_SCHEDULED_AT_MS)
+            else it[KEY_BRIEFING_SCHEDULED_AT_MS] = millis
+        }
+    }
+
     suspend fun getCalculatorDraft(key: String): String? =
         dataStore.data.first()[stringPreferencesKey("calc_draft_$key")]
 
@@ -141,5 +151,6 @@ class AppStateStore(private val context: Context) {
         val KEY_LAST_SEEN_VERSION = stringPreferencesKey("last_seen_version")
         val KEY_SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
         val KEY_WALLPAPER_STATE = stringPreferencesKey("wallpaper_state_json")
+        val KEY_BRIEFING_SCHEDULED_AT_MS = longPreferencesKey("briefing_scheduled_at_ms")
     }
 }
