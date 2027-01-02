@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import ru.granit.diary.core.storage.db.entity.PersonalAttachmentEntity
@@ -97,7 +98,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -122,6 +125,9 @@ fun HomeworkScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var isSearchVisible by remember { mutableStateOf(false) }
+    var searchInput by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(state.searchQuery, TextRange(state.searchQuery.length)))
+    }
     var subjectMenuExpanded by remember { mutableStateOf(false) }
     var focusHomework by remember { mutableStateOf<Homework?>(null) }
     var showShareSheet by remember { mutableStateOf(false) }
@@ -181,7 +187,10 @@ fun HomeworkScreen(
                     IconButton(
                         onClick = {
                             isSearchVisible = !isSearchVisible
-                            if (!isSearchVisible) viewModel.updateSearchQuery("")
+                            if (!isSearchVisible) {
+                                searchInput = TextFieldValue("")
+                                viewModel.updateSearchQuery("")
+                            }
                         },
                     ) {
                         Icon(
@@ -215,8 +224,11 @@ fun HomeworkScreen(
             // Общая полоса прокрутки по дням
             if (isSearchVisible) {
                 OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = viewModel::updateSearchQuery,
+                    value = searchInput,
+                    onValueChange = { value ->
+                        searchInput = value
+                        viewModel.updateSearchQuery(value.text)
+                    },
                     placeholder = { Text(stringResource(R.string.ui_poisk_po_predmetu_ili_tekstu_dz)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),

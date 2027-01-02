@@ -2,6 +2,7 @@ package ru.granit.diary.feature.grades
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,11 +25,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.granit.diary.core.model.calculator.CertificateStatus
 import ru.granit.diary.core.model.calculator.HonorCertificateResult
 import ru.granit.diary.data.ArchiveFinalsExporter
@@ -46,6 +58,9 @@ internal fun HonorCertificateCard(
     if (result.status == CertificateStatus.NO_DATA) return
     val context = LocalContext.current
     val palette = LocalGradePalette.current
+    val scope = rememberCoroutineScope()
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    var isExporting by remember { mutableStateOf(false) }
     val (title, pair) = when (result.status) {
         CertificateStatus.RED_EXCELLENT -> "Аттестат с отличием" to palette.five
         CertificateStatus.SILVER_CHANCE -> "Шанс на серебряную медаль" to palette.four
@@ -86,14 +101,31 @@ internal fun HonorCertificateCard(
                 }
                 if (rows.isNotEmpty() && yearLabel != null) {
                     IconButton(
+                        enabled = !isExporting,
                         onClick = {
-                            val exported = ArchiveFinalsExporter.exportPngCard(
-                                context = context,
-                                title = "Итоги $yearLabel",
-                                rows = rows.map { it.subjectName to it.finals },
-                                darkTheme = false,
-                            )
-                            ExportManager.shareUri(context, exported.uri, exported.mimeType, exported.title)
+                            if (isExporting) return@IconButton
+                            isExporting = true
+                            val cardTitle = "Итоги $yearLabel"
+                            val cardRows = rows.map { it.subjectName to it.finals }
+                            scope.launch {
+                                try {
+                                    val exported = withContext(Dispatchers.IO) {
+                                        ArchiveFinalsExporter.exportPngCard(
+                                            context = context,
+                                            title = cardTitle,
+                                            rows = cardRows,
+                                            darkTheme = isDarkTheme,
+                                        )
+                                    }
+                                    ExportManager.shareUri(context, exported.uri, exported.mimeType, exported.title)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    // Не роняем UI при сбое генерации или сохранения карточки.
+                                } finally {
+                                    isExporting = false
+                                }
+                            }
                         },
                     ) {
                         Icon(
@@ -169,12 +201,13 @@ internal fun AllYearsMatrixSheet(
                             text = "${ys % 100}/${(ys + 1) % 100}",
                             style = MaterialTheme.typography.labelSmall.tabular().copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.width(40.dp),
                         )
                     }
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(rows, key = { it.subjectName }) { row ->
+                    items(rows, key = { it.key }, contentType = { "matrix_row" }) { row ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -190,19 +223,23 @@ internal fun AllYearsMatrixSheet(
                             )
                             sortedYears.forEach { ys ->
                                 val fg = row.gradesByYear[ys]
-                                if (fg != null) {
-                                    GradeBadge(
-                                        rawValue = fg.rawValue,
-                                        numericValue = fg.value,
-                                        size = 30.dp,
-                                    )
-                                } else {
-                                    Text(
-                                        text = "—",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.width(30.dp),
-                                    )
+                                Box(
+                                    modifier = Modifier.width(40.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (fg != null) {
+                                        GradeBadge(
+                                            rawValue = fg.rawValue,
+                                            numericValue = fg.value,
+                                            size = 30.dp,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "—",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }

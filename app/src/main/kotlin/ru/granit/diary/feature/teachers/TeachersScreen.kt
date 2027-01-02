@@ -36,12 +36,17 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,6 +65,9 @@ fun TeachersScreen(
     onOpenSubject: (subjectId: String, subjectName: String, periodId: String?) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var searchInput by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(state.query, TextRange(state.query.length)))
+    }
 
     Scaffold(
         topBar = {
@@ -86,13 +94,21 @@ fun TeachersScreen(
                 .padding(innerPadding),
         ) {
             OutlinedTextField(
-                value = state.query,
-                onValueChange = viewModel::updateQuery,
+                value = searchInput,
+                onValueChange = { value ->
+                    searchInput = value
+                    viewModel.updateQuery(value.text)
+                },
                 placeholder = { Text(stringResource(R.string.teachers_search_hint)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
-                    if (state.query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.updateQuery("") }) {
+                    if (searchInput.text.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                searchInput = TextFieldValue("")
+                                viewModel.updateQuery("")
+                            },
+                        ) {
                             Icon(Icons.Rounded.Close, contentDescription = null)
                         }
                     }

@@ -76,9 +76,29 @@ data class ArchiveSubjectFinalRow(
 )
 
 data class AllYearsMatrixRow(
+    val key: String,
     val subjectName: String,
     val gradesByYear: Map<Int, FinalGrade>,
 )
+
+internal fun buildAllYearsMatrix(allFinals: List<FinalGrade>): List<AllYearsMatrixRow> {
+    val subjectKeys = ArchiveGradesCalculator.subjectKeys(allFinals)
+    val matrixBySubject = linkedMapOf<String, MutableMap<Int, FinalGrade>>()
+    allFinals.forEach { fg ->
+        val ys = ArchiveGradesCalculator.parseArchiveYearFromPeriodId(fg.periodId)
+            ?: fg.date?.let(ArchiveGradesCalculator::academicYearStartOf)
+            ?: return@forEach
+        val key = subjectKeys.getValue(fg)
+        val bucket = matrixBySubject.getOrPut(key) { mutableMapOf() }
+        val existing = bucket[ys]
+        if (existing == null || fg.certificatePriority < existing.certificatePriority) {
+            bucket[ys] = fg
+        }
+    }
+    return matrixBySubject.entries
+        .map { (key, byYear) -> AllYearsMatrixRow(key, byYear.getValue(byYear.keys.max()).subjectName, byYear) }
+        .sortedWith(compareBy<AllYearsMatrixRow>({ it.subjectName.lowercase() }, { it.key }))
+}
 
 data class GradesUiState(
     val periods: List<Period> = emptyList(),
@@ -297,22 +317,7 @@ class GradesViewModel(
         val orderedPeriods = periods.sortedWith(
             compareBy<Period> { it.type.ordinal }.thenBy { it.startDate }.thenBy { it.id },
         )
-        val subjectKeys = ArchiveGradesCalculator.subjectKeys(allFinals)
-        val matrixBySubject = linkedMapOf<String, MutableMap<Int, FinalGrade>>()
-        allFinals.forEach { fg ->
-            val ys = ArchiveGradesCalculator.parseArchiveYearFromPeriodId(fg.periodId)
-                ?: fg.date?.let(ArchiveGradesCalculator::academicYearStartOf)
-                ?: return@forEach
-            val key = subjectKeys.getValue(fg)
-            val bucket = matrixBySubject.getOrPut(key) { mutableMapOf() }
-            val existing = bucket[ys]
-            if (existing == null || fg.certificatePriority < existing.certificatePriority) {
-                bucket[ys] = fg
-            }
-        }
-        val allYearsMatrix = matrixBySubject.entries
-            .map { (_, byYear) -> AllYearsMatrixRow(byYear.getValue(byYear.keys.max()).subjectName, byYear) }
-            .sortedBy { it.subjectName.lowercase() }
+        val allYearsMatrix = buildAllYearsMatrix(allFinals)
 
         GradesUiState(
             periods = orderedPeriods,

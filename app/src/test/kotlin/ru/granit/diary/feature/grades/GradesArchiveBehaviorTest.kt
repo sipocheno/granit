@@ -49,4 +49,15 @@ class GradesArchiveBehaviorTest {
         assertEquals(1, y2025.size)
         assertEquals(5, y2025.first().value)
     }
+
+    @Test
+    fun `buildAllYearsMatrix keeps distinct keys when subjects share the same name`() {
+        val finals = listOf(
+            FinalGrade("subj-1", "Алгебра", "arch_2025_year", 5, "5", LocalDate.of(2026, 5, 29), "3011"),
+            FinalGrade("subj-2", "Алгебра", "arch_2025_year", 4, "4", LocalDate.of(2026, 5, 29), "3011"),
+        )
+        val matrix = buildAllYearsMatrix(finals)
+        assertEquals(2, matrix.size)
+        assertEquals(2, matrix.map { it.key }.toSet().size)
+    }
 }
