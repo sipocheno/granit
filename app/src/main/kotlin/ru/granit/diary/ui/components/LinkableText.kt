@@ -34,18 +34,21 @@ fun LinkableText(
     val annotated = buildAnnotatedString {
         append(text)
         URL_REGEX.findAll(text).forEach { match ->
+            val cleanUrl = match.value.trimEnd('.', ',', ';', ':', '!', '?')
+            if (cleanUrl.length <= 8) return@forEach
+            val endIndex = match.range.first + cleanUrl.length
             addLink(
                 url = LinkAnnotation.Url(
-                    url = match.value,
+                    url = cleanUrl,
                     linkInteractionListener = {
                         try {
-                            uriHandler.openUri(match.value)
+                            uriHandler.openUri(cleanUrl)
                         } catch (_: Exception) {
                         }
                     },
                 ),
                 start = match.range.first,
-                end = match.range.last + 1,
+                end = endIndex,
             )
             addStyle(
                 style = SpanStyle(
@@ -53,7 +56,7 @@ fun LinkableText(
                     textDecoration = TextDecoration.Underline,
                 ),
                 start = match.range.first,
-                end = match.range.last + 1,
+                end = endIndex,
             )
         }
     }

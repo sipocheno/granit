@@ -167,6 +167,7 @@ object LessonNoteReminderScheduler {
         )
         if (pendingIntent != null) {
             alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
         }
     }
 

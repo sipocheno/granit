@@ -173,11 +173,11 @@ fun AnalyticsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         state.calendar?.let { cal ->
-                            item(key = "calendar_empty") {
+                            item(key = "calendar_empty", contentType = "calendar") {
                                 ru.granit.diary.ui.components.AcademicCalendarCard(calendar = cal)
                             }
                         }
-                        item(key = "empty") {
+                        item(key = "empty", contentType = "empty") {
                             ru.granit.diary.ui.components.EmptyStateCard(
                                 title = stringResource(R.string.analytics_empty),
                             )
@@ -191,20 +191,20 @@ fun AnalyticsScreen(
                         when (state.selectedSection) {
                             AnalyticsSection.OVERVIEW -> {
                                 // 1. Главные KPI
-                                item(key = "kpi") {
+                                item(key = "kpi", contentType = "kpi") {
                                     KpiOverviewSection(report = report, threshold = state.roundingThreshold)
                                 }
 
                                 // 2. Стрики и рекорды
                                 if (report.bestGoodStreak > 0 || report.periodBestDayCount > 0 || report.busiestWeekday != null) {
-                                    item(key = "streaks") {
+                                    item(key = "streaks", contentType = "streaks") {
                                         StreaksCard(report = report)
                                     }
                                 }
 
                                 // 3. Распределение оценок (кольцо + столбики)
                                 if (report.distribution.total > 0) {
-                                    item(key = "distribution") {
+                                    item(key = "distribution", contentType = "distribution") {
                                         DistributionCard(
                                             title = "Распределение оценок",
                                             distribution = report.distribution,
@@ -214,7 +214,7 @@ fun AnalyticsScreen(
 
                                 // 4. Динамика среднего балла
                                 if (report.runningAverages.size >= 2) {
-                                    item(key = "trend") {
+                                    item(key = "trend", contentType = "trend") {
                                         InteractiveTrendCard(
                                             points = report.runningAverages,
                                             threshold = 4.0 + GradeCalculator.normalizeOffset(state.roundingThreshold),
@@ -225,7 +225,7 @@ fun AnalyticsScreen(
                                 // В обычном режиме показываем компактную шкалу учебного года прямо в Обзоре
                                 if (!state.advancedModeEnabled) {
                                     state.calendar?.let { cal ->
-                                        item(key = "calendar_compact") {
+                                        item(key = "calendar_compact", contentType = "calendar") {
                                             ru.granit.diary.ui.components.AcademicCalendarCard(calendar = cal)
                                         }
                                     }
@@ -237,7 +237,7 @@ fun AnalyticsScreen(
                                 if (overallAvg != null && unweightedAvg != null &&
                                     abs(overallAvg - unweightedAvg) >= 0.005
                                 ) {
-                                    item(key = "weighted_vs_simple") {
+                                    item(key = "weighted_vs_simple", contentType = "weighted_vs_simple") {
                                         WeightedVsSimpleCard(
                                             weighted = overallAvg,
                                             simple = unweightedAvg,
@@ -249,7 +249,7 @@ fun AnalyticsScreen(
 
                             AnalyticsSection.SUBJECTS -> {
                                 if (report.upgradeLevers.isNotEmpty()) {
-                                    item(key = "levers") {
+                                    item(key = "levers", contentType = "levers") {
                                         UpgradeLeversCard(
                                             levers = report.upgradeLevers,
                                             threshold = state.roundingThreshold,
@@ -258,7 +258,7 @@ fun AnalyticsScreen(
                                     }
                                 }
                                 if (report.subjectTrends.size >= 2) {
-                                    item(key = "compare_subjects") {
+                                    item(key = "compare_subjects", contentType = "compare_subjects") {
                                         SubjectComparisonCard(
                                             series = report.subjectTrends,
                                             threshold = 4.0 + GradeCalculator.normalizeOffset(state.roundingThreshold),
@@ -266,7 +266,7 @@ fun AnalyticsScreen(
                                     }
                                 }
                                 if (report.bestSubjects.isNotEmpty()) {
-                                    item(key = "best_subjects") {
+                                    item(key = "best_subjects", contentType = "subject_ranking") {
                                         SubjectRankingCard(
                                             title = "Лучшие предметы",
                                             items = report.bestSubjects,
@@ -276,7 +276,7 @@ fun AnalyticsScreen(
                                     }
                                 }
                                 if (report.borderlineSubjects.isNotEmpty()) {
-                                    item(key = "borderline") {
+                                    item(key = "borderline", contentType = "borderline") {
                                         BorderlineSubjectsCard(
                                             items = report.borderlineSubjects,
                                             threshold = state.roundingThreshold,
@@ -287,7 +287,7 @@ fun AnalyticsScreen(
                                 val sameSubjects = report.focusSubjects.map { it.subjectId }.toSet() ==
                                     report.bestSubjects.map { it.subjectId }.toSet()
                                 if (report.focusSubjects.isNotEmpty() && !sameSubjects) {
-                                    item(key = "focus_subjects") {
+                                    item(key = "focus_subjects", contentType = "subject_ranking") {
                                         SubjectRankingCard(
                                             title = "Зоны роста (самые низкие)",
                                             items = report.focusSubjects,
@@ -297,7 +297,7 @@ fun AnalyticsScreen(
                                     }
                                 }
                                 report.finalSummary?.let { finals ->
-                                    item(key = "finals") {
+                                    item(key = "finals", contentType = "finals") {
                                         AnalyticsCard(title = "Итоговые оценки") {
                                             DistributionBarsOnly(distribution = finals.distribution)
                                             if (finals.matchingProjected + finals.higherThanProjected + finals.lowerThanProjected > 0) {
@@ -314,17 +314,17 @@ fun AnalyticsScreen(
 
                             AnalyticsSection.TIME -> {
                                 state.calendar?.let { cal ->
-                                    item(key = "calendar") {
+                                    item(key = "calendar", contentType = "calendar") {
                                         ru.granit.diary.ui.components.AcademicCalendarCard(calendar = cal)
                                     }
                                 }
                                 if (report.dailyActivity.isNotEmpty()) {
-                                    item(key = "heatmap") {
+                                    item(key = "heatmap", contentType = "heatmap") {
                                         ActivityHeatmapCard(activity = report.dailyActivity)
                                     }
                                 }
                                 if (report.borderlineSubjects.isNotEmpty() || report.focusSubjects.any { it.gradesCount <= 2 }) {
-                                    item(key = "weekly_attention") {
+                                    item(key = "weekly_attention", contentType = "weekly_attention") {
                                         val attention = (report.borderlineSubjects + report.focusSubjects.filter { it.gradesCount <= 2 })
                                             .distinctBy { it.subjectId }
                                             .take(5)
@@ -365,33 +365,33 @@ fun AnalyticsScreen(
                                     }
                                 }
                                 if (report.weekdays.any { it.gradesCount > 0 || it.lessonsCount > 0 || it.absencesCount > 0 }) {
-                                    item(key = "weekdays") {
+                                    item(key = "weekdays", contentType = "weekdays") {
                                         WeekdaysCard(weekdays = report.weekdays, threshold = state.roundingThreshold)
                                     }
                                 }
                                 if (report.months.isNotEmpty()) {
-                                    item(key = "months") {
+                                    item(key = "months", contentType = "months") {
                                         MonthsCard(months = report.months, threshold = state.roundingThreshold)
                                     }
                                 }
                             }
 
                             AnalyticsSection.STUDY -> {
-                                item(key = "attendance") {
+                                item(key = "attendance", contentType = "attendance") {
                                     AttendanceAnalyticsCard(report = report)
                                 }
                                 report.attendanceCorrelation?.let { corr ->
-                                    item(key = "correlation") {
+                                    item(key = "correlation", contentType = "correlation") {
                                         AttendanceCorrelationCard(corr = corr, threshold = state.roundingThreshold)
                                     }
                                 }
                                 if (report.workTypes.isNotEmpty()) {
-                                    item(key = "work_types") {
+                                    item(key = "work_types", contentType = "work_types") {
                                         WorkTypesCard(items = report.workTypes, threshold = state.roundingThreshold)
                                     }
                                 }
                                 if (report.topAbsenceSubjects.isNotEmpty()) {
-                                    item(key = "top_absences") {
+                                    item(key = "top_absences", contentType = "count_by_subject") {
                                         CountBySubjectCard(
                                             title = "Больше всего пропусков",
                                             items = report.topAbsenceSubjects.map { it.subjectName to it.absencesCount },
@@ -401,7 +401,7 @@ fun AnalyticsScreen(
                                     }
                                 }
                                 if (report.topRemarkSubjects.isNotEmpty()) {
-                                    item(key = "top_remarks") {
+                                    item(key = "top_remarks", contentType = "count_by_subject") {
                                         CountBySubjectCard(
                                             title = "Больше всего замечаний",
                                             items = report.topRemarkSubjects.map { it.subjectName to it.remarksCount },
@@ -411,11 +411,11 @@ fun AnalyticsScreen(
                                     }
                                 }
                                 if (report.totalHomework > 0) {
-                                    item(key = "homework") {
+                                    item(key = "homework", contentType = "homework") {
                                         HomeworkAnalyticsCard(report = report)
                                     }
                                 }
-                                item(key = "meta") {
+                                item(key = "meta", contentType = "meta") {
                                     AnalyticsCard(title = "Сводка по учёбе") {
                                         MetaRow("Всего уроков в кэше", RussianPlural.lessons(report.totalLessons))
                                         report.avgLessonsPerDay?.let {

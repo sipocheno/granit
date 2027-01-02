@@ -61,7 +61,7 @@ internal fun BackupAndExportSection(
         )
         ExportActionRow(
             label = stringResource(R.string.settings_export_ics),
-            loading = false,
+            loading = exportingKey == "ics",
             onClick = onExportScheduleIcs,
         )
         ExportActionRow(
@@ -71,7 +71,7 @@ internal fun BackupAndExportSection(
         )
         ExportActionRow(
             label = "Заметки к урокам (Markdown)",
-            loading = false,
+            loading = exportingKey == "md",
             onClick = onExportNotesMarkdown,
         )
         TextButton(
@@ -83,7 +83,7 @@ internal fun BackupAndExportSection(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         ExportActionRow(
             label = "Поделиться конфигом звонков и весов",
-            loading = false,
+            loading = exportingKey == "school_config",
             onClick = onExportSchoolConfig,
         )
         TextButton(
@@ -104,7 +104,7 @@ internal fun BackupAndExportSection(
         )
         ExportActionRow(
             label = stringResource(R.string.settings_export_backup),
-            loading = false,
+            loading = exportingKey == "backup_json",
             onClick = onExportBackupJson,
         )
         TextButton(

@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -71,6 +73,7 @@ class HomeworkViewModel(
     private val repository: DiaryRepository,
     private val preferencesStore: UserPreferencesStore,
     private val savedStateHandle: SavedStateHandle,
+    private val silentEsiaRefresher: ru.granit.diary.sync.SilentEsiaRefresher,
 ) : ViewModel() {
 
     private val _filter = MutableStateFlow(
@@ -110,7 +113,13 @@ class HomeworkViewModel(
         combine(_filter, _selectedDate, _selectedSubjectId, ru.granit.diary.data.AppClock.today) { a, b, c, day ->
             (Triple(a, b, c) to day)
         },
-        combine(_isRefreshing, _isAddOpen, preferencesStore.preferencesFlow, _downloadingAttachmentId, _previewAttachment) { r, a, p, d, pa ->
+        combine(
+            _isRefreshing,
+            _isAddOpen,
+            preferencesStore.preferencesFlow.map { it.showSunday }.distinctUntilChanged(),
+            _downloadingAttachmentId,
+            _previewAttachment,
+        ) { r, a, p, d, pa ->
             HwFlags(r, a, p, d, pa)
         },
         combine(repository.observeSyncStatus(), homeworkAttachmentsFlow, _searchQuery, _deletedNotice) { s, att, q, del ->
@@ -125,7 +134,7 @@ class HomeworkViewModel(
             var d = today.minusDays(7)
             val end = today.plusDays(14)
             while (!d.isAfter(end)) {
-                if (flags.prefs.showSunday || d.dayOfWeek != DayOfWeek.SUNDAY) {
+                if (flags.showSunday || d.dayOfWeek != DayOfWeek.SUNDAY) {
                     add(d)
                 }
                 d = d.plusDays(1)
@@ -198,7 +207,7 @@ class HomeworkViewModel(
             studentIdFlow.collect { studentId ->
                 if (previousStudentId != null && previousStudentId != studentId) selectSubject(null)
                 previousStudentId = studentId
-                if (studentId != null && uiState.value.groupedByDate.isEmpty()) {
+                if (studentId != null && repository.observeSubjects(studentId).firstOrNull().orEmpty().isEmpty()) {
                     repository.bootstrapStudent(studentId)
                 }
             }
@@ -398,32 +407,12 @@ class HomeworkViewModel(
         viewModelScope.launch {
             _downloadingAttachmentId.value = attachment.id
             try {
-                when (val res = repository.downloadAttachment(attachment.url, attachment.title)) {
-                    is DiaryResult.Success -> {
-                        val (file, uri, mime) = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                            ExportManager.saveAttachmentToFile(appContext, res.data)
-                        }
-                        val preview = PreviewableAttachment(res.data.fileName, file, uri, mime)
-                        if (preview.isPdf || preview.isImage) {
-                            _previewAttachment.value = preview
-                        } else if (!ExportManager.openUri(appContext, uri, mime)) {
-                            Toast.makeText(appContext, "Не найдено приложение для открытия файла", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    is DiaryResult.Failure -> {
-                        val msg = when (val e = res.error) {
-                            DiaryError.SessionExpired -> "Сессия истекла — войдите заново"
-                            DiaryError.NetworkUnavailable -> "Нет подключения к сети"
-                            is DiaryError.Unknown -> e.message ?: "Не удалось скачать файл"
-                            else -> "Не удалось скачать файл"
-                        }
-                        Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                Toast.makeText(appContext, "Не удалось сохранить вложение", Toast.LENGTH_SHORT).show()
+                ExportManager.downloadAndOpenAttachment(
+                    appContext = appContext,
+                    repository = repository,
+                    attachment = attachment,
+                    onPreview = { _previewAttachment.value = it },
+                )
             } finally {
                 _downloadingAttachmentId.value = null
             }
@@ -470,7 +459,11 @@ class HomeworkViewModel(
             val today = ru.granit.diary.data.AppClock.today.value
             _isRefreshing.value = true
             try {
-                repository.syncHomework(studentId, today.minusDays(7), today.plusDays(14), force = true)
+                val res = repository.syncHomework(studentId, today.minusDays(7), today.plusDays(14), force = true)
+                if (res.error is DiaryError.SessionExpired && silentEsiaRefresher.tryRefresh()) {
+                    repository.clearSessionExpiredError()
+                    repository.syncHomework(studentId, today.minusDays(7), today.plusDays(14), force = true)
+                }
             } finally {
                 _isRefreshing.value = false
             }
@@ -481,7 +474,7 @@ class HomeworkViewModel(
 private data class HwFlags(
     val isRefreshing: Boolean,
     val isAddOpen: Boolean,
-    val prefs: ru.granit.diary.core.storage.prefs.UserPreferences,
+    val showSunday: Boolean,
     val downloadingAttachmentId: String?,
     val previewAttachment: PreviewableAttachment?,
 )

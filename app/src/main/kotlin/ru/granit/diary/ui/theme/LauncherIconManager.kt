@@ -23,17 +23,20 @@ object LauncherIconManager {
             PRESET_GRUVBOX -> ALIAS_GRUVBOX
             else -> ALIAS_CLASSIC
         }
-        listOf(ALIAS_CLASSIC, ALIAS_LIGHT, ALIAS_GRUVBOX).forEach { alias ->
-            val state = if (alias == target) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } else {
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        // Сначала включаем целевой alias, затем отключаем остальные, чтобы приложение всегда имело точку входа.
+        pm.setComponentEnabledSetting(
+            ComponentName(context.packageName, target),
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+        listOf(ALIAS_CLASSIC, ALIAS_LIGHT, ALIAS_GRUVBOX)
+            .filter { it != target }
+            .forEach { alias ->
+                pm.setComponentEnabledSetting(
+                    ComponentName(context.packageName, alias),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
             }
-            pm.setComponentEnabledSetting(
-                ComponentName(context.packageName, alias),
-                state,
-                PackageManager.DONT_KILL_APP,
-            )
-        }
     }
 }

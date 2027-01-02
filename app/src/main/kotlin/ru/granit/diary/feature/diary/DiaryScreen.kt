@@ -701,7 +701,7 @@ fun DiaryScreen(
                                             }
                                         }
                                         val existingNote = state.lessonNotes[wideLesson.id].orEmpty()
-                                        var wideDraftNote by remember(wideLesson.id, existingNote) { mutableStateOf(existingNote) }
+                                        var wideDraftNote by remember(wideLesson.id) { mutableStateOf(existingNote) }
                                         OutlinedTextField(
                                             value = wideDraftNote,
                                             onValueChange = { wideDraftNote = it },
@@ -803,7 +803,9 @@ fun DiaryScreen(
     if (isWeekGridOpen) {
         val monday = DateFormatting.mondayOf(visibleDate)
         val weekMap = remember(state.lessonsByDate, monday) {
-            (0 until 6).associate { offset ->
+            val hasSunday = state.lessonsByDate[monday.plusDays(6)].orEmpty().isNotEmpty()
+            val dayCount = if (hasSunday) 7 else 6
+            (0 until dayCount).associate { offset ->
                 val d = monday.plusDays(offset.toLong())
                 d to state.lessonsByDate[d].orEmpty()
             }
@@ -855,7 +857,7 @@ private fun WeekendCard(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(key = "weekend_card", contentType = "weekend_card") {
             ru.granit.diary.ui.components.EmptyStateCard(
                 title = stringResource(R.string.diary_weekend_title),
                 subtitle = stringResource(R.string.diary_weekend_subtitle),
@@ -874,7 +876,7 @@ private fun WeekendCard(
             )
         }
         if (vacations.isNotEmpty()) {
-            item {
+            item(key = "vacations_card", contentType = "vacations_card") {
                 ru.granit.diary.ui.components.VacationListCard(
                     vacations = vacations,
                     today = today,

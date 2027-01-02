@@ -107,6 +107,7 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val prefs = state.preferences
     val snackbarHostState = remember { SnackbarHostState() }
+    val localContext = androidx.compose.ui.platform.LocalContext.current
     val cacheClearedText = stringResource(R.string.settings_cache_cleared)
     var weightsExpanded by remember { mutableStateOf(false) }
     var bellsExpanded by remember { mutableStateOf(false) }
@@ -182,11 +183,21 @@ fun SettingsScreen(
         }
     }
 
+    var pendingQrCameraFile by remember { mutableStateOf<java.io.File?>(null) }
     val scanQrCameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicturePreview(),
-    ) { bitmap ->
-        if (bitmap != null) {
-            viewModel.importSchoolConfigFromQrBitmap(bitmap)
+        contract = ActivityResultContracts.TakePicture(),
+    ) { saved ->
+        val file = pendingQrCameraFile
+        pendingQrCameraFile = null
+        if (saved && file != null) {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                localContext,
+                ru.granit.diary.data.ExportManager.authority(localContext),
+                file,
+            )
+            viewModel.importSchoolConfigFromQrUri(uri, tempFileToDelete = file)
+        } else {
+            file?.delete()
         }
     }
 
@@ -767,7 +778,18 @@ fun SettingsScreen(
     if (showSchoolConfigQrDialog) {
         SchoolConfigQrDialog(
             generateQr = viewModel::generateSchoolConfigQr,
-            onScanCamera = { scanQrCameraLauncher.launch(null) },
+            onScanCamera = {
+                val dir = java.io.File(localContext.cacheDir, "exports").apply { mkdirs() }
+                val file = java.io.File(dir, "qr_scan_${java.util.UUID.randomUUID()}.jpg")
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    localContext,
+                    ru.granit.diary.data.ExportManager.authority(localContext),
+                    file,
+                )
+                pendingQrCameraFile?.delete()
+                pendingQrCameraFile = file
+                scanQrCameraLauncher.launch(uri)
+            },
             onPickImage = { importQrImageLauncher.launch(arrayOf("image/*")) },
             onDismiss = { showSchoolConfigQrDialog = false },
         )

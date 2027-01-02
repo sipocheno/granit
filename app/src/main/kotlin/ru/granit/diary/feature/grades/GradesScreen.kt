@@ -210,7 +210,7 @@ fun GradesScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (showingArchiveFinalsOnly) {
-                            item(key = "summary") {
+                            item(key = "summary", contentType = "summary") {
                                 GradesSummaryCard(
                                     average = state.overallAverage,
                                     threshold = state.roundingThreshold,
@@ -221,7 +221,7 @@ fun GradesScreen(
                                 state.allArchiveFinalRows.associate { it.subjectName to it.finals },
                             )
                             if (certResult.status != ru.granit.diary.core.model.calculator.CertificateStatus.NO_DATA) {
-                                item(key = "honor_certificate") {
+                                item(key = "honor_certificate", contentType = "honor_certificate") {
                                     val ys = state.selectedArchiveYearStart
                                     HonorCertificateCard(
                                         result = certResult,
@@ -231,7 +231,7 @@ fun GradesScreen(
                                 }
                             }
                             if (state.archiveFinalRows.isEmpty()) {
-                                item(key = "empty_arch_search") {
+                                item(key = "empty_arch_search", contentType = "empty") {
                                     EmptyGradesPlaceholder(isArchiveYear = false, isRefreshing = state.isRefreshing)
                                 }
                             } else {
@@ -241,7 +241,7 @@ fun GradesScreen(
                             }
                         } else when (state.viewMode) {
                             GradesViewMode.BY_SUBJECT -> {
-                                item(key = "summary") {
+                                item(key = "summary", contentType = "summary") {
                                     GradesSummaryCard(
                                         average = state.overallAverage,
                                         threshold = state.roundingThreshold,
@@ -249,12 +249,12 @@ fun GradesScreen(
                                     )
                                 }
                                 if (state.honorRollForecast.totalSubjects > 0) {
-                                    item(key = "honor_forecast") {
+                                    item(key = "honor_forecast", contentType = "honor_forecast") {
                                         HonorRollForecastCard(forecast = state.honorRollForecast)
                                     }
                                 }
                                 if (state.subjects.isEmpty()) {
-                                    item(key = "empty") { EmptyGradesPlaceholder(isArchiveYear = state.isArchiveYear, isRefreshing = state.isRefreshing) }
+                                    item(key = "empty", contentType = "empty") { EmptyGradesPlaceholder(isArchiveYear = state.isArchiveYear, isRefreshing = state.isRefreshing) }
                                 } else {
                                     items(state.subjects, key = { it.subjectId }, contentType = { "subject_row" }) { row ->
                                         SubjectRowCard(
@@ -273,7 +273,7 @@ fun GradesScreen(
                             }
 
                         GradesViewMode.FEED -> {
-                            item(key = "summary") {
+                            item(key = "summary", contentType = "summary") {
                                 GradesSummaryCard(
                                     average = state.overallAverage,
                                     threshold = state.roundingThreshold,
@@ -298,7 +298,7 @@ fun GradesScreen(
                                 }
                             }
                             if (state.feed.isEmpty()) {
-                                item(key = "empty_feed") { EmptyGradesPlaceholder(isArchiveYear = state.isArchiveYear, isRefreshing = state.isRefreshing) }
+                                item(key = "empty_feed", contentType = "empty") { EmptyGradesPlaceholder(isArchiveYear = state.isArchiveYear, isRefreshing = state.isRefreshing) }
                             } else {
                                 items(state.feed, key = { it.id }, contentType = { "grade_feed" }) { grade ->
                                     GradeFeedCard(
@@ -312,15 +312,18 @@ fun GradesScreen(
                         }
 
                         GradesViewMode.ATTENDANCE -> {
-                            item(key = "att_summary") {
+                            item(key = "att_summary", contentType = "att_summary") {
                                 AttendanceSummaryCard(
                                     absences = state.absencesCount,
                                     lates = state.latesCount,
                                     remarks = state.remarksCount,
                                 )
                             }
-                            item(key = "att_filters") {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item(key = "att_filters", contentType = "att_filters") {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     FilterChip(
                                         selected = state.attendanceFilter == AttendanceFilter.ALL,
                                         onClick = { viewModel.selectAttendanceFilter(AttendanceFilter.ALL) },

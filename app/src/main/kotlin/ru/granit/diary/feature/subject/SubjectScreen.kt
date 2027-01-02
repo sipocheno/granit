@@ -524,7 +524,7 @@ fun SubjectScreen(
                 }
             }
 
-            items(state.grades, key = { it.id }) { grade ->
+            items(state.grades, key = { it.id }, contentType = { "subject_grade" }) { grade ->
                 val isSelected = grade.id in selectedForBulk
                 val personalNote = state.gradeNotes[grade.id].orEmpty()
                 Surface(
@@ -654,7 +654,14 @@ fun SubjectScreen(
                             FilterChip(
                                 selected = draft.contains(reason, ignoreCase = true),
                                 onClick = {
-                                    draft = if (draft.isBlank()) reason else "${draft.trim()} · $reason"
+                                    val parts = draft.split("·").map { it.trim() }.filter { it.isNotEmpty() }
+                                    draft = if (parts.any { it.equals(reason, ignoreCase = true) }) {
+                                        parts.filterNot { it.equals(reason, ignoreCase = true) }.joinToString(" · ")
+                                    } else if (draft.isBlank()) {
+                                        reason
+                                    } else {
+                                        "${draft.trim()} · $reason"
+                                    }
                                 },
                                 label = { Text(reason, style = MaterialTheme.typography.labelSmall) },
                             )

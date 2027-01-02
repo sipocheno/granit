@@ -171,20 +171,20 @@ class SubjectViewModel(
         combine(officialFinalFlow, finalHistoryFlow) { a, b -> a to b },
         combine(repository.observeGradeWeightOverrides(), repository.observeGradeNotes()) { w, n -> w to n },
         combine(_excludedIds, _virtualGrades, _selectedWeight) { a, b, c -> Triple(a, b, c) },
-        preferencesStore.preferencesFlow,
-    ) { grades, (officialFinal, finalHistory), (overrides, gradeNotes), (excluded, virtual, selectedWeight), prefs ->
-        val threshold = prefs.roundingThreshold
+        preferencesStore.preferencesFlow
+            .map { Triple(it.roundingThreshold, it.subjectTargets[subjectId], it.workTypeWeights) }
+            .distinctUntilChanged(),
+    ) { grades, (officialFinal, finalHistory), (overrides, gradeNotes), (excluded, virtual, selectedWeight), (threshold, targetGrade, workTypeWeights) ->
         val summary = GradeCalculator.summarizeWeighted(
             grades = grades,
             roundingThreshold = threshold,
             excludedGradeIds = excluded,
             virtualGrades = virtual,
         )
-        val targetGrade = prefs.subjectTargets[subjectId]
         val (wSum, tWeight) = GradeCalculator.accumulateWeighted(grades, excluded, virtual)
         val neededTarget5 = targetGrade?.let { GradeCalculator.calculateNeeded(wSum, tWeight, it, 5, threshold) }
         val neededTarget4 = targetGrade?.let { GradeCalculator.calculateNeeded(wSum, tWeight, it, 4, threshold) }
-        val recommendedType = prefs.workTypeWeights.maxByOrNull { it.value }?.key
+        val recommendedType = workTypeWeights.maxByOrNull { it.value }?.key
             ?.replaceFirstChar { it.titlecase(ru.granit.diary.data.DateFormatting.RU_LOCALE) }
         SubjectUiState(
             subjectId = subjectId,

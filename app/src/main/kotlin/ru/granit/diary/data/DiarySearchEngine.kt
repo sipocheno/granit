@@ -101,7 +101,7 @@ class DiarySearchIndex internal constructor(private val hits: List<DiarySearchHi
         return hits.asSequence()
             .filter { hit ->
                 hit.snippet.contains(q, ignoreCase = true) ||
-                    (hit.kind == SearchHitKind.HOMEWORK && hit.subjectName.contains(q, ignoreCase = true))
+                    hit.subjectName.contains(q, ignoreCase = true)
             }
             .take(50)
             .toList()

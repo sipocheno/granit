@@ -225,8 +225,11 @@ object ExportManager {
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "granit_summary_${AppClock.today.value}_${java.util.UUID.randomUUID()}.png")
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
-        bitmap.recycle()
+        try {
+            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
+        } finally {
+            bitmap.recycle()
+        }
         val uri = FileProvider.getUriForFile(context, authority(context), file)
         return exportedFromUri(file, uri, "image/png", "Карточка итогов (PNG)")
     }
@@ -281,5 +284,45 @@ object ExportManager {
         var end = text.length
         while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) end--
         return text.substring(0, end.coerceAtLeast(1)) + "…"
+    }
+
+    internal suspend fun downloadAndOpenAttachment(
+        appContext: Context,
+        repository: DiaryRepository,
+        attachment: ru.granit.diary.core.model.entity.Attachment,
+        onPreview: (ru.granit.diary.ui.components.PreviewableAttachment) -> Unit,
+    ) {
+        try {
+            when (val res = repository.downloadAttachment(attachment.url, attachment.title)) {
+                is ru.granit.diary.core.model.contract.DiaryResult.Success -> {
+                    val (file, uri, mime) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        saveAttachmentToFile(appContext, res.data)
+                    }
+                    val preview = ru.granit.diary.ui.components.PreviewableAttachment(res.data.fileName, file, uri, mime)
+                    if (preview.isPdf || preview.isImage) {
+                        onPreview(preview)
+                    } else if (!openUri(appContext, uri, mime)) {
+                        android.widget.Toast.makeText(
+                            appContext,
+                            "Не найдено приложение для открытия файла",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                is ru.granit.diary.core.model.contract.DiaryResult.Failure -> {
+                    val msg = when (val e = res.error) {
+                        ru.granit.diary.core.model.contract.DiaryError.SessionExpired -> "Сессия истекла — войдите заново"
+                        ru.granit.diary.core.model.contract.DiaryError.NetworkUnavailable -> "Нет подключения к сети"
+                        is ru.granit.diary.core.model.contract.DiaryError.Unknown -> e.message ?: "Не удалось скачать файл"
+                        else -> "Не удалось скачать файл"
+                    }
+                    android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(appContext, "Не удалось сохранить вложение", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 }

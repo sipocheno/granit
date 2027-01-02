@@ -384,6 +384,7 @@ class SettingsViewModel(
     }
 
     fun exportBackupZip() {
+        if (_exportingKey.value != null) return
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
             _exportingKey.value = "zip"
@@ -404,6 +405,7 @@ class SettingsViewModel(
     }
 
     fun importBackupZipFromUri(uri: Uri) {
+        if (_exportingKey.value != null) return
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
             _exportingKey.value = "zip_import"
@@ -437,45 +439,28 @@ class SettingsViewModel(
     }
 
     fun exportGradesPdf() {
+        if (_exportingKey.value != null) return
         viewModelScope.launch {
             val student = uiState.value.activeStudent
             val studentId = student?.id ?: return@launch
             _exportingKey.value = "pdf"
-            val exported = withContext(Dispatchers.IO) {
-                val prefs = preferencesStore.getPreferences()
-                val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
-                val explicit = repository.selectedPeriodIdFlow.value
-                val active = periods.firstOrNull { it.id == explicit }
-                    ?: periods.firstOrNull { it.isCurrent }
-                    ?: periods.firstOrNull()
-                    ?: return@withContext null
-                val grades = repository.observeGradesInRange(studentId, active.startDate, active.endDate)
-                    .firstOrNull().orEmpty()
-                if (grades.isEmpty()) return@withContext null
-                val summary = GradeCalculator.summarize(grades, prefs.roundingThreshold)
-                val rows = grades
-                    .groupBy { it.subjectId }
-                    .values
-                    .map { list ->
-                        val subjName = list.first().subjectName
-                        val s = GradeCalculator.summarize(list, prefs.roundingThreshold)
-                        val gText = list.filter { it.isNumeric }
-                            .sortedBy { it.date }
-                            .joinToString(" ") { it.rawValue }
-                        PdfSubjectRow(subjName, s.average, s.projectedFinal, gText)
-                    }
-                    .sortedBy { it.subjectName }
-                ExportManager.exportGradesPdf(
-                    context = appContext,
-                    studentName = student.shortName,
-                    periodTitle = active.fullTitle,
-                    overallAverage = summary.average,
-                    roundingThreshold = prefs.roundingThreshold,
-                    distribution = summary.distribution,
-                    rows = rows,
-                )
+            val exported = try {
+                withContext(Dispatchers.IO) {
+                    val data = exportCoordinator.loadGradeExportRows(studentId, includeGradesText = true)
+                        ?: return@withContext null
+                    ExportManager.exportGradesPdf(
+                        context = appContext,
+                        studentName = student.shortName,
+                        periodTitle = data.periodTitle,
+                        overallAverage = data.summary.average,
+                        roundingThreshold = data.roundingThreshold,
+                        distribution = data.summary.distribution,
+                        rows = data.rows,
+                    )
+                }
+            } finally {
+                _exportingKey.value = null
             }
-            _exportingKey.value = null
             if (exported == null) {
                 _statusMessage.value = "Нет оценок за выбранный период для экспорта"
                 return@launch
@@ -485,41 +470,27 @@ class SettingsViewModel(
     }
 
     fun exportGradeCard(darkTheme: Boolean) {
+        if (_exportingKey.value != null) return
         viewModelScope.launch {
             val student = uiState.value.activeStudent
             val studentId = student?.id ?: return@launch
             _exportingKey.value = if (darkTheme) "card_dark" else "card_light"
-            val exported = withContext(Dispatchers.IO) {
-                val prefs = preferencesStore.getPreferences()
-                val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
-                val explicit = repository.selectedPeriodIdFlow.value
-                val active = periods.firstOrNull { it.id == explicit }
-                    ?: periods.firstOrNull { it.isCurrent }
-                    ?: periods.firstOrNull()
-                    ?: return@withContext null
-                val grades = repository.observeGradesInRange(studentId, active.startDate, active.endDate)
-                    .firstOrNull().orEmpty()
-                if (grades.isEmpty()) return@withContext null
-                val summary = GradeCalculator.summarize(grades, prefs.roundingThreshold)
-                val rows = grades
-                    .groupBy { it.subjectId }
-                    .values
-                    .map { list ->
-                        val subjName = list.first().subjectName
-                        val s = GradeCalculator.summarize(list, prefs.roundingThreshold)
-                        PdfSubjectRow(subjName, s.average, s.projectedFinal, "")
-                    }
-                    .sortedBy { it.subjectName }
-                ExportManager.exportGradeCardPng(
-                    context = appContext,
-                    studentName = student.shortName,
-                    periodTitle = active.fullTitle,
-                    overallAverage = summary.average,
-                    rows = rows,
-                    darkTheme = darkTheme,
-                )
+            val exported = try {
+                withContext(Dispatchers.IO) {
+                    val data = exportCoordinator.loadGradeExportRows(studentId, includeGradesText = false)
+                        ?: return@withContext null
+                    ExportManager.exportGradeCardPng(
+                        context = appContext,
+                        studentName = student.shortName,
+                        periodTitle = data.periodTitle,
+                        overallAverage = data.summary.average,
+                        rows = data.rows,
+                        darkTheme = darkTheme,
+                    )
+                }
+            } finally {
+                _exportingKey.value = null
             }
-            _exportingKey.value = null
             if (exported == null) {
                 _statusMessage.value = "Нет оценок за выбранный период для карточки"
                 return@launch
@@ -533,6 +504,7 @@ class SettingsViewModel(
     }
 
     fun exportScheduleWallpaper(options: WallpaperOptions) {
+        if (_exportingKey.value != null) return
         viewModelScope.launch {
             val student = uiState.value.activeStudent
             val studentId = student?.id ?: return@launch
@@ -716,11 +688,15 @@ class SettingsViewModel(
     }
 
     fun exportSchedulePdf() {
+        if (_exportingKey.value != null) return
         viewModelScope.launch {
             val student = uiState.value.activeStudent ?: return@launch
             _exportingKey.value = "sched_pdf"
-            val exported = exportCoordinator.exportSchedulePdf(student.id, student.shortName)
-            _exportingKey.value = null
+            val exported = try {
+                exportCoordinator.exportSchedulePdf(student.id, student.shortName)
+            } finally {
+                _exportingKey.value = null
+            }
             if (exported == null) {
                 _statusMessage.value = "Нет уроков за текущую неделю для экспорта"
                 return@launch
@@ -734,8 +710,14 @@ class SettingsViewModel(
     }
 
     fun exportSchoolConfig() {
+        if (_exportingKey.value != null) return
         viewModelScope.launch {
-            _pendingExport.value = schoolConfigCoordinator.exportToFile()
+            _exportingKey.value = "school_config"
+            try {
+                _pendingExport.value = schoolConfigCoordinator.exportToFile()
+            } finally {
+                _exportingKey.value = null
+            }
         }
     }
 
@@ -748,9 +730,13 @@ class SettingsViewModel(
     suspend fun generateSchoolConfigQr(): Result<android.graphics.Bitmap> =
         schoolConfigCoordinator.generateQr()
 
-    fun importSchoolConfigFromQrUri(uri: Uri) {
+    fun importSchoolConfigFromQrUri(uri: Uri, tempFileToDelete: java.io.File? = null) {
         viewModelScope.launch {
-            _statusMessage.value = schoolConfigCoordinator.importFromQrUri(uri)
+            try {
+                _statusMessage.value = schoolConfigCoordinator.importFromQrUri(uri)
+            } finally {
+                tempFileToDelete?.delete()
+            }
         }
     }
 
@@ -761,15 +747,27 @@ class SettingsViewModel(
     }
 
     fun exportNotesMarkdown() {
+        if (_exportingKey.value != null) return
         viewModelScope.launch {
-            _pendingExport.value = exportCoordinator.exportNotesMarkdown()
+            _exportingKey.value = "md"
+            try {
+                _pendingExport.value = exportCoordinator.exportNotesMarkdown()
+            } finally {
+                _exportingKey.value = null
+            }
         }
     }
 
     fun exportScheduleIcs() {
+        if (_exportingKey.value != null) return
         viewModelScope.launch {
             val student = uiState.value.activeStudent ?: return@launch
-            val exported = exportCoordinator.exportScheduleIcs(student.id, student.shortName)
+            _exportingKey.value = "ics"
+            val exported = try {
+                exportCoordinator.exportScheduleIcs(student.id, student.shortName)
+            } finally {
+                _exportingKey.value = null
+            }
             if (exported == null) {
                 _statusMessage.value = "Нет уроков для экспорта"
                 return@launch
@@ -779,14 +777,18 @@ class SettingsViewModel(
     }
 
     fun exportBackupJson() {
+        if (_exportingKey.value != null) return
         viewModelScope.launch {
             val studentId = uiState.value.activeStudent?.id ?: return@launch
+            _exportingKey.value = "backup_json"
             try {
                 _pendingExport.value = backupCoordinator.exportBackupJson(studentId)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 _statusMessage.value = "Не удалось создать резервную копию"
+            } finally {
+                _exportingKey.value = null
             }
         }
     }

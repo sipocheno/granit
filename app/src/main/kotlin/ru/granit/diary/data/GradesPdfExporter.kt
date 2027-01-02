@@ -106,9 +106,11 @@ object GradesPdfExporter {
                 canvas = page.canvas
                 y = 48f
             }
-            val subj = if (row.subjectName.length > 26) row.subjectName.take(25) + "…" else row.subjectName
+            val subjMaxW = 175f
+            val subj = ExportManager.ellipsizeText(row.subjectName, bodyPaint, subjMaxW)
             canvas.drawText(subj, margin, y, bodyPaint)
-            val gradesShort = if (row.gradesText.length > 42) row.gradesText.take(41) + "…" else row.gradesText
+            val gradesMaxW = (pageWidth - margin - 103f) - (margin + 185f)
+            val gradesShort = ExportManager.ellipsizeText(row.gradesText, subtitlePaint, gradesMaxW)
             canvas.drawText(gradesShort, margin + 185f, y, subtitlePaint)
 
             val avgText = row.average?.let(DateFormatting::formatAverage) ?: "—"
@@ -132,8 +134,11 @@ object GradesPdfExporter {
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "granit_grades_${AppClock.today.value}_${java.util.UUID.randomUUID()}.pdf")
-        FileOutputStream(file).use { doc.writeTo(it) }
-        doc.close()
+        try {
+            FileOutputStream(file).use { doc.writeTo(it) }
+        } finally {
+            doc.close()
+        }
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
         return ExportManager.exportedFromUri(file, uri, "application/pdf", "Сводка оценок (PDF)")
     }

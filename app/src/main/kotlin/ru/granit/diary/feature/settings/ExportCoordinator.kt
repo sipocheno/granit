@@ -5,7 +5,10 @@ import android.graphics.Bitmap
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
+import ru.granit.diary.core.model.calculator.GradeCalculator
+import ru.granit.diary.core.model.calculator.GradeSummary
 import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.AppClock
@@ -14,8 +17,16 @@ import ru.granit.diary.data.DiaryRepository
 import ru.granit.diary.data.ExportManager
 import ru.granit.diary.data.ExportedFile
 import ru.granit.diary.data.NotesMarkdownExporter
+import ru.granit.diary.data.PdfSubjectRow
 import ru.granit.diary.data.SchedulePdfExporter
 import ru.granit.diary.data.WallpaperOptions
+
+internal data class GradeExportData(
+    val periodTitle: String,
+    val roundingThreshold: Double,
+    val summary: GradeSummary,
+    val rows: List<PdfSubjectRow>,
+)
 
 /**
  * Координатор экспорта расписания (PDF, обои, `.ics`) и заметок в Markdown.
@@ -25,6 +36,45 @@ internal class ExportCoordinator(
     private val repository: DiaryRepository,
     private val preferencesStore: UserPreferencesStore,
 ) {
+    suspend fun loadGradeExportRows(
+        studentId: String,
+        includeGradesText: Boolean,
+    ): GradeExportData? {
+        val prefs = preferencesStore.getPreferences()
+        val periods = repository.observeAcademicPeriods(studentId).firstOrNull().orEmpty()
+        val explicit = repository.selectedPeriodIdFlow.value
+        val active = periods.firstOrNull { it.id == explicit }
+            ?: periods.firstOrNull { it.isCurrent }
+            ?: periods.firstOrNull()
+            ?: return null
+        val grades = repository.observeGradesInRange(studentId, active.startDate, active.endDate)
+            .firstOrNull().orEmpty()
+        if (grades.isEmpty()) return null
+        val summary = GradeCalculator.summarize(grades, prefs.roundingThreshold)
+        val rows = grades
+            .groupBy { it.subjectId }
+            .values
+            .map { list ->
+                val subjName = list.first().subjectName
+                val s = GradeCalculator.summarize(list, prefs.roundingThreshold)
+                val gText = if (includeGradesText) {
+                    list.filter { it.isNumeric }
+                        .sortedBy { it.date }
+                        .joinToString(" ") { it.rawValue }
+                } else {
+                    ""
+                }
+                PdfSubjectRow(subjName, s.average, s.projectedFinal, gText)
+            }
+            .sortedBy { it.subjectName }
+        return GradeExportData(
+            periodTitle = active.fullTitle,
+            roundingThreshold = prefs.roundingThreshold,
+            summary = summary,
+            rows = rows,
+        )
+    }
+
     suspend fun loadWeekLessonsForExport(
         studentId: String,
         useNextWeek: Boolean,

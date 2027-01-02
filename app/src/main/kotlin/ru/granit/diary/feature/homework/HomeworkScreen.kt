@@ -129,7 +129,7 @@ fun HomeworkScreen(
         mutableStateOf(TextFieldValue(state.searchQuery, TextRange(state.searchQuery.length)))
     }
     var subjectMenuExpanded by remember { mutableStateOf(false) }
-    var focusHomework by remember { mutableStateOf<Homework?>(null) }
+    var focusHomeworkId by rememberSaveable { mutableStateOf<String?>(null) }
     var showShareSheet by remember { mutableStateOf(false) }
     var showArchiveSheet by remember { mutableStateOf(false) }
     var seriesDeleteCandidate by remember { mutableStateOf<Homework?>(null) }
@@ -368,17 +368,18 @@ fun HomeworkScreen(
                                         }
                                     }
                                     items(items, key = { it.homeworkKind + ":" + it.id }, contentType = { "homework" }) { hw ->
+                                        val currentHw by androidx.compose.runtime.rememberUpdatedState(hw)
                                         @Suppress("DEPRECATION")
                                         val dismissState = rememberSwipeToDismissBoxState(
                                             confirmValueChange = { value ->
                                                 when (value) {
                                                     SwipeToDismissBoxValue.StartToEnd -> {
-                                                        viewModel.toggleCompleted(hw, !hw.isCompleted)
+                                                        viewModel.toggleCompleted(currentHw, !currentHw.isCompleted)
                                                         false
                                                     }
                                                     SwipeToDismissBoxValue.EndToStart -> {
-                                                        if (hw.isPersonal) {
-                                                            viewModel.moveToTomorrow(hw)
+                                                        if (currentHw.isPersonal) {
+                                                            viewModel.moveToTomorrow(currentHw)
                                                         }
                                                         false
                                                     }
@@ -438,7 +439,7 @@ fun HomeworkScreen(
                                                     null
                                                 },
                                                 onFocusTimer = if (!hw.isCompleted) {
-                                                    { focusHomework = hw }
+                                                    { focusHomeworkId = hw.homeworkKind + ":" + hw.id }
                                                 } else {
                                                     null
                                                 },
@@ -536,14 +537,17 @@ fun HomeworkScreen(
         )
     }
 
+    val focusHomework = focusHomeworkId?.let { id ->
+        state.groupedByDate.values.flatten().firstOrNull { it.homeworkKind + ":" + it.id == id }
+    }
     focusHomework?.let { hw ->
         PomodoroDialog(
             homework = hw,
             onComplete = {
                 viewModel.toggleCompleted(hw, true)
-                focusHomework = null
+                focusHomeworkId = null
             },
-            onDismiss = { focusHomework = null },
+            onDismiss = { focusHomeworkId = null },
         )
     }
 

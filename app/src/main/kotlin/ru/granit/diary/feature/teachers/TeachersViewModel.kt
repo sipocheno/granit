@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -112,8 +113,8 @@ class TeachersViewModel(
         combine(gradesFlow, allPeriodGradesFlow, lessonsFlow) { g, allG, lessons -> Triple(g, allG, lessons) },
         periodSelectionFlow,
         combine(_query, _selectedTeacherId, _isRefreshing) { a, b, c -> Triple(a, b, c) },
-        preferencesStore.preferencesFlow,
-    ) { teachers, (grades, allGrades, lessons), sel, (query, selectedId, refreshing), prefs ->
+        preferencesStore.preferencesFlow.map { it.roundingThreshold }.distinctUntilChanged(),
+    ) { teachers, (grades, allGrades, lessons), sel, (query, selectedId, refreshing), threshold ->
         val activePeriod = sel.active
         val q = query.trim().lowercase()
         val gradesBySubjectName = grades.groupBy { it.subjectName.lowercase() }
@@ -202,7 +203,7 @@ class TeachersViewModel(
             items = enriched,
             query = query,
             selectedTeacherId = selectedId,
-            roundingThreshold = prefs.roundingThreshold,
+            roundingThreshold = threshold,
             activePeriodId = activePeriod?.id,
             isRefreshing = refreshing,
         )
@@ -217,7 +218,7 @@ class TeachersViewModel(
     init {
         viewModelScope.launch {
             studentIdFlow.collect { studentId ->
-                if (studentId != null && uiState.value.items.isEmpty()) {
+                if (studentId != null && repository.observeTeachers(studentId).firstOrNull().orEmpty().isEmpty()) {
                     repository.syncTeachers(studentId)
                 }
             }

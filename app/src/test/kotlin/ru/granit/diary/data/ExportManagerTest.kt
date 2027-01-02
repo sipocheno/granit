@@ -2,6 +2,7 @@ package ru.granit.diary.data
 
 import java.time.LocalDate
 import java.time.LocalTime
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.granit.diary.core.model.entity.Lesson
@@ -55,5 +56,33 @@ class ExportManagerTest {
         assertTrue("BEGIN:VALARM" in ics)
         assertTrue("TRIGGER:-P1D" in ics)
         assertTrue("END:VALARM" in ics)
+    }
+
+    @Test
+    fun `renderBitmap throws IllegalArgumentException when schedule overflows`() {
+        val date = LocalDate.of(2026, 12, 28)
+        val lessons = (1..15).map { num ->
+            Lesson(
+                id = "lesson-$num",
+                date = date,
+                number = num,
+                startTime = LocalTime.of(8, 0),
+                endTime = LocalTime.of(8, 45),
+                subjectId = "subj-$num",
+                subjectName = "Предмет $num",
+            )
+        }
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            ScheduleWallpaperRenderer.renderBitmap(
+                lessonsByDate = mapOf(date to lessons),
+                studentName = "Ученик",
+                weekLabel = "28 дек – 1 янв",
+                options = WallpaperOptions(
+                    orientation = ScheduleImageOrientation.HORIZONTAL,
+                    accentColorArgb = 0,
+                ),
+            )
+        }
+        assertTrue(ex.message.orEmpty().contains("PDF"))
     }
 }

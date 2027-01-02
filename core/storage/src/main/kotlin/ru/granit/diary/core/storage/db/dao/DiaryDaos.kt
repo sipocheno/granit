@@ -182,6 +182,12 @@ interface GradeDao {
         toEpochDay: Long,
     ): List<GradeEntity>
 
+    @Query("SELECT * FROM grades WHERE studentId = :studentId AND id IN (:ids)")
+    suspend fun getGradesByIdsChunk(studentId: String, ids: List<String>): List<GradeEntity>
+
+    suspend fun getGradesByIds(studentId: String, ids: Collection<String>): List<GradeEntity> =
+        if (ids.isEmpty()) emptyList() else ids.chunked(900).flatMap { getGradesByIdsChunk(studentId, it) }
+
     @Query(
         "SELECT DISTINCT workType FROM grades WHERE studentId = :studentId AND workType IS NOT NULL AND TRIM(workType) != '' ORDER BY workType ASC",
     )

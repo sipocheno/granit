@@ -208,7 +208,7 @@ internal fun PersonalHomeworkArchiveSheet(
                 )
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(items, key = { it.id }) { hw ->
+                    items(items, key = { it.id }, contentType = { "archive_personal_hw" }) { hw ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,

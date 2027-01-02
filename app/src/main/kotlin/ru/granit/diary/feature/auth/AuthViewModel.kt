@@ -49,6 +49,8 @@ class AuthViewModel(
     sessionStorage: SessionStorage,
 ) : ViewModel() {
 
+    private var authEpoch = 0L
+
     private val _uiState = MutableStateFlow(
         AuthUiState(
             availablePortals = portalRegistry.interactive().map { it.descriptor },
@@ -88,6 +90,7 @@ class AuthViewModel(
     }
 
     fun backToWelcome() {
+        authEpoch++
         _uiState.update { it.copy(step = AuthStep.WELCOME, errorMessage = null, isLoading = false) }
     }
 
@@ -124,12 +127,18 @@ class AuthViewModel(
         )
     }
 
-    private fun authenticate(session: SessionCredentials, retryLogin: (() -> Boolean)? = null) {
-        if (_uiState.value.isLoading) return
+    private fun authenticate(
+        session: SessionCredentials,
+        retryLogin: (() -> Boolean)? = null,
+        bypassLoadingCheck: Boolean = false,
+    ) {
+        if (!bypassLoadingCheck && _uiState.value.isLoading) return
+        val epoch = ++authEpoch
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             when (val result = repository.authenticate(session)) {
                 is DiaryResult.Success -> {
+                    if (epoch != authEpoch) return@launch
                     val student = result.data.singleOrNull()
                         ?: result.data.firstOrNull { it.id == session.selectedStudentId }
                     if (student != null) {
@@ -139,6 +148,7 @@ class AuthViewModel(
                     }
                 }
                 is DiaryResult.Failure -> {
+                    if (epoch != authEpoch) return@launch
                     if (result.error == DiaryError.SessionExpired && retryLogin != null &&
                         _uiState.value.step == AuthStep.WEB_LOGIN
                     ) {
@@ -157,13 +167,13 @@ class AuthViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repository.selectStudent(student.id)
-            ru.granit.diary.widget.WidgetUpdater.refreshAll(appContext)
             repository.bootstrapStudent(student.id)
+            ru.granit.diary.widget.WidgetUpdater.refreshAll(appContext)
             _uiState.update { it.copy(isLoading = false, isCompleted = true) }
         }
     }
 
-    fun restoreSessionFromUri(uri: Uri, password: String) {
+    fun restoreSessionFromUri(uri: Uri, password: String, onResult: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val raw = withContext(Dispatchers.IO) {
@@ -175,22 +185,25 @@ class AuthViewModel(
             }
             if (raw.isNullOrBlank()) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = "Не удалось прочитать файл сессии.") }
+                onResult(false)
                 return@launch
             }
             val decrypted = withContext(Dispatchers.Default) { SessionBackupCrypto.decrypt(raw, password) }
             decrypted.fold(
                 onSuccess = { creds ->
-                    _uiState.update { it.copy(isLoading = false) }
                     if (creds.isDemoMode) {
-                        _uiState.update { it.copy(errorMessage = "Демосессию нельзя восстановить из файла") }
+                        _uiState.update { it.copy(isLoading = false, errorMessage = "Демосессию нельзя восстановить из файла") }
+                        onResult(false)
                     } else {
-                        authenticate(creds)
+                        onResult(true)
+                        authenticate(creds, bypassLoadingCheck = true)
                     }
                 },
                 onFailure = {
                     _uiState.update {
                         it.copy(isLoading = false, errorMessage = "Неверный пароль или повреждённый файл сессии.")
                     }
+                    onResult(false)
                 },
             )
         }

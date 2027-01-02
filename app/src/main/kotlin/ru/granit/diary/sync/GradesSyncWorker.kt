@@ -141,8 +141,14 @@ class GradesSyncWorker(
             notificationHelper.showScheduleChangesNotification(changes, label)
         }
         if (ids.any { it.startsWith("grade:") || it.startsWith("remark:") }) {
-            val grades = repository.observeGradesInRange(studentId, java.time.LocalDate.MIN, java.time.LocalDate.MAX)
-                .firstOrNull().orEmpty()
+            val gradeIds = ids.mapNotNull { id ->
+                when {
+                    id.startsWith("grade:") -> id.removePrefix("grade:")
+                    id.startsWith("remark:") -> id.removePrefix("remark:")
+                    else -> null
+                }
+            }.toSet()
+            val grades = repository.getGradesByIds(studentId, gradeIds)
             if (prefs.notifyNewGrades) {
                 val filtered = grades.filter { grade ->
                     val maxGrade = prefs.subjectGradeMaxOverrides[grade.subjectId] ?: prefs.notifyGradeMaxValue

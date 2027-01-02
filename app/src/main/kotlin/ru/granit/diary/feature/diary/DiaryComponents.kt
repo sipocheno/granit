@@ -130,7 +130,14 @@ internal fun DayNoteDialog(
                         FilterChip(
                             selected = text.contains(tag, ignoreCase = true),
                             onClick = {
-                                text = if (text.isBlank()) tag else "${text.trim()} · $tag"
+                                val parts = text.split("·").map { it.trim() }.filter { it.isNotEmpty() }
+                                text = if (parts.any { it.equals(tag, ignoreCase = true) }) {
+                                    parts.filterNot { it.equals(tag, ignoreCase = true) }.joinToString(" · ")
+                                } else if (text.isBlank()) {
+                                    tag
+                                } else {
+                                    "${text.trim()} · $tag"
+                                }
                             },
                             label = { Text(tag, style = MaterialTheme.typography.labelSmall) },
                         )

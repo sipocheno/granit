@@ -158,16 +158,23 @@ fun AuthScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    state.errorMessage?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val pwd = password
-                        pendingRestoreUri = null
-                        viewModel.restoreSessionFromUri(uri, pwd)
+                        viewModel.restoreSessionFromUri(uri, password) { success ->
+                            if (success) pendingRestoreUri = null
+                        }
                     },
-                    enabled = password.length >= 4,
+                    enabled = password.length >= 4 && !state.isLoading,
                 ) { Text(stringResource(R.string.ui_vosstanovit)) }
             },
             dismissButton = {
@@ -592,7 +599,10 @@ private fun PortalWebViewContent(
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
                                 request: WebResourceRequest?,
-                            ): Boolean = false
+                            ): Boolean {
+                                val scheme = request?.url?.scheme?.lowercase() ?: return false
+                                return scheme != "http" && scheme != "https"
+                            }
                         }
                         loadUrl(authConfig.loginUrl)
                     }

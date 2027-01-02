@@ -138,8 +138,11 @@ object SchedulePdfExporter {
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "granit_schedule_${AppClock.today.value}_${java.util.UUID.randomUUID()}.pdf")
-        FileOutputStream(file).use { doc.writeTo(it) }
-        doc.close()
+        try {
+            FileOutputStream(file).use { doc.writeTo(it) }
+        } finally {
+            doc.close()
+        }
         val uri = FileProvider.getUriForFile(context, ExportManager.authority(context), file)
         return ExportManager.exportedFromUri(file, uri, "application/pdf", "Расписание (PDF)")
     }

@@ -99,7 +99,9 @@ internal fun DistributionBarsOnly(distribution: GradeDistribution) {
                     text = "$count (${pct.roundToInt()}%)",
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(56.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.width(68.dp),
                 )
             }
         }
@@ -123,6 +125,7 @@ internal fun formatPercent(value: Double?): String =
     if (value == null) "—" else String.format(RU, "%.0f%%", value)
 
 internal fun signed(value: Double): String {
-    val prefix = if (value > 0.0) "+" else if (value < 0.0) "−" else ""
+    if (!value.isFinite() || abs(value) < 0.005) return "0,00"
+    val prefix = if (value > 0.0) "+" else "−"
     return "$prefix${String.format(RU, "%.2f", abs(value))}"
 }

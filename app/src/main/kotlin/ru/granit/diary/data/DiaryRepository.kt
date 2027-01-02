@@ -241,6 +241,7 @@ interface DiaryRepository {
     suspend fun downloadAttachment(url: String, fallbackName: String): DiaryResult<DownloadedFile>
     suspend fun getLessonsForDate(studentId: String, date: LocalDate): List<Lesson>
     suspend fun getLessonsInRange(studentId: String, from: LocalDate, to: LocalDate): List<Lesson>
+    suspend fun getGradesByIds(studentId: String, ids: Collection<String>): List<Grade>
     suspend fun getHomeworksForDate(studentId: String, date: LocalDate): List<Homework>
     suspend fun getNotesWithReminders(): List<LessonNoteEntity>
     suspend fun authenticate(session: SessionCredentials): DiaryResult<List<Student>>
@@ -671,6 +672,9 @@ class DiaryRepositoryImpl internal constructor(
     override suspend fun getLessonsInRange(studentId: String, from: LocalDate, to: LocalDate): List<Lesson> =
         observeLessonsInRange(studentId, from, to).firstOrNull().orEmpty()
 
+    override suspend fun getGradesByIds(studentId: String, ids: Collection<String>): List<Grade> =
+        database.gradeDao().getGradesByIds(studentId, ids).map { it.toDomain() }
+
     override suspend fun getHomeworksForDate(studentId: String, date: LocalDate): List<Homework> =
         getSession()?.owner(studentId)?.let { homeworkRepository.getHomeworksForDate(it, date) }.orEmpty()
 
@@ -768,7 +772,11 @@ class DiaryRepositoryImpl internal constructor(
     override suspend fun syncTeachers(studentId: String, force: Boolean): DiaryResult<List<Teacher>> =
         syncOperation(DiaryResult.Failure(DiaryError.SessionExpired)) { fetchTeachers(studentId, force) }
 
-    private suspend fun fetchTeachers(studentId: String, force: Boolean): DiaryResult<List<Teacher>> {
+    private suspend fun fetchTeachers(
+        studentId: String,
+        force: Boolean,
+        clearDirectoryCache: Boolean = force,
+    ): DiaryResult<List<Teacher>> {
         val provider = activeProvider()
         if (!provider.descriptor.capabilities.supportsTeachers) return DiaryResult.Success(emptyList())
         val key = "teachers:$studentId"
@@ -776,7 +784,7 @@ class DiaryRepositoryImpl internal constructor(
             val cached = database.teacherDao().observeTeachers(studentId).firstOrNull().orEmpty()
             if (cached.isNotEmpty()) return DiaryResult.Success(cached.map { it.toDomain() })
         }
-        if (force) (provider as? SpbPortalProvider)?.clearDirectoryCache()
+        if (clearDirectoryCache) (provider as? SpbPortalProvider)?.clearDirectoryCache()
         val result = provider.remoteSource.fetchTeachers(studentId)
         when (result) {
             is DiaryResult.Success -> {
@@ -796,14 +804,18 @@ class DiaryRepositoryImpl internal constructor(
     override suspend fun syncPeriods(studentId: String, force: Boolean): DiaryResult<List<Period>> =
         syncOperation(DiaryResult.Failure(DiaryError.SessionExpired)) { fetchPeriods(studentId, force) }
 
-    private suspend fun fetchPeriods(studentId: String, force: Boolean): DiaryResult<List<Period>> {
+    private suspend fun fetchPeriods(
+        studentId: String,
+        force: Boolean,
+        clearDirectoryCache: Boolean = force,
+    ): DiaryResult<List<Period>> {
         val key = "periods:$studentId"
         if (!force && isFresh(key, TTL_PERIODS_MS)) {
             val cached = database.periodDao().getPeriods(studentId)
             if (cached.isNotEmpty()) return DiaryResult.Success(cached.map { it.toDomain() })
         }
         val provider = activeProvider()
-        if (force) (provider as? SpbPortalProvider)?.clearDirectoryCache()
+        if (clearDirectoryCache) (provider as? SpbPortalProvider)?.clearDirectoryCache()
         val result = provider.remoteSource.fetchPeriods(studentId)
         when (result) {
             is DiaryResult.Success -> {
@@ -834,11 +846,12 @@ class DiaryRepositoryImpl internal constructor(
         force: Boolean,
         detectChanges: Boolean,
         queueNotifications: Boolean,
+        clearDirectoryCache: Boolean = force,
     ): SyncWeekResult {
         val provider = activeProvider()
         val prefs = preferencesStore.getPreferences()
         val notify = queueNotifications && prefs.notificationsEnabled && prefs.notifyScheduleChanges
-        if (force) (provider as? SpbPortalProvider)?.clearDirectoryCache()
+        if (clearDirectoryCache) (provider as? SpbPortalProvider)?.clearDirectoryCache()
         val result = scheduleSyncService.syncWeek(
             provider = provider,
             studentId = studentId,
@@ -971,14 +984,23 @@ class DiaryRepositoryImpl internal constructor(
             return null
         }
         val generation = sessionGeneration
-        val periodsResult = syncPeriods(studentId, force = force)
+        if (force) (activeProvider() as? SpbPortalProvider)?.clearDirectoryCache()
+        val periodsResult = syncOperation(DiaryResult.Failure(DiaryError.SessionExpired)) {
+            fetchPeriods(studentId, force = force, clearDirectoryCache = false)
+        }
         val periods = periodsResult.getOrNull().orEmpty().filter { it.type != PeriodType.VACATION }
         val periodsError = periodsResult.errorOrNull()
 
         val monday = DateFormatting.mondayOf(AppClock.today.value)
-        val weekError = syncWeek(studentId, monday, force = force).error
-        val nextError = syncWeek(studentId, monday.plusWeeks(1), force = force).error
-        val prevError = syncWeek(studentId, monday.minusWeeks(1), force = force).error
+        val weekError = syncOperation(SyncWeekResult(DiaryError.SessionExpired)) {
+            fetchWeek(studentId, monday, force = force, detectChanges = false, queueNotifications = false, clearDirectoryCache = false)
+        }.error
+        val nextError = syncOperation(SyncWeekResult(DiaryError.SessionExpired)) {
+            fetchWeek(studentId, monday.plusWeeks(1), force = force, detectChanges = false, queueNotifications = false, clearDirectoryCache = false)
+        }.error
+        val prevError = syncOperation(SyncWeekResult(DiaryError.SessionExpired)) {
+            fetchWeek(studentId, monday.minusWeeks(1), force = force, detectChanges = false, queueNotifications = false, clearDirectoryCache = false)
+        }.error
 
         val currentPeriod = periods.firstOrNull { it.isCurrent } ?: periods.firstOrNull()
         val yearPeriod = periods.firstOrNull { it.type == PeriodType.YEAR }
@@ -1012,7 +1034,9 @@ class DiaryRepositoryImpl internal constructor(
         }
         val hwError = syncHomework(studentId, monday.minusDays(14), monday.plusDays(21), force = force).error
         val archiveError = syncYearlyFinalGrades(studentId, force = force).errorOrNull()
-        val teachersError = syncTeachers(studentId, force = force).errorOrNull()
+        val teachersError = syncOperation(DiaryResult.Failure(DiaryError.SessionExpired)) {
+            fetchTeachers(studentId, force = force, clearDirectoryCache = false)
+        }.errorOrNull()
         val error = listOfNotNull(weekError, gradesError, hwError, periodsError, finalsError, archiveError, teachersError, nextError, prevError)
             .let { errors -> errors.firstOrNull { it is DiaryError.SessionExpired } ?: errors.firstOrNull() }
         if (generation != sessionGeneration) return DiaryError.SessionExpired
@@ -1048,7 +1072,7 @@ class DiaryRepositoryImpl internal constructor(
         }
         val safeWeight = weight.coerceIn(0.5, 5.0)
         val now = System.currentTimeMillis()
-        val grades = database.gradeDao().observeAllGrades(owner.studentId).first().associateBy { it.id }
+        val grades = database.gradeDao().getGradesByIds(owner.studentId, gradeIds).associateBy { it.id }
         val previous = dao.getAll(owner.portalId, owner.studentId).associateBy { it.gradeId }
         dao.upsertAll(gradeIds.map { id ->
             val grade = grades[id]

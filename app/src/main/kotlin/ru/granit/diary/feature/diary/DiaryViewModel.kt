@@ -247,7 +247,9 @@ class DiaryViewModel(
         combine(_selectedDate, AppClock.today, AppClock.nowTime, unreadChangesFlow) { selected, today, time, unread ->
             Triple(selected, today, time) to unread
         },
-        preferencesStore.preferencesFlow,
+        preferencesStore.preferencesFlow
+            .map { Triple(it.autoSwitchTomorrowMinutes, it.showSunday, it.weekDays) }
+            .distinctUntilChanged(),
         lessonGroups,
         combine(
             repository.observeSyncStatus(),
@@ -284,19 +286,19 @@ class DiaryViewModel(
         ) { r, sel, pid, sid, dl ->
             DiaryControls(r, sel, pid, sid, dl)
         },
-    ) { (dates, unread), prefs, (grouped, indicators, byId), meta, ctrl ->
+    ) { (dates, unread), (autoSwitchMinutes, showSunday, weekDays), (grouped, indicators, byId), meta, ctrl ->
         val (selectedDate, today, nowTime) = dates
         val todayLessons = grouped[today].orEmpty().filter { !it.isCancelled }
         val lastLessonEnd = todayLessons.mapNotNull { it.endTime }.maxOrNull()
         val afterLessons = (lastLessonEnd != null && nowTime.isAfter(lastLessonEnd)) ||
-            (nowTime.hour * 60 + nowTime.minute >= prefs.autoSwitchTomorrowMinutes)
+            (nowTime.hour * 60 + nowTime.minute >= autoSwitchMinutes)
 
         val currentMonday = DateFormatting.mondayOf(selectedDate)
         val saturday = currentMonday.plusDays(5)
         val hasSaturdayLessons = grouped[saturday].orEmpty().isNotEmpty()
         val effectiveWeekDays = when {
-            prefs.showSunday -> 7
-            prefs.weekDays == 6 || hasSaturdayLessons || selectedDate == saturday -> 6
+            showSunday -> 7
+            weekDays == 6 || hasSaturdayLessons || selectedDate == saturday -> 6
             else -> 5
         }
         val nextWithLessons = grouped.keys
@@ -308,8 +310,8 @@ class DiaryViewModel(
             selectedDate = selectedDate,
             today = today,
             weekDays = effectiveWeekDays,
-            showSunday = prefs.showSunday,
-            autoSwitchMinutes = prefs.autoSwitchTomorrowMinutes,
+            showSunday = showSunday,
+            autoSwitchMinutes = autoSwitchMinutes,
             lessonsByDate = grouped,
             indicators = indicators,
             isRefreshing = ctrl.isRefreshing,
@@ -432,32 +434,12 @@ class DiaryViewModel(
         viewModelScope.launch {
             _downloadingAttachmentId.value = attachment.id
             try {
-                when (val res = repository.downloadAttachment(attachment.url, attachment.title)) {
-                    is DiaryResult.Success -> {
-                        val (file, uri, mime) = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                            ExportManager.saveAttachmentToFile(appContext, res.data)
-                        }
-                        val preview = PreviewableAttachment(res.data.fileName, file, uri, mime)
-                        if (preview.isPdf || preview.isImage) {
-                            _previewAttachment.value = preview
-                        } else if (!ExportManager.openUri(appContext, uri, mime)) {
-                            Toast.makeText(appContext, "Не найдено приложение для открытия файла", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    is DiaryResult.Failure -> {
-                        val msg = when (val e = res.error) {
-                            DiaryError.SessionExpired -> "Сессия истекла — войдите заново"
-                            DiaryError.NetworkUnavailable -> "Нет подключения к сети"
-                            is DiaryError.Unknown -> e.message ?: "Не удалось скачать файл"
-                            else -> "Не удалось скачать файл"
-                        }
-                        Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                Toast.makeText(appContext, "Не удалось сохранить вложение", Toast.LENGTH_SHORT).show()
+                ExportManager.downloadAndOpenAttachment(
+                    appContext = appContext,
+                    repository = repository,
+                    attachment = attachment,
+                    onPreview = { _previewAttachment.value = it },
+                )
             } finally {
                 _downloadingAttachmentId.value = null
             }

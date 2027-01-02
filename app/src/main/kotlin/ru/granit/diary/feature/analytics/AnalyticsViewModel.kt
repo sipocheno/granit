@@ -104,8 +104,17 @@ class AnalyticsViewModel(
         },
         combine(periodGradesFlow, prevGradesFlow, finalsFlow) { g, p, f -> Triple(g, p, f) },
         combine(lessonsFlow, homeworksFlow, teachersCountFlow) { l, h, t -> Triple(l, h, t) },
-        combine(preferencesStore.preferencesFlow, _isRefreshing, repository.observeSyncStatus()) { pr, r, s -> Triple(pr, r, s) },
-    ) { (sel, allPeriods, section), (grades, prevGrades, finals), (lessons, homeworks, teachersCount), (prefs, refreshing, syncStatus) ->
+        combine(
+            preferencesStore.preferencesFlow
+                .map { it.roundingThreshold to it.advancedModeEnabled }
+                .distinctUntilChanged(),
+            _isRefreshing,
+            repository.observeSyncStatus(),
+        ) { pr, r, s -> Triple(pr, r, s) },
+    ) { (sel, allPeriods, section), (grades, prevGrades, finals), (lessons, homeworks, teachersCount), prefsTriple ->
+        val (roundingThreshold, advancedModeEnabled) = prefsTriple.first
+        val refreshing = prefsTriple.second
+        val syncStatus = prefsTriple.third
         val active = sel.active
         val prev = sel.previous
         val filteredHomeworks = if (active != null) {
@@ -120,14 +129,14 @@ class AnalyticsViewModel(
                 lessons = lessons,
                 homeworks = filteredHomeworks,
                 teachersCount = teachersCount,
-                roundingThreshold = prefs.roundingThreshold,
+                roundingThreshold = roundingThreshold,
                 previousPeriodLabel = prev?.title,
                 previousPeriodGrades = prevGrades,
             )
         } else {
             null
         }
-        val effectiveSection = if (!prefs.advancedModeEnabled && section in listOf(AnalyticsSection.TIME, AnalyticsSection.STUDY)) {
+        val effectiveSection = if (!advancedModeEnabled && section in listOf(AnalyticsSection.TIME, AnalyticsSection.STUDY)) {
             AnalyticsSection.OVERVIEW
         } else {
             section
@@ -136,8 +145,8 @@ class AnalyticsViewModel(
             periods = sel.periods,
             selectedPeriodId = active?.id,
             selectedSection = effectiveSection,
-            advancedModeEnabled = prefs.advancedModeEnabled,
-            roundingThreshold = prefs.roundingThreshold,
+            advancedModeEnabled = advancedModeEnabled,
+            roundingThreshold = roundingThreshold,
             report = report,
             calendar = AcademicCalendarCalculator.compute(allPeriods, today = ru.granit.diary.data.AppClock.today.value),
             isRefreshing = refreshing,

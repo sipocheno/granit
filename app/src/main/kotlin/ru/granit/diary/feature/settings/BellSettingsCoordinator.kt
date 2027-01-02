@@ -40,8 +40,8 @@ internal class BellSettingsCoordinator(
         val idx = current.indexOfFirst { it.number == number }
         if (idx < 0) return false
         val slot = current[idx]
-        val duration = (slot.endMinutes - slot.startMinutes).coerceIn(25, 60)
-        val newStart = (slot.startMinutes + deltaMinutes).coerceIn(7 * 60, 22 * 60)
+        val duration = (slot.endMinutes - slot.startMinutes).coerceAtLeast(5)
+        val newStart = (slot.startMinutes + deltaMinutes).coerceIn(7 * 60, (22 * 60 - duration).coerceAtLeast(7 * 60))
         val newEnd = newStart + duration
         if (current.any { it.number != number && newStart < it.endMinutes && newEnd > it.startMinutes }) return false
         current[idx] = slot.copy(startMinutes = newStart, endMinutes = newEnd)

@@ -135,6 +135,7 @@ class GradesViewModel(
     private val repository: DiaryRepository,
     preferencesStore: UserPreferencesStore,
     private val savedStateHandle: SavedStateHandle,
+    private val silentEsiaRefresher: ru.granit.diary.sync.SilentEsiaRefresher,
 ) : ViewModel() {
 
     private val _viewMode = MutableStateFlow(
@@ -218,8 +219,11 @@ class GradesViewModel(
             GradesFilterState(a, b, c, ff, q)
         },
         combine(gradesFlow, finalGradesFlow, allFinalGradesFlow) { g, f, allF -> Triple(g, f, allF) },
-        combine(preferencesStore.preferencesFlow, repository.observeSyncStatus()) { p, s -> p to s },
-    ) { (sel, archiveYears), fs, (grades, finals, allFinals), (prefs, syncStatus) ->
+        combine(
+            preferencesStore.preferencesFlow.map { it.roundingThreshold }.distinctUntilChanged(),
+            repository.observeSyncStatus(),
+        ) { p, s -> p to s },
+    ) { (sel, archiveYears), fs, (grades, finals, allFinals), (threshold, syncStatus) ->
         val mode = fs.mode
         val attFilter = fs.attFilter
         val refreshing = fs.refreshing
@@ -228,7 +232,6 @@ class GradesViewModel(
         val periods = sel.periods
         val periodId = sel.active?.id
         val selectedArchYear = _archiveYearStart.value
-        val threshold = prefs.roundingThreshold
         val orderedFinals = finals.sortedByDescending { it.certificatePriority }
         val finalBySubject = orderedFinals.associateBy { it.subjectId }
         val finalByName = orderedFinals.associateBy { it.subjectName.lowercase() }
@@ -371,7 +374,8 @@ class GradesViewModel(
                     }
                 }
                 if (studentId != null) {
-                    if (uiState.value.subjects.isEmpty()) {
+                    val hasSubjects = repository.observeSubjects(studentId).firstOrNull().orEmpty().isNotEmpty()
+                    if (!hasSubjects) {
                         repository.bootstrapStudent(studentId)
                     } else {
                         repository.syncYearlyFinalGrades(studentId, force = false)
@@ -450,10 +454,20 @@ class GradesViewModel(
             _isRefreshing.value = true
             try {
                 val period = state.periods.firstOrNull { it.id == state.selectedPeriodId }
-                if (period != null) {
-                    repository.syncGrades(studentId, period, detectNewGrades = false, force = true)
+                var err = period?.let {
+                    repository.syncGrades(studentId, it, detectNewGrades = false, force = true).error
                 }
-                repository.syncYearlyFinalGrades(studentId, force = true)
+                if (err is DiaryError.SessionExpired && silentEsiaRefresher.tryRefresh()) {
+                    repository.clearSessionExpiredError()
+                    err = period?.let {
+                        repository.syncGrades(studentId, it, detectNewGrades = false, force = true).error
+                    }
+                }
+                val finalsErr = repository.syncYearlyFinalGrades(studentId, force = true).errorOrNull()
+                if (err == null && finalsErr is DiaryError.SessionExpired && silentEsiaRefresher.tryRefresh()) {
+                    repository.clearSessionExpiredError()
+                    repository.syncYearlyFinalGrades(studentId, force = true)
+                }
             } finally {
                 _isRefreshing.value = false
             }

@@ -109,7 +109,7 @@ internal class LessonNotesRepository(
         if (trimmed.isEmpty()) {
             userDatabase.gradeNoteDao().delete(owner.portalId, owner.studentId, gradeId)
         } else {
-            val grade = database.gradeDao().observeAllGrades(owner.studentId).first().find { it.id == gradeId }
+            val grade = database.gradeDao().getGradesByIds(owner.studentId, listOf(gradeId)).firstOrNull()
             val previous = userDatabase.gradeNoteDao().getForGrade(owner.portalId, owner.studentId, gradeId)
             userDatabase.gradeNoteDao().upsert(
                 GradeNoteEntity(

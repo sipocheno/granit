@@ -48,8 +48,8 @@ data class GradePalette(
     }
 
     fun forAverage(average: Double?, threshold: Double = 4.50): GradeColorPair {
-        if (average == null) return neutral
-        val offset = if (threshold >= 1.0) threshold - kotlin.math.floor(threshold) else threshold
+        if (average == null || !average.isFinite()) return neutral
+        val offset = ru.granit.diary.core.model.calculator.GradeCalculator.normalizeOffset(threshold)
         return when {
             average >= 4.0 + offset - 1e-9 -> five
             average >= 3.0 + offset - 1e-9 -> four

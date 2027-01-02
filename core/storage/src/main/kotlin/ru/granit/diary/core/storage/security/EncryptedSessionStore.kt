@@ -5,8 +5,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
 import androidx.datastore.dataStoreFile
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.GeneralSecurityException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -52,8 +54,17 @@ private class EncryptedSessionSerializer(
             cryptoManager.decrypt(bytes)
         } catch (e: CancellationException) {
             throw e
+        } catch (_: GeneralSecurityException) {
+            if (cryptoManager.consumeKeyInvalidatedFlag()) {
+                onKeyInvalidated()
+            }
+            return null
+        } catch (_: IOException) {
+            if (cryptoManager.consumeKeyInvalidatedFlag()) {
+                onKeyInvalidated()
+            }
+            return null
         } catch (_: Exception) {
-            onKeyInvalidated()
             return null
         }
         return try {

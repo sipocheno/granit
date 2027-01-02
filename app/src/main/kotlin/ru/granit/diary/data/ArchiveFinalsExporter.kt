@@ -8,9 +8,12 @@ import android.graphics.Typeface
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.toColorInt
+import androidx.compose.ui.graphics.toArgb
 import java.io.File
 import java.io.FileOutputStream
 import ru.granit.diary.core.model.entity.FinalGrade
+import ru.granit.diary.core.storage.prefs.GradeColorScheme
+import ru.granit.diary.ui.theme.buildGradePalette
 
 /**
  * Экспорт архивных итоговых оценок за учебный год (или бланк «Мои итоги») в PNG-карточку.
@@ -69,28 +72,30 @@ object ArchiveFinalsExporter {
         canvas.drawText("ГРАНИТ", 64f, 82f, subtitlePaint)
         canvas.drawText(title, 64f, 146f, titlePaint)
 
+        val palette = buildGradePalette(
+            scheme = GradeColorScheme.CONTRAST,
+            darkTheme = darkTheme,
+            harmonizeTarget = null,
+        )
         var y = headerHeight.toFloat()
         rows.forEachIndexed { idx, (subjectName, finals) ->
             if (idx % 2 == 0) {
                 canvas.drawRoundRect(48f, y - 42f, width - 48f, y + 20f, 14f, 14f, cardPaint)
             }
-            val safeName = if (subjectName.length > 34) subjectName.take(33) + "…" else subjectName
+            val shownFinals = finals.asReversed().take(3)
+            val badgesWidth = shownFinals.sumOf { (if (it.rawValue.length > 2) 86 else 54) + 12 }
+            val maxNameWidth = (width - 86f - badgesWidth - 24f - 72f).coerceAtLeast(200f)
+            val safeName = ExportManager.ellipsizeText(subjectName, bodyPaint, maxNameWidth)
             canvas.drawText(safeName, 72f, y, bodyPaint)
 
             var bx = width - 86f
-            finals.asReversed().take(3).forEach { fg ->
-                val fill = when (fg.value) {
-                    5 -> "#007D32".toColorInt()
-                    4 -> "#0052C2".toColorInt()
-                    3 -> "#8A5A00".toColorInt()
-                    2 -> "#C92A2A".toColorInt()
-                    1 -> "#6E1418".toColorInt()
-                    else -> "#4B5563".toColorInt()
-                }
-                val bPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill }
+            shownFinals.forEach { fg ->
+                val pair = palette.forRawGrade(fg.rawValue, fg.value)
+                val bPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pair.container.toArgb() }
+                val textPaint = Paint(badgeTextPaint).apply { color = pair.content.toArgb() }
                 val bw = if (fg.rawValue.length > 2) 86f else 54f
                 canvas.drawRoundRect(bx - bw, y - 34f, bx, y + 12f, 12f, 12f, bPaint)
-                canvas.drawText(fg.rawValue, bx - bw / 2f, y - 2f, badgeTextPaint)
+                canvas.drawText(fg.rawValue, bx - bw / 2f, y - 2f, textPaint)
                 bx -= bw + 12f
             }
             y += rowHeight
