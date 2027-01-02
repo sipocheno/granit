@@ -234,8 +234,11 @@ object WidgetDataReader : KoinComponent {
         val today = AppClock.today.value
         val now = LocalTime.now()
         val todayLessons = repository.getLessonsForDate(studentId, today)
-        val lastEnd = todayLessons.filter { !it.isCancelled }.mapNotNull { it.endTime }.maxOrNull()
-        val baseDate = if (todayLessons.isNotEmpty() && lastEnd != null && now.isBefore(lastEnd)) {
+        val activeToday = todayLessons.filter { !it.isCancelled }
+        val lastEnd = activeToday.mapNotNull { it.endTime }.maxOrNull()
+        val dayFinished = activeToday.isEmpty() ||
+            (activeToday.all { it.endTime != null } && lastEnd != null && !now.isBefore(lastEnd))
+        val baseDate = if (!dayFinished) {
             today
         } else {
             DateFormatting.nextSchoolDay(today, if (prefs.showSunday) 7 else prefs.weekDays)

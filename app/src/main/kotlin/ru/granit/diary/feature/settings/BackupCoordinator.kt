@@ -13,6 +13,8 @@ import ru.granit.diary.data.ExportManager
 import ru.granit.diary.data.ExportedFile
 import ru.granit.diary.data.LocalPhotoStore
 import ru.granit.diary.data.NotesMarkdownExporter
+import ru.granit.diary.sync.LessonAlarmScheduler
+import ru.granit.diary.sync.LessonNoteReminderScheduler
 import ru.granit.diary.widget.WidgetUpdater
 
 /**
@@ -39,7 +41,10 @@ internal class BackupCoordinator(
         val res = withContext(Dispatchers.IO) {
             repository.importBackupJson(studentId, text)
         }
-        WidgetUpdater.refreshAll(appContext)
+        if (res.isSuccess) {
+            rescheduleAfterImport()
+            WidgetUpdater.refreshAll(appContext)
+        }
         return res.fold(
             onSuccess = { importMessage(it) },
             onFailure = { "Файл повреждён, устарел или принадлежит другому ученику" },
@@ -66,12 +71,31 @@ internal class BackupCoordinator(
         } catch (e: Exception) {
             Result.failure(e)
         }
-        if (result.isSuccess) WidgetUpdater.refreshAll(appContext)
+        if (result.isSuccess) {
+            rescheduleAfterImport()
+            WidgetUpdater.refreshAll(appContext)
+        }
         val message = result.fold(
             onSuccess = { importMessage(it) },
             onFailure = { "Архив повреждён, устарел или принадлежит другому ученику" },
         )
         message to LocalPhotoStore.storageSummary(appContext)
+    }
+
+    private suspend fun rescheduleAfterImport() {
+        LessonAlarmScheduler.scheduleNext(appContext)
+        val now = System.currentTimeMillis()
+        repository.getNotesWithReminders().forEach { note ->
+            val triggerAt = note.reminderAtEpochMillis ?: return@forEach
+            if (triggerAt > now) {
+                LessonNoteReminderScheduler.schedule(
+                    context = appContext,
+                    lessonId = note.lessonId,
+                    text = note.text,
+                    triggerAtMillis = triggerAt,
+                )
+            }
+        }
     }
 
     private fun importMessage(result: BackupImportResult): String = buildString {

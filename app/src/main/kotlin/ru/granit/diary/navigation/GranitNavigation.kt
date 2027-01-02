@@ -166,6 +166,14 @@ fun GranitNavHost(
     val selectedTab = if (rawSelectedTab in visibleTabs) rawSelectedTab else MainTab.DIARY
     val tabStateHolder = rememberSaveableStateHolder()
 
+    LaunchedEffect(isAuthorized) {
+        if (!isAuthorized && backStack.lastOrNull() !is AuthRoute) {
+            selectedTabName = MainTab.DIARY.name
+            backStack.clear()
+            backStack.add(AuthRoute())
+        }
+    }
+
     LaunchedEffect(visibleTabs, rawSelectedTab) {
         if (rawSelectedTab != MainTab.HOMEWORK) temporaryHomework = false
         if (rawSelectedTab !in visibleTabs) {
@@ -204,13 +212,20 @@ fun GranitNavHost(
     LaunchedEffect(pendingAction, isAuthorized) {
         if (!isAuthorized || pendingAction == null) return@LaunchedEffect
         when (pendingAction) {
-            NotificationHelper.ACTION_SEARCH -> selectedTabName = MainTab.DIARY.name
+            NotificationHelper.ACTION_SEARCH -> {
+                selectedTabName = MainTab.DIARY.name
+                while (backStack.size > 1) backStack.removeLastOrNull()
+            }
             NotificationHelper.ACTION_ADD_HOMEWORK -> {
                 temporaryHomework = true
                 selectedTabName = MainTab.HOMEWORK.name
                 while (backStack.size > 1) backStack.removeLastOrNull()
             }
         }
+    }
+
+    fun pushUnique(route: NavKey) {
+        if (backStack.lastOrNull() != route) backStack.add(route)
     }
 
     val currentKey = backStack.lastOrNull()
@@ -358,8 +373,8 @@ fun GranitNavHost(
                                             MainTab.DIARY -> DiaryScreen(
                                                 viewModel = diaryVm,
                                                 isWideScreen = useRail,
-                                                onOpenSettings = { backStack.add(SettingsRoute) },
-                                                onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
+                                                onOpenSettings = { pushUnique(SettingsRoute) },
+                                                onOpenAuth = { pushUnique(AuthRoute(isReLogin = true)) },
                                                 onOpenSubject = { id, name, periodId ->
                                                     backStack.add(SubjectRoute(id, name, periodId))
                                                 },
@@ -369,8 +384,8 @@ fun GranitNavHost(
                                             ) {
                                                 GradesScreen(
                                                     viewModel = gradesVm,
-                                                    onOpenSettings = { backStack.add(SettingsRoute) },
-                                                    onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
+                                                    onOpenSettings = { pushUnique(SettingsRoute) },
+                                                    onOpenAuth = { pushUnique(AuthRoute(isReLogin = true)) },
                                                     onOpenSubject = { id, name, periodId ->
                                                         backStack.add(SubjectRoute(id, name, periodId))
                                                     },
@@ -378,20 +393,20 @@ fun GranitNavHost(
                                             }
                                             MainTab.HOMEWORK -> HomeworkScreen(
                                                 viewModel = hwVm,
-                                                onOpenSettings = { backStack.add(SettingsRoute) },
-                                                onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
+                                                onOpenSettings = { pushUnique(SettingsRoute) },
+                                                onOpenAuth = { pushUnique(AuthRoute(isReLogin = true)) },
                                             )
                                             MainTab.TEACHERS -> TeachersScreen(
                                                 viewModel = teachersVm,
-                                                onOpenSettings = { backStack.add(SettingsRoute) },
+                                                onOpenSettings = { pushUnique(SettingsRoute) },
                                                 onOpenSubject = { id, name, periodId ->
                                                     backStack.add(SubjectRoute(id, name, periodId))
                                                 },
                                             )
                                             MainTab.ANALYTICS -> AnalyticsScreen(
                                                 viewModel = analyticsVm,
-                                                onOpenSettings = { backStack.add(SettingsRoute) },
-                                                onOpenAuth = { backStack.add(AuthRoute(isReLogin = true)) },
+                                                onOpenSettings = { pushUnique(SettingsRoute) },
+                                                onOpenAuth = { pushUnique(AuthRoute(isReLogin = true)) },
                                                 onOpenSubject = { id, name, periodId ->
                                                     backStack.add(SubjectRoute(id, name, periodId))
                                                 },
@@ -415,7 +430,7 @@ fun GranitNavHost(
                                     SettingsScreen(
                                         viewModel = koinViewModel(),
                                         onBack = { backStack.removeLastOrNull() },
-                                        onOpenReLogin = { backStack.add(AuthRoute(isReLogin = true)) },
+                                        onOpenReLogin = { pushUnique(AuthRoute(isReLogin = true)) },
                                         onOpenSwitchStudent = { backStack.add(AuthRoute(pickStudentOnly = true)) },
                                         onLoggedOut = {
                                             selectedTabName = MainTab.DIARY.name

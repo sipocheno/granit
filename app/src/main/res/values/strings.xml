@@ -223,6 +223,7 @@
     <string name="ui_vosstanovlenie_sessii">Восстановление сессии</string>
     <string name="ui_vvedite_parol_ukazannyy_pri_eksporte">Введите пароль, указанный при экспорте файла .granit-session.</string>
     <string name="session_password_minimum">Используйте пароль из 12 или более символов</string>
+    <string name="session_export_description">Задайте пароль (от 12 символов). Файл шифруется AES-256-GCM (PBKDF2 × 210 000) и подойдёт для восстановления входа после переустановки.</string>
     <string name="ui_parol">Пароль</string>
     <string name="ui_vosstanovit">Восстановить</string>
     <string name="ui_vosstanovit_sessiyu_iz_fayla">Восстановить сессию из файла</string>
@@ -309,6 +310,7 @@
     <string name="ui_kabinety">Кабинеты</string>
     <string name="ui_sohranit_ustanovit">Сохранить / установить</string>
     <string name="ui_net_urokov_na_vybrannuyu_nedelyu_dly">Нет уроков на выбранную неделю для предпросмотра</string>
+    <string name="wallpaper_overflow_error">Расписание не помещается на обои с читаемым размером текста. Используйте экспорт в PDF.</string>
     <string name="ui_tsel_i_plan_ispravleniya">Цель и план исправления</string>
     <string name="ui_ubrat">Убрать</string>
     <string name="ui_dinamika_po_chetvertyam">Динамика по четвертям</string>

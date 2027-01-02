@@ -14,6 +14,7 @@ import kotlinx.coroutines.ensureActive
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlinx.serialization.json.Json
 
 /**
  * Упаковка и распаковка полного резервного архива `.granit-backup.zip` (`backup.json` + локальные фото).
@@ -33,6 +34,29 @@ object BackupZipHelper {
         return target.takeIf { it.canonicalFile.parentFile == rootDir.canonicalFile }
     }
 
+    private val manifestJson = Json {
+        ignoreUnknownKeys = true
+        prettyPrint = true
+        encodeDefaults = true
+    }
+
+    internal fun collectExistingZipPhotos(backupJson: String, photoDir: File): Pair<String, List<File>> {
+        val decoded = DiaryBackupManager.decode(backupJson)
+        val existingPhotos = decoded.photos.mapNotNull { item ->
+            val target = requireNotNull(isSafeZipEntryTarget(photoDir, PHOTOS_PREFIX + item.fileName))
+            if (target.isFile) item to target else null
+        }
+        val effectiveJson = if (existingPhotos.size == decoded.photos.size) {
+            backupJson
+        } else {
+            manifestJson.encodeToString(
+                GranitBackupPayload.serializer(),
+                decoded.copy(photos = existingPhotos.map { it.first }),
+            )
+        }
+        return effectiveJson to existingPhotos.map { it.second }
+    }
+
     suspend fun exportZip(
         context: Context,
         backupJson: String,
@@ -41,10 +65,8 @@ object BackupZipHelper {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "granit_backup_${AppClock.today.value}_${UUID.randomUUID()}.zip")
         val photoDir = File(context.filesDir, PHOTOS_DIR)
-        val photos = DiaryBackupManager.decode(backupJson).photos.map {
-            requireNotNull(isSafeZipEntryTarget(photoDir, PHOTOS_PREFIX + it.fileName))
-        }
-        val jsonBytes = backupJson.toByteArray(Charsets.UTF_8)
+        val (effectiveJson, photos) = collectExistingZipPhotos(backupJson, photoDir)
+        val jsonBytes = effectiveJson.toByteArray(Charsets.UTF_8)
         require(jsonBytes.size <= MAX_BACKUP_JSON_BYTES)
         require(jsonBytes.size + photos.sumOf { it.length() } <= MAX_TOTAL_EXTRACT_BYTES)
         onProgress(0)

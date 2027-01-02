@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.granit.diary.data.ExportManager
@@ -128,6 +129,8 @@ fun AttachmentPreviewDialog(
                     }
                     else -> Triple(null, 0, "Встроенный просмотр доступен для PDF и изображений")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Triple(null, 0, "Ошибка открытия файла (${e.javaClass.simpleName})")
             }

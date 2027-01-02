@@ -636,6 +636,8 @@ class SettingsViewModel(
                         return@launch
                     }
                     val error = repository.bootstrapStudent(sid, force = true)
+                    WidgetUpdater.refreshAll(appContext)
+                    LessonAlarmScheduler.scheduleNext(appContext)
                     _statusMessage.value = if (error == null) "Сессия восстановлена" else "Сессия восстановлена, но данные обновлены не полностью"
                 },
                 onFailure = {

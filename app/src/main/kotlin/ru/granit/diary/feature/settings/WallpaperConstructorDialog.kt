@@ -47,9 +47,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import ru.granit.diary.core.storage.prefs.AppStateStore
@@ -80,6 +82,7 @@ fun WallpaperConstructorDialog(
     var showTeachers by remember { mutableStateOf(false) }
     var showTimes by remember { mutableStateOf(true) }
     var highlightToday by remember { mutableStateOf(true) }
+    var prefsLoaded by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val saved = appStateStore.getWallpaperState()
@@ -90,6 +93,7 @@ fun WallpaperConstructorDialog(
         showTeachers = saved.showTeachers
         showTimes = saved.showTimes
         highlightToday = saved.highlightToday
+        prefsLoaded = true
     }
 
     val options = WallpaperOptions(
@@ -103,14 +107,25 @@ fun WallpaperConstructorDialog(
         highlightToday = highlightToday,
     )
 
+    val overflowMessage = stringResource(R.string.wallpaper_overflow_error)
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var previewError by remember { mutableStateOf<String?>(null) }
     var isRendering by remember { mutableStateOf(true) }
     var scale by remember(orientation) { mutableFloatStateOf(1f) }
     var offset by remember(orientation) { mutableStateOf(Offset.Zero) }
 
-    LaunchedEffect(options) {
+    LaunchedEffect(options, prefsLoaded) {
+        if (!prefsLoaded) return@LaunchedEffect
         isRendering = true
-        previewBitmap = renderPreview(options)
+        previewError = null
+        previewBitmap = try {
+            renderPreview(options)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IllegalArgumentException) {
+            previewError = overflowMessage
+            null
+        }
         isRendering = false
     }
 
@@ -183,9 +198,11 @@ fun WallpaperConstructorDialog(
                                     showTimes = showTimes,
                                     highlightToday = highlightToday,
                                 )
-                                scope.launch { appStateStore.saveWallpaperState(snapshot) }
-                                onDismiss()
-                                onExport(options)
+                                scope.launch {
+                                    appStateStore.saveWallpaperState(snapshot)
+                                    onDismiss()
+                                    onExport(options)
+                                }
                             },
                             enabled = previewBitmap != null && !isRendering,
                             shape = RoundedCornerShape(14.dp),
@@ -213,8 +230,16 @@ fun WallpaperConstructorDialog(
                 contentAlignment = Alignment.Center,
             ) {
                 val bmp = previewBitmap
+                val errorText = previewError
                 when {
                     isRendering && bmp == null -> CircularProgressIndicator()
+                    errorText != null -> Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    )
                     bmp == null -> Text(
                         text = stringResource(R.string.ui_net_urokov_na_vybrannuyu_nedelyu_dly),
                         style = MaterialTheme.typography.bodyMedium,

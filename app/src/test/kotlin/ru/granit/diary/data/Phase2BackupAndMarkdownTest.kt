@@ -154,4 +154,29 @@ class Phase2BackupAndMarkdownTest {
         assertEquals(sampleHash, UpdateChecker.parseSha256Text("$sampleHash  app-release.apk"))
         assertNull(UpdateChecker.parseSha256Text("not-a-hash"))
     }
+
+    @Test
+    fun collectExistingZipPhotosSkipsMissingFileAndUpdatesManifest() {
+        val tmpRoot = Files.createTempDirectory("granit-zip-missing").toFile()
+        try {
+            val present = File(tmpRoot, "keep_1.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val json = Json { encodeDefaults = true }
+            val payload = GranitBackupPayload(
+                studentId = "a",
+                providerId = "spb",
+                photos = listOf(
+                    BackupPhoto("p1", "homework", "h1", present.name, "keep.jpg", 1L),
+                    BackupPhoto("p2", "homework", "h2", "gone_2.jpg", "gone.jpg", 2L),
+                ),
+            )
+            val (effectiveJson, files) = BackupZipHelper.collectExistingZipPhotos(
+                json.encodeToString(payload),
+                tmpRoot,
+            )
+            assertEquals(listOf("keep_1.jpg"), files.map { it.name })
+            assertEquals(listOf("keep_1.jpg"), DiaryBackupManager.decode(effectiveJson).photos.map { it.fileName })
+        } finally {
+            tmpRoot.deleteRecursively()
+        }
+    }
 }

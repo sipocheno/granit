@@ -261,6 +261,7 @@ fun SettingsScreen(
                     "all" to "Все",
                     "appearance" to "Вид",
                     "weights" to "Веса",
+                    "study" to stringResource(R.string.settings_section_study),
                     "bells" to "Звонки",
                     "notify" to "Уведомления",
                     "export" to "Экспорт",
@@ -311,7 +312,7 @@ fun SettingsScreen(
             }
 
             // 3. Учёба
-            item(key = "study") {
+            if (selectedSection == "all" || selectedSection == "study") item(key = "study") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_study)) {
                     val displayedThreshold = draftThreshold ?: prefs.roundingThreshold
                     val thresholdPresets = listOf(4.40, 4.50, 4.60, 4.65)
@@ -565,7 +566,7 @@ fun SettingsScreen(
     if (showExportSessionDialog) {
         SessionPasswordDialog(
             title = "Экспорт сессии",
-            description = "Задайте пароль (от 4 символов). Файл шифруется AES-256-GCM (PBKDF2 × 210 000) и подойдёт для восстановления входа после переустановки.",
+            description = stringResource(R.string.session_export_description),
             confirmLabel = "Экспортировать",
             requireConfirmation = true,
             onConfirm = { pwd ->
@@ -697,7 +698,7 @@ fun SettingsScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(profile.name, modifier = Modifier.fillMaxWidth())
+                            Text(profile.displayName(), modifier = Modifier.fillMaxWidth())
                         }
                     }
                     TextButton(
