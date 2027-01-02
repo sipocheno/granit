@@ -1,5 +1,7 @@
 package ru.granit.diary.provider.spb.mapper
 
+import java.time.LocalDate
+import java.time.LocalTime
 import java.util.Locale
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -8,6 +10,22 @@ import ru.granit.diary.core.model.entity.Lesson
 internal object SpbScheduleMapper {
     private val RU_LOCALE = Locale.forLanguageTag("ru-RU")
 
+    private class PendingLesson(
+        val row: JsonObject,
+        val date: LocalDate,
+        val explicitNumber: Int?,
+        val startTime: LocalTime?,
+        val endTime: LocalTime?,
+        val subjectId: String,
+        val subjectName: String,
+        val room: String?,
+        val teacher: String?,
+        val topic: String?,
+        val rawId: String,
+        val isCancelled: Boolean,
+        val inputOrder: Int,
+    )
+
     fun parseScheduleJson(
         raw: String,
         studentId: String = "",
@@ -15,7 +33,7 @@ internal object SpbScheduleMapper {
         teachersBySubject: Map<String, String> = emptyMap(),
     ): List<Lesson> {
         val items = SpbJsonHelpers.extractItems(raw)
-        val result = mutableListOf<Lesson>()
+        val pending = mutableListOf<PendingLesson>()
 
         items.forEachIndexed { idx, row ->
             with(SpbJsonHelpers) {
@@ -34,7 +52,7 @@ internal object SpbScheduleMapper {
                     .ifBlank { "Предмет" }
                 val subjectId = rawSubjectId.ifBlank { stableId("subj", subjectName) }
                 val numberRaw = row.pickStr("number", "lesson_number", "order", "position")
-                val number = numberRaw.toIntOrNull()?.takeIf { it > 0 } ?: (idx + 1)
+                val explicitNumber = numberRaw.toIntOrNull()?.takeIf { it > 0 }
 
                 val startTime = SpbDateParser.parseTime(row.pickStr("datetime_from", "time_from", "start_time", "time_start"))
                 val endTime = SpbDateParser.parseTime(row.pickStr("datetime_to", "time_to", "end_time", "time_end"))
@@ -48,23 +66,57 @@ internal object SpbScheduleMapper {
 
                 val identityId = (row["identity"] as? JsonObject)?.pickStr("id").orEmpty()
                 val rawId = row.pickStr("id", "lesson_id", "action_id").ifBlank { identityId }
-                val lessonId = if (rawId.isNotBlank() && rawId != "0") {
-                    rawId
+
+                pending += PendingLesson(
+                    row = row,
+                    date = date,
+                    explicitNumber = explicitNumber,
+                    startTime = startTime,
+                    endTime = endTime,
+                    subjectId = subjectId,
+                    subjectName = subjectName,
+                    room = room,
+                    teacher = teacher,
+                    topic = topic,
+                    rawId = rawId,
+                    isCancelled = isCancelled,
+                    inputOrder = idx,
+                )
+            }
+        }
+
+        val result = mutableListOf<Lesson>()
+        for ((date, dayRows) in pending.groupBy { it.date }) {
+            val usedNumbers = dayRows.mapNotNull { it.explicitNumber }.toMutableSet()
+            val missingOrder = dayRows
+                .filter { it.explicitNumber == null }
+                .sortedWith(compareBy<PendingLesson>({ it.startTime ?: LocalTime.MAX }, { it.inputOrder }))
+            val assignedNumbers = HashMap<Int, Int>(missingOrder.size)
+            var candidate = 1
+            for (item in missingOrder) {
+                while (candidate in usedNumbers) candidate++
+                assignedNumbers[item.inputOrder] = candidate
+                usedNumbers.add(candidate)
+            }
+            for (item in dayRows) {
+                val number = item.explicitNumber ?: assignedNumbers.getValue(item.inputOrder)
+                val lessonId = if (item.rawId.isNotBlank() && item.rawId != "0") {
+                    item.rawId
                 } else {
-                    stableId("lsn", "$studentId|$date|$number|$subjectId|$startTime")
+                    SpbJsonHelpers.stableId("lsn", "$studentId|$date|$number|${item.subjectId}|${item.startTime}")
                 }
-
-                val homework = SpbHomeworkMapper.extractHomeworkForLesson(row, studentId, lessonId, date, subjectId, subjectName)
-
-                val estimatesArr = row["estimates"] as? JsonArray
+                val homework = SpbHomeworkMapper.extractHomeworkForLesson(
+                    item.row, studentId, lessonId, date, item.subjectId, item.subjectName,
+                )
+                val estimatesArr = item.row["estimates"] as? JsonArray
                 val occurrences = mutableMapOf<String, Int>()
                 val grades = estimatesArr?.mapNotNull { el ->
                     val obj = el as? JsonObject ?: return@mapNotNull null
                     SpbGradesMapper.parseGradeObject(
                         row = obj,
                         studentId = studentId,
-                        fallbackSubjectId = subjectId,
-                        fallbackSubjectName = subjectName,
+                        fallbackSubjectId = item.subjectId,
+                        fallbackSubjectName = item.subjectName,
                         fallbackLessonId = lessonId,
                         fallbackDate = date,
                         fallbackPeriodId = null,
@@ -76,16 +128,16 @@ internal object SpbScheduleMapper {
                     id = lessonId,
                     date = date,
                     number = number,
-                    startTime = startTime,
-                    endTime = endTime,
-                    subjectId = subjectId,
-                    subjectName = subjectName,
-                    teacherName = teacher,
-                    room = room,
-                    topic = topic,
+                    startTime = item.startTime,
+                    endTime = item.endTime,
+                    subjectId = item.subjectId,
+                    subjectName = item.subjectName,
+                    teacherName = item.teacher,
+                    room = item.room,
+                    topic = item.topic,
                     grades = grades,
                     homework = homework,
-                    isCancelled = isCancelled,
+                    isCancelled = item.isCancelled,
                 )
             }
         }
@@ -127,6 +179,7 @@ internal object SpbScheduleMapper {
                         topic = existing.topic ?: slot.topic,
                         homework = existing.homework ?: slot.homework,
                         grades = (existing.grades + slot.grades).distinctBy { it.id },
+                        isCancelled = existing.isCancelled && slot.isCancelled,
                     )
                 }
             }
