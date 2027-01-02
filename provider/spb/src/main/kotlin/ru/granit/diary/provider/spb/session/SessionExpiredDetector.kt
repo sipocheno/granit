@@ -16,6 +16,15 @@ object SessionExpiredDetector {
         "openid-connect",
     )
 
+    private val maintenanceLocationMarkers = listOf(
+        "/maintenance",
+        "maintenance",
+        "tehraboty",
+        "teh-raboty",
+        "teh_raboty",
+        "unavailable",
+    )
+
     private val htmlLoginMarkers = listOf(
         "esia.gosuslugi.ru",
         "вход через госуслуги",
@@ -38,20 +47,33 @@ object SessionExpiredDetector {
         contentType: String?,
         bodyPreview: String,
     ): DiaryError? {
-        if (statusCode == 401 || statusCode == 403) {
+        val lowerType = contentType?.lowercase().orEmpty()
+        val lowerBody = bodyPreview.take(4096).lowercase()
+        if (statusCode == 401) {
             return DiaryError.SessionExpired
+        }
+        if (statusCode == 403) {
+            return if (htmlMaintenanceMarkers.any { it in lowerBody }) {
+                DiaryError.PortalMaintenance
+            } else {
+                DiaryError.SessionExpired
+            }
+        }
+        if (statusCode == 429) {
+            return DiaryError.PortalMaintenance
         }
         if (statusCode in 300..399) {
             val location = locationHeader?.lowercase().orEmpty()
             if (location.isBlank() || loginLocationMarkers.any { it in location }) {
                 return DiaryError.SessionExpired
             }
+            if (maintenanceLocationMarkers.any { it in location }) {
+                return DiaryError.PortalMaintenance
+            }
         }
         if (statusCode in 500..599) {
             return DiaryError.PortalMaintenance
         }
-        val lowerType = contentType?.lowercase().orEmpty()
-        val lowerBody = bodyPreview.take(4096).lowercase()
         val looksHtml = lowerType.contains("text/html") ||
             lowerBody.trimStart().startsWith("<!doctype html") ||
             lowerBody.trimStart().startsWith("<html")

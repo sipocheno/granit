@@ -75,6 +75,25 @@ class SessionExpiredDetectorTest {
     }
 
     @Test
+    fun `detects 403 maintenance html 429 and maintenance redirect as portal maintenance`() {
+        val forbiddenMaintenance = SessionExpiredDetector.detectHttpError(
+            statusCode = 403,
+            locationHeader = null,
+            contentType = "text/html; charset=utf-8",
+            bodyPreview = "<!DOCTYPE html><html><body>Ведутся технические работы</body></html>",
+        )
+        assertEquals(DiaryError.PortalMaintenance, forbiddenMaintenance)
+        assertEquals(
+            DiaryError.PortalMaintenance,
+            SessionExpiredDetector.detectHttpError(429, null, "application/json", "{}"),
+        )
+        assertEquals(
+            DiaryError.PortalMaintenance,
+            SessionExpiredDetector.detectHttpError(302, "/maintenance", "text/html", ""),
+        )
+    }
+
+    @Test
     fun `normal JSON 200 returns no error`() {
         val error = SessionExpiredDetector.detectHttpError(200, null, "application/json", "{\"data\":{}}")
         assertNull(error)
