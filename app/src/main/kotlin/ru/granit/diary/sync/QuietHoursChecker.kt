@@ -17,6 +17,35 @@ object QuietHoursChecker {
     ) || (prefs.quietDuringLessonsEnabled && repository.getLessonsForDate(studentId, now.toLocalDate())
         .any { !it.isCancelled && it.isOngoingAt(now.toLocalTime()) })
 
+    suspend fun nextAllowedTime(
+        repository: ru.granit.diary.data.DiaryRepository,
+        prefs: ru.granit.diary.core.storage.prefs.UserPreferences,
+        studentId: String,
+        now: java.time.LocalDateTime,
+    ): java.time.LocalDateTime? {
+        if (!isQuietNow(repository, prefs, studentId, now)) return null
+        var candidate = now
+        if (isQuietTime(candidate.toLocalTime(), prefs.quietHoursEnabled, prefs.quietHoursStartMinutes, prefs.quietHoursEndMinutes)) {
+            val endMin = prefs.quietHoursEndMinutes.coerceIn(0, 1439)
+            var endDt = candidate.toLocalDate().atTime(LocalTime.of(endMin / 60, endMin % 60))
+            if (!endDt.isAfter(candidate)) endDt = endDt.plusDays(1)
+            candidate = endDt
+        }
+        if (prefs.quietDuringLessonsEnabled) {
+            val lessons = repository.getLessonsForDate(studentId, candidate.toLocalDate())
+                .filter { !it.isCancelled }
+                .sortedBy { it.startTime }
+            for (lesson in lessons) {
+                val end = lesson.endTime ?: continue
+                if (lesson.isOngoingAt(candidate.toLocalTime())) {
+                    val lessonEnd = candidate.toLocalDate().atTime(end)
+                    if (lessonEnd.isAfter(candidate)) candidate = lessonEnd
+                }
+            }
+        }
+        return if (candidate.isAfter(now)) candidate else now.plusMinutes(15)
+    }
+
 
     fun isQuietTime(
         now: LocalTime,

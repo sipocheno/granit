@@ -73,7 +73,7 @@ val featureModule = module {
     single { UpdateManager(androidContext(), get(), get()) }
     worker { GradesSyncWorker(androidContext(), get(), get(), get(), get(), get()) }
     worker { MorningBriefingWorker(androidContext(), get(), get(), get(), get(), get()) }
-    worker { EveningDigestWorker(androidContext(), get(), get(), get(), get()) }
+    worker { EveningDigestWorker(androidContext(), get(), get(), get(), get(), get()) }
     viewModel { AuthViewModel(androidContext(), get(), get(), get()) }
     viewModel { DiaryViewModel(androidContext(), get(), get(), get(), get(), get()) }
     viewModel { GradesViewModel(get(), get(), get()) }

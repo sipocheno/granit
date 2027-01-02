@@ -57,6 +57,7 @@ class GradesSyncWorker(
             weekStart = monday,
             force = true,
             detectChanges = prefs.notificationsEnabled && prefs.notifyScheduleChanges,
+            queueNotifications = true,
         )
         // Предзагрузка соседних недель по Wi-Fi, чтобы перелистывание в «Дневнике» было мгновенным
         if (isUnmeteredWifi(applicationContext)) {
@@ -65,6 +66,7 @@ class GradesSyncWorker(
                 weekStart = monday.plusWeeks(1),
                 force = false,
                 detectChanges = prefs.notificationsEnabled && prefs.notifyScheduleChanges,
+                queueNotifications = true,
             )
             repository.syncWeek(studentId = studentId, weekStart = monday.minusWeeks(1), force = false)
         }
@@ -80,6 +82,7 @@ class GradesSyncWorker(
                 period = currentPeriod,
                 detectNewGrades = prefs.notificationsEnabled && (prefs.notifyNewGrades || prefs.notifyRemarks),
                 force = true,
+                queueNotifications = true,
             )
             if (gradesResult.error is DiaryError.NetworkUnavailable || gradesResult.error is DiaryError.PortalMaintenance) {
                 transientError = true
@@ -92,6 +95,7 @@ class GradesSyncWorker(
             to = today.plusDays(14),
             force = true,
             detectNew = prefs.notificationsEnabled && prefs.notifyNewHomework,
+            queueNotifications = true,
         )
         if (hwResult.error is DiaryError.NetworkUnavailable || hwResult.error is DiaryError.PortalMaintenance) {
             transientError = true

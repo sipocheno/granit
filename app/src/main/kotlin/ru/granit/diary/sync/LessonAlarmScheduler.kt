@@ -192,10 +192,16 @@ class LessonNoteReminderReceiver : BroadcastReceiver(), KoinComponent {
             try {
                 val studentId = repository.getSession()?.selectedStudentId ?: return@launch
                 val prefs = preferencesStore.getPreferences()
-                if (prefs.notificationsEnabled &&
-                    !QuietHoursChecker.isQuietNow(repository, prefs, studentId, LocalDateTime.now())
-                ) {
+                if (!prefs.notificationsEnabled) return@launch
+                val postponed = QuietHoursChecker.nextAllowedTime(repository, prefs, studentId, LocalDateTime.now())
+                if (postponed == null) {
                     notificationHelper.showLessonNoteReminder(lessonId, text)
+                } else {
+                    val triggerAtMillis = postponed
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                    LessonNoteReminderScheduler.schedule(context, lessonId, text, triggerAtMillis)
                 }
             } finally {
                 pending.finish()

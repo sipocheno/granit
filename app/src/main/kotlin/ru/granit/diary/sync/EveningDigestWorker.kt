@@ -7,10 +7,10 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.time.Duration
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
+import ru.granit.diary.core.storage.prefs.AppStateStore
 import ru.granit.diary.core.storage.prefs.UserPreferencesStore
 import ru.granit.diary.data.AppClock
 import ru.granit.diary.data.DateFormatting
@@ -24,6 +24,7 @@ class EveningDigestWorker(
     workerParams: WorkerParameters,
     private val repository: DiaryRepository,
     private val preferencesStore: UserPreferencesStore,
+    private val appStateStore: AppStateStore,
     private val notificationHelper: NotificationHelper,
 ) : CoroutineWorker(appContext, workerParams) {
 
@@ -33,10 +34,13 @@ class EveningDigestWorker(
 
         val session = repository.getSession()
         val studentId = session?.selectedStudentId
-        if (studentId != null && prefs.notificationsEnabled &&
+        val today = AppClock.today.value
+        val todayEpochDay = today.toEpochDay()
+        val alreadySentToday = studentId != null && appStateStore.getLastDigestEpochDay(studentId) == todayEpochDay
+        var handledToday = alreadySentToday
+        if (studentId != null && !alreadySentToday && prefs.notificationsEnabled &&
             !QuietHoursChecker.isQuietNow(repository, prefs, studentId, LocalDateTime.now())
         ) {
-            val today = AppClock.today.value
             val nextDay = DateFormatting.nextSchoolDay(today, if (prefs.showSunday) 7 else prefs.weekDays)
             val lessons = repository.getLessonsForDate(studentId, nextDay)
                 .filter { !it.isCancelled }
@@ -50,10 +54,17 @@ class EveningDigestWorker(
                     dayLabel = label,
                 )
             }
+            appStateStore.setLastDigestEpochDay(studentId, todayEpochDay)
+            handledToday = true
         }
 
-        // Перепланируем на следующий день
-        EveningDigestScheduler.schedule(applicationContext, enabled = true, minutesOfDay = prefs.eveningDigestMinutes)
+        // Перепланируем на следующий день, если сегодняшний дайджест уже обработан
+        EveningDigestScheduler.schedule(
+            context = applicationContext,
+            enabled = true,
+            minutesOfDay = prefs.eveningDigestMinutes,
+            forceNextDay = handledToday,
+        )
         return Result.success()
     }
 
@@ -64,19 +75,33 @@ class EveningDigestWorker(
 
 object EveningDigestScheduler {
 
-    fun schedule(context: Context, enabled: Boolean, minutesOfDay: Int) {
+    internal fun computeNextRun(
+        now: LocalDateTime,
+        minutesOfDay: Int,
+        forceNextDay: Boolean = false,
+    ): LocalDateTime {
+        val safeMinutes = minutesOfDay.coerceIn(18 * 60, 21 * 60)
+        val targetTime = LocalTime.of(safeMinutes / 60, safeMinutes % 60)
+        var nextRun = LocalDateTime.of(now.toLocalDate(), targetTime)
+        if (forceNextDay || !nextRun.isAfter(now)) {
+            nextRun = nextRun.plusDays(1)
+        }
+        return nextRun
+    }
+
+    fun schedule(
+        context: Context,
+        enabled: Boolean,
+        minutesOfDay: Int,
+        forceNextDay: Boolean = false,
+    ) {
         val manager = WorkManager.getInstance(context.applicationContext)
         if (!enabled) {
             manager.cancelUniqueWork(EveningDigestWorker.UNIQUE_WORK_NAME)
             return
         }
-        val safeMinutes = minutesOfDay.coerceIn(18 * 60, 21 * 60)
-        val targetTime = LocalTime.of(safeMinutes / 60, safeMinutes % 60)
         val now = LocalDateTime.now()
-        var nextRun = LocalDateTime.of(now.toLocalDate(), targetTime)
-        if (!nextRun.isAfter(now)) {
-            nextRun = nextRun.plusDays(1)
-        }
+        val nextRun = computeNextRun(now, minutesOfDay, forceNextDay)
         val delayMinutes = Duration.between(now, nextRun).toMinutes().coerceAtLeast(1L)
 
         val request = OneTimeWorkRequestBuilder<EveningDigestWorker>()

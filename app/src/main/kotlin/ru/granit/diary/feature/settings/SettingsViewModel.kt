@@ -537,18 +537,26 @@ class SettingsViewModel(
             val student = uiState.value.activeStudent
             val studentId = student?.id ?: return@launch
             _exportingKey.value = if (options.orientation == ScheduleImageOrientation.VERTICAL) "wp_v" else "wp_h"
-            val exported = withContext(Dispatchers.IO) {
-                val (byDate, weekLabel) = exportCoordinator.loadWeekLessonsForExport(studentId, options.useNextWeek)
-                    ?: return@withContext null
-                ExportManager.exportScheduleImagePng(
-                    context = appContext,
-                    lessonsByDate = byDate,
-                    studentName = student.shortName,
-                    weekLabel = weekLabel,
-                    options = options,
-                )
+            val exported = try {
+                withContext(Dispatchers.IO) {
+                    val (byDate, weekLabel) = exportCoordinator.loadWeekLessonsForExport(studentId, options.useNextWeek)
+                        ?: return@withContext null
+                    ExportManager.exportScheduleImagePng(
+                        context = appContext,
+                        lessonsByDate = byDate,
+                        studentName = student.shortName,
+                        weekLabel = weekLabel,
+                        options = options,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IllegalArgumentException) {
+                _statusMessage.value = appContext.getString(ru.granit.diary.R.string.wallpaper_overflow_error)
+                return@launch
+            } finally {
+                _exportingKey.value = null
             }
-            _exportingKey.value = null
             if (exported == null) {
                 _statusMessage.value = if (options.useNextWeek) {
                     "Нет уроков на следующей неделе для экспорта"
@@ -878,6 +886,11 @@ class SettingsViewModel(
     fun logout() {
         viewModelScope.launch {
             repository.clearSessionAndCache()
+            val helper = NotificationHelper(appContext)
+            helper.cancelLessonTimerNotification()
+            helper.cancelPomodoroNotification()
+            LessonAlarmScheduler.scheduleNext(appContext)
+            EveningDigestScheduler.schedule(appContext, false, uiState.value.preferences.eveningDigestMinutes)
             WidgetUpdater.refreshAll(appContext)
             clearWebViewData()
             _loggedOut.value = true

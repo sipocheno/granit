@@ -236,8 +236,11 @@ class TeachersViewModel(
         viewModelScope.launch {
             val studentId = repository.getSession()?.selectedStudentId ?: return@launch
             _isRefreshing.value = true
-            repository.syncTeachers(studentId, force = true)
-            _isRefreshing.value = false
+            try {
+                repository.syncTeachers(studentId, force = true)
+            } finally {
+                _isRefreshing.value = false
+            }
         }
     }
 }

@@ -111,6 +111,13 @@ class AppStateStore(private val context: Context) {
         dataStore.edit { it[longPreferencesKey("briefing_last_day_$studentId")] = epochDay }
     }
 
+    suspend fun getLastDigestEpochDay(studentId: String): Long =
+        dataStore.data.first()[longPreferencesKey("digest_last_day_$studentId")] ?: -1L
+
+    suspend fun setLastDigestEpochDay(studentId: String, epochDay: Long) {
+        dataStore.edit { it[longPreferencesKey("digest_last_day_$studentId")] = epochDay }
+    }
+
     suspend fun getCalculatorDraft(key: String): String? =
         dataStore.data.first()[stringPreferencesKey("calc_draft_$key")]
 

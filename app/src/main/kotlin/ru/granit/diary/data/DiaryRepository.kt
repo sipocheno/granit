@@ -251,10 +251,29 @@ interface DiaryRepository {
     suspend fun syncStudents(): DiaryResult<List<Student>>
     suspend fun syncTeachers(studentId: String, force: Boolean = false): DiaryResult<List<Teacher>>
     suspend fun syncPeriods(studentId: String, force: Boolean = false): DiaryResult<List<Period>>
-    suspend fun syncWeek(studentId: String, weekStart: LocalDate, force: Boolean = false, detectChanges: Boolean = false): SyncWeekResult
-    suspend fun syncGrades(studentId: String, period: Period, detectNewGrades: Boolean = true, force: Boolean = false): SyncGradesResult
+    suspend fun syncWeek(
+        studentId: String,
+        weekStart: LocalDate,
+        force: Boolean = false,
+        detectChanges: Boolean = false,
+        queueNotifications: Boolean = false,
+    ): SyncWeekResult
+    suspend fun syncGrades(
+        studentId: String,
+        period: Period,
+        detectNewGrades: Boolean = true,
+        force: Boolean = false,
+        queueNotifications: Boolean = false,
+    ): SyncGradesResult
     suspend fun syncYearlyFinalGrades(studentId: String, force: Boolean = false): DiaryResult<List<FinalGrade>>
-    suspend fun syncHomework(studentId: String, from: LocalDate, to: LocalDate, force: Boolean = false, detectNew: Boolean = false): SyncHomeworkResult
+    suspend fun syncHomework(
+        studentId: String,
+        from: LocalDate,
+        to: LocalDate,
+        force: Boolean = false,
+        detectNew: Boolean = false,
+        queueNotifications: Boolean = false,
+    ): SyncHomeworkResult
     suspend fun bootstrapStudent(studentId: String, force: Boolean = false): DiaryError?
     suspend fun markScheduleChangesRead(studentId: String)
 
@@ -679,6 +698,9 @@ class DiaryRepositoryImpl internal constructor(
             if (generation != sessionGeneration) return@withLock DiaryResult.Failure(DiaryError.SessionExpired)
             val previous = sessionStorage.getSession()
             val oldIds = database.studentDao().getStudents().map { it.id }.toSet()
+            if (!sessionStorage.compareAndSet(previous, verified.session)) {
+                return@withLock DiaryResult.Failure(DiaryError.SessionExpired)
+            }
             if (previous?.resolvedProviderId != session.resolvedProviderId || students.map { it.id }.toSet() != oldIds) {
                 appStateStore.clearAllPendingNotifications()
                 appStateStore.clearLoadedGrades()
@@ -689,9 +711,6 @@ class DiaryRepositoryImpl internal constructor(
             lastBootstrappedStudentId = null
             _selectedPeriodId.value = null
             database.studentDao().replaceForProvider(provider.descriptor.id, students.map { it.toEntity() })
-            if (!sessionStorage.compareAndSet(previous, verified.session)) {
-                return@withLock DiaryResult.Failure(DiaryError.SessionExpired)
-            }
             (provider as? SpbPortalProvider)?.clearDirectoryCache()
             DiaryResult.Success(students)
         }
@@ -799,18 +818,26 @@ class DiaryRepositoryImpl internal constructor(
         return result
     }
 
-    override suspend fun syncWeek(studentId: String, weekStart: LocalDate, force: Boolean, detectChanges: Boolean): SyncWeekResult =
-        syncOperation(SyncWeekResult(DiaryError.SessionExpired)) { fetchWeek(studentId, weekStart, force, detectChanges) }
+    override suspend fun syncWeek(
+        studentId: String,
+        weekStart: LocalDate,
+        force: Boolean,
+        detectChanges: Boolean,
+        queueNotifications: Boolean,
+    ): SyncWeekResult = syncOperation(SyncWeekResult(DiaryError.SessionExpired)) {
+        fetchWeek(studentId, weekStart, force, detectChanges, queueNotifications)
+    }
 
     private suspend fun fetchWeek(
         studentId: String,
         weekStart: LocalDate,
         force: Boolean,
         detectChanges: Boolean,
+        queueNotifications: Boolean,
     ): SyncWeekResult {
         val provider = activeProvider()
         val prefs = preferencesStore.getPreferences()
-        val notify = prefs.notificationsEnabled && prefs.notifyScheduleChanges
+        val notify = queueNotifications && prefs.notificationsEnabled && prefs.notifyScheduleChanges
         if (force) (provider as? SpbPortalProvider)?.clearDirectoryCache()
         val result = scheduleSyncService.syncWeek(
             provider = provider,
@@ -825,17 +852,25 @@ class DiaryRepositoryImpl internal constructor(
         return result
     }
 
-    override suspend fun syncGrades(studentId: String, period: Period, detectNewGrades: Boolean, force: Boolean): SyncGradesResult =
-        syncOperation(SyncGradesResult(DiaryError.SessionExpired, emptyList())) { fetchGrades(studentId, period, detectNewGrades, force) }
+    override suspend fun syncGrades(
+        studentId: String,
+        period: Period,
+        detectNewGrades: Boolean,
+        force: Boolean,
+        queueNotifications: Boolean,
+    ): SyncGradesResult = syncOperation(SyncGradesResult(DiaryError.SessionExpired, emptyList())) {
+        fetchGrades(studentId, period, detectNewGrades, force, queueNotifications)
+    }
 
     private suspend fun fetchGrades(
         studentId: String,
         period: Period,
         detectNewGrades: Boolean,
         force: Boolean,
+        queueNotifications: Boolean,
     ): SyncGradesResult {
         val prefs = preferencesStore.getPreferences()
-        val notify = prefs.notificationsEnabled && (prefs.notifyNewGrades || prefs.notifyRemarks)
+        val notify = queueNotifications && prefs.notificationsEnabled && (prefs.notifyNewGrades || prefs.notifyRemarks)
         val result = gradesSyncService.syncGrades(
             provider = activeProvider(),
             studentId = studentId,
@@ -862,8 +897,16 @@ class DiaryRepositoryImpl internal constructor(
         force = force,
     )
 
-    override suspend fun syncHomework(studentId: String, from: LocalDate, to: LocalDate, force: Boolean, detectNew: Boolean): SyncHomeworkResult =
-        syncOperation(SyncHomeworkResult(DiaryError.SessionExpired)) { fetchHomework(studentId, from, to, force, detectNew) }
+    override suspend fun syncHomework(
+        studentId: String,
+        from: LocalDate,
+        to: LocalDate,
+        force: Boolean,
+        detectNew: Boolean,
+        queueNotifications: Boolean,
+    ): SyncHomeworkResult = syncOperation(SyncHomeworkResult(DiaryError.SessionExpired)) {
+        fetchHomework(studentId, from, to, force, detectNew, queueNotifications)
+    }
 
     private suspend fun fetchHomework(
         studentId: String,
@@ -871,13 +914,14 @@ class DiaryRepositoryImpl internal constructor(
         to: LocalDate,
         force: Boolean,
         detectNew: Boolean,
+        queueNotifications: Boolean,
     ): SyncHomeworkResult {
         val key = "hw:$studentId:$from:$to"
         if (!force && isFresh(key, TTL_HOMEWORK_MS)) {
             return SyncHomeworkResult(error = null, skippedAsFresh = true)
         }
         val prefs = preferencesStore.getPreferences()
-        val notify = prefs.notificationsEnabled && prefs.notifyNewHomework
+        val notify = queueNotifications && prefs.notificationsEnabled && prefs.notifyNewHomework
         val prevIds = if (detectNew || notify) {
             database.homeworkDao().getHomeworksSnapshot(studentId, from.toEpochDay(), to.toEpochDay())
                 .map { it.id }

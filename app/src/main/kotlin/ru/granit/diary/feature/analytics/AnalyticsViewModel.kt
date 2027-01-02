@@ -168,10 +168,13 @@ class AnalyticsViewModel(
             val state = uiState.value
             val period = state.periods.firstOrNull { it.id == state.selectedPeriodId } ?: return@launch
             _isRefreshing.value = true
-            repository.syncGrades(studentId, period, detectNewGrades = false, force = true)
-            repository.syncTeachers(studentId, force = true)
-            repository.syncPeriods(studentId, force = true)
-            _isRefreshing.value = false
+            try {
+                repository.syncGrades(studentId, period, detectNewGrades = false, force = true)
+                repository.syncTeachers(studentId, force = true)
+                repository.syncPeriods(studentId, force = true)
+            } finally {
+                _isRefreshing.value = false
+            }
         }
     }
 }
