@@ -21,9 +21,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.granit.diary.core.model.calculator.GradeCalculator
@@ -73,6 +75,7 @@ data class SettingsUiState(
     val subjects: List<SubjectOption> = emptyList(),
     val bellProfileDates: Map<Long, String> = emptyMap(),
     val workTypes: List<String> = WorkTypeWeights.DEFAULT_WORK_TYPES,
+    val hasGradeWeightOverrides: Boolean = false,
     val isDemoMode: Boolean = false,
     val sessionExpired: Boolean = false,
     val cacheClearedSignal: Boolean = false,
@@ -136,7 +139,10 @@ class SettingsViewModel(
         combine(repository.observeStudents(), subjectsFlow, repository.observeBellProfileDates()) { st, sb, bd ->
             Triple(st, sb, bd)
         },
-        workTypesFlow,
+        combine(
+            workTypesFlow,
+            repository.observeGradeWeightOverrides().map { it.isNotEmpty() }.distinctUntilChanged(),
+        ) { types, hasOverrides -> types to hasOverrides },
         combine(
             repository.observeSyncStatus(),
             combine(_cacheCleared, _loggedOut) { c, l -> c to l },
@@ -161,7 +167,7 @@ class SettingsViewModel(
                 activePortal = portal,
             )
         },
-    ) { prefs, session, (students, subjects, bellDates), discoveredTypes, signals ->
+    ) { prefs, session, (students, subjects, bellDates), (discoveredTypes, hasGradeWeightOverrides), signals ->
         val activeStudent = students.firstOrNull { it.id == session?.selectedStudentId }
             ?: students.firstOrNull()
         SettingsUiState(
@@ -170,6 +176,7 @@ class SettingsViewModel(
             subjects = subjects,
             bellProfileDates = bellDates,
             workTypes = WorkTypeWeights.mergeWorkTypeNames(discoveredTypes),
+            hasGradeWeightOverrides = hasGradeWeightOverrides,
             isDemoMode = session?.isDemoMode == true,
             sessionExpired = signals.sessionExpired,
             cacheClearedSignal = signals.cacheCleared,
@@ -278,9 +285,10 @@ class SettingsViewModel(
 
     fun resetWorkTypeWeights() {
         viewModelScope.launch {
-            preferencesStore.resetWorkTypeWeights()
+            repository.clearGradeWeightOverrides()
+            preferencesStore.resetWorkTypeWeights(disableDefaults = true)
             WidgetUpdater.refreshAll(appContext)
-            _statusMessage.value = "Коэффициенты по типам работ сброшены"
+            _statusMessage.value = "Все коэффициенты сброшены в ×1"
         }
     }
 

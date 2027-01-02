@@ -226,7 +226,8 @@ class SubjectViewModel(
     fun cycleRealGradeWeight(gradeId: String) {
         val currentGrade = uiState.value.grades.firstOrNull { it.id == gradeId } ?: return
         val next = when {
-            currentGrade.weight < 1.25 -> 1.5
+            currentGrade.weight < 1.15 -> 1.3
+            currentGrade.weight < 1.4 -> 1.5
             currentGrade.weight < 1.75 -> 2.0
             currentGrade.weight < 2.5 -> 3.0
             else -> 1.0

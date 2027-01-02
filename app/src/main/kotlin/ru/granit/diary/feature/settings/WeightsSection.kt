@@ -32,6 +32,7 @@ import ru.granit.diary.ui.theme.tabular
 internal fun WeightsSection(
     prefs: UserPreferences,
     workTypes: List<String>,
+    hasGradeWeightOverrides: Boolean,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     onSetWeight: (typeName: String, weight: Double) -> Unit,
@@ -46,7 +47,9 @@ internal fun WeightsSection(
         val previewList = if (expanded) workTypes else workTypes.take(5)
         previewList.forEach { typeName ->
             val normKey = WorkTypeWeights.normalize(typeName)
-            val selectedWeight = prefs.workTypeWeights[normKey] ?: 1.0
+            val hasExplicitOverride = normKey in prefs.workTypeWeights
+            val selectedWeight = prefs.workTypeWeights[normKey]
+                ?: if (prefs.useDefaultTypeWeights) WorkTypeWeights.defaultWeightFor(typeName) else 1.0
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -61,7 +64,7 @@ internal fun WeightsSection(
                     Text(
                         text = WorkTypeWeights.formatWeight(selectedWeight),
                         style = MaterialTheme.typography.labelLarge.tabular().copy(fontWeight = FontWeight.Bold),
-                        color = if (normKey in prefs.workTypeWeights) {
+                        color = if (hasExplicitOverride || abs(selectedWeight - 1.0) > 0.01) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -105,7 +108,7 @@ internal fun WeightsSection(
                     Text(if (expanded) "Свернуть" else "Показать все (${workTypes.size})")
                 }
             }
-            if (prefs.workTypeWeights.isNotEmpty()) {
+            if (prefs.workTypeWeights.isNotEmpty() || prefs.useDefaultTypeWeights || hasGradeWeightOverrides) {
                 TextButton(onClick = onResetWeights) {
                     Text(stringResource(R.string.settings_weights_reset))
                 }

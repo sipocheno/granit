@@ -38,12 +38,6 @@ class SilentEsiaRefresher(
 
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun tryRefresh(): Boolean {
-        val session = sessionStorage.getSession() ?: return false
-        if (session.isDemoMode) return false
-        val provider = portalRegistry.get(session.resolvedProviderId) ?: return false
-        if (!provider.descriptor.capabilities.supportsSilentRefresh) return false
-        val authConfig = provider.authConfig ?: return false
-
         val requestStartedAt = System.currentTimeMillis()
         return refreshMutex.withLock {
             val now = System.currentTimeMillis()
@@ -51,17 +45,22 @@ class SilentEsiaRefresher(
                 return@withLock lastResult
             }
             if (now - lastAttemptMillis < COOLDOWN_MS) return@withLock false
+            val session = sessionStorage.getSession() ?: return@withLock false
+            if (session.isDemoMode) return@withLock false
+            val provider = portalRegistry.get(session.resolvedProviderId) ?: return@withLock false
+            if (!provider.descriptor.capabilities.supportsSilentRefresh) return@withLock false
+            val authConfig = provider.authConfig ?: return@withLock false
             lastAttemptMillis = now
 
             val newCookies = loadSilently(authConfig)
-            val refreshed = if (!newCookies.isNullOrEmpty() && newCookies != session.cookies) {
+            val refreshed = if (!newCookies.isNullOrEmpty()) {
                 val candidate = session.copy(
                     cookies = session.cookies + newCookies,
                     updatedAtEpochMillis = System.currentTimeMillis(),
                 )
                 val verified = provider.validateSession(candidate).getOrNull()
                 if (verified != null && verified.students.any { it.id == session.selectedStudentId }) {
-                    sessionStorage.compareAndSet(session, verified.session)
+                    verified.session == session || sessionStorage.compareAndSet(session, verified.session)
                 } else {
                     false
                 }

@@ -36,7 +36,7 @@ internal fun CustomThresholdDialog(
     onDismiss: () -> Unit,
 ) {
     var input by remember { mutableStateOf(initialFormatted) }
-    val parsed = input.replace(',', '.').toDoubleOrNull()?.takeIf { it in 4.50..4.85 }
+    val parsed = input.replace(',', '.').toDoubleOrNull()?.takeIf { it in 4.40..4.85 }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_svoy_porog_okrugleniya)) },

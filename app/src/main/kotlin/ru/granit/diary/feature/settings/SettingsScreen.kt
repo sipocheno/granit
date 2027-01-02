@@ -74,7 +74,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -88,6 +92,7 @@ import ru.granit.diary.core.storage.prefs.GradeColorScheme
 import ru.granit.diary.core.storage.prefs.ThemeMode
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.ui.components.GradeBadge
+import ru.granit.diary.ui.components.showAutoDismissSnackbar
 import ru.granit.diary.ui.theme.tabular
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -116,6 +121,7 @@ fun SettingsScreen(
     var showExportSessionDialog by remember { mutableStateOf(false) }
     var pendingImportSessionUri by remember { mutableStateOf<Uri?>(null) }
     var showCustomThresholdDialog by remember { mutableStateOf(false) }
+    var draftThreshold by remember { mutableStateOf<Double?>(null) }
     var showCrashPreviewDialog by remember { mutableStateOf(false) }
     var showSchoolConfigQrDialog by remember { mutableStateOf(false) }
     val primaryArgb = MaterialTheme.colorScheme.primary.toArgb()
@@ -194,7 +200,7 @@ fun SettingsScreen(
 
     LaunchedEffect(state.cacheClearedSignal) {
         if (state.cacheClearedSignal) {
-            snackbarHostState.showSnackbar(cacheClearedText)
+            snackbarHostState.showAutoDismissSnackbar(cacheClearedText)
             viewModel.consumeCacheCleared()
         }
     }
@@ -203,7 +209,7 @@ fun SettingsScreen(
     val undoLabel = stringResource(R.string.action_undo)
     LaunchedEffect(removedProfile) {
         val removal = removedProfile ?: return@LaunchedEffect
-        val result = snackbarHostState.showSnackbar(
+        val result = snackbarHostState.showAutoDismissSnackbar(
             message = removal.message,
             actionLabel = undoLabel,
         )
@@ -212,7 +218,7 @@ fun SettingsScreen(
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message = msg)
+        snackbarHostState.showAutoDismissSnackbar(message = msg)
         viewModel.consumeStatusMessage()
     }
 
@@ -296,6 +302,7 @@ fun SettingsScreen(
                 WeightsSection(
                     prefs = prefs,
                     workTypes = state.workTypes,
+                    hasGradeWeightOverrides = state.hasGradeWeightOverrides,
                     expanded = weightsExpanded,
                     onToggleExpanded = { weightsExpanded = !weightsExpanded },
                     onSetWeight = viewModel::setWorkTypeWeight,
@@ -306,6 +313,36 @@ fun SettingsScreen(
             // 3. Учёба
             item(key = "study") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_study)) {
+                    val displayedThreshold = draftThreshold ?: prefs.roundingThreshold
+                    val thresholdPresets = listOf(4.40, 4.50, 4.60, 4.65)
+                    val sliderState = rememberSliderState(
+                        prefs.roundingThreshold.toFloat().coerceIn(4.40f, 4.85f),
+                        0,
+                        4.40f..4.85f,
+                    )
+                    val currentThreshold by rememberUpdatedState(prefs.roundingThreshold)
+                    LaunchedEffect(sliderState) {
+                        snapshotFlow { draftThreshold }
+                            .filterNotNull()
+                            .distinctUntilChanged()
+                            .collect { step ->
+                                if (kotlin.math.abs(currentThreshold - step) > 0.001) {
+                                    viewModel.setRoundingThreshold(step)
+                                }
+                            }
+                    }
+                    LaunchedEffect(prefs.roundingThreshold, sliderState.isDragging) {
+                        if (!sliderState.isDragging) {
+                            val pending = draftThreshold
+                            if (pending == null || kotlin.math.abs(prefs.roundingThreshold - pending) < 0.001) {
+                                draftThreshold = null
+                                val target = prefs.roundingThreshold.toFloat().coerceIn(4.40f, 4.85f)
+                                if (kotlin.math.abs(sliderState.value - target) > 0.005f) {
+                                    sliderState.value = target
+                                }
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -313,7 +350,7 @@ fun SettingsScreen(
                     ) {
                         Text(stringResource(R.string.settings_threshold), style = MaterialTheme.typography.labelLarge)
                         Text(
-                            text = DateFormatting.formatAverage(prefs.roundingThreshold),
+                            text = DateFormatting.formatAverage(displayedThreshold),
                             style = MaterialTheme.typography.titleSmall.tabular().copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -322,40 +359,33 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        listOf(4.50, 4.60, 4.65).forEach { preset ->
+                        thresholdPresets.forEach { preset ->
                             FilterChip(
-                                selected = kotlin.math.abs(prefs.roundingThreshold - preset) < 0.005,
-                                onClick = { viewModel.setRoundingThreshold(preset) },
+                                selected = kotlin.math.abs(displayedThreshold - preset) < 0.005,
+                                onClick = {
+                                    draftThreshold = null
+                                    sliderState.value = preset.toFloat()
+                                    viewModel.setRoundingThreshold(preset)
+                                },
                                 label = { Text(DateFormatting.formatAverage(preset)) },
                             )
                         }
                         FilterChip(
-                            selected = listOf(4.50, 4.60, 4.65).none { kotlin.math.abs(prefs.roundingThreshold - it) < 0.005 },
+                            selected = thresholdPresets.none { kotlin.math.abs(displayedThreshold - it) < 0.005 },
                             onClick = { showCustomThresholdDialog = true },
                             label = { Text(stringResource(R.string.ui_drugoy)) },
                         )
                     }
-                    val sliderState = rememberSliderState(
-                        prefs.roundingThreshold.toFloat(),
-                        0,
-                        4.50f..4.85f,
-                    )
-                    LaunchedEffect(prefs.roundingThreshold, sliderState.isDragging) {
-                        if (!sliderState.isDragging) {
-                            val target = prefs.roundingThreshold.toFloat()
-                            if (kotlin.math.abs(sliderState.value - target) > 0.005f) {
-                                sliderState.value = target
-                            }
-                        }
-                    }
                     Slider(
                         state = sliderState,
                         onValueChange = { raw ->
-                            val snapped = (kotlin.math.round(raw * 20f) / 20f).coerceIn(4.50f, 4.85f)
-                            sliderState.value = snapped
+                            val snapped = (kotlin.math.round(raw * 20.0) / 20.0).coerceIn(4.40, 4.85)
+                            sliderState.value = snapped.toFloat()
+                            draftThreshold = snapped
                         },
                         onValueChangeFinished = {
-                            val snapped = (kotlin.math.round(sliderState.value * 20) / 20.0).coerceIn(4.50, 4.85)
+                            val snapped = (kotlin.math.round(sliderState.value * 20.0) / 20.0).coerceIn(4.40, 4.85)
+                            draftThreshold = snapped
                             viewModel.setRoundingThreshold(snapped)
                         },
                     )
@@ -524,6 +554,7 @@ fun SettingsScreen(
         CustomThresholdDialog(
             initialFormatted = DateFormatting.formatAverage(prefs.roundingThreshold),
             onSave = { value ->
+                draftThreshold = null
                 viewModel.setRoundingThreshold(value)
                 showCustomThresholdDialog = false
             },

@@ -78,4 +78,47 @@ class SpbNetworkSafetyTest {
             assertEquals(listOf<String?>("1", "2"), pages)
         }
     }
+
+    @Test
+    fun retriesOnceWhenSessionCookiesWereUpdatedConcurrently() = runBlocking {
+        val stale = SessionCredentials(cookies = mapOf("token" to "old"))
+        val fresh = SessionCredentials(cookies = mapOf("token" to "new"))
+        storage.saveSession(stale)
+        var calls = 0
+        val client = HttpClient(OkHttp) {
+            expectSuccess = false
+            engine {
+                config {
+                    addInterceptor { chain ->
+                        val request = chain.request()
+                        calls++
+                        if (calls == 1) {
+                            runBlocking { storage.saveSession(fresh) }
+                            Response.Builder()
+                                .request(request)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(401)
+                                .message("Unauthorized")
+                                .body("{}".toResponseBody())
+                                .build()
+                        } else {
+                            assertTrue(request.header("Cookie")?.contains("token=new") == true)
+                            Response.Builder()
+                                .request(request)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body("""{"data":{"total_pages":1,"items":[]}}""".toResponseBody())
+                                .build()
+                        }
+                    }
+                }
+            }
+        }
+        client.use {
+            val result = SpbApiClient(storage, client).fetchHomework("student", date, date)
+            assertTrue(result.isSuccess)
+            assertEquals(2, calls)
+        }
+    }
 }

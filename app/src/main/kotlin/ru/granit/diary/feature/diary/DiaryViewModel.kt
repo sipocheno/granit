@@ -352,6 +352,7 @@ class DiaryViewModel(
                 if (studentId != null) {
                     val err = repository.bootstrapStudent(studentId)
                     if (err is DiaryError.SessionExpired && silentEsiaRefresher.tryRefresh()) {
+                        repository.clearSessionExpiredError()
                         repository.bootstrapStudent(studentId, force = true)
                     }
                     LessonAlarmScheduler.scheduleNext(appContext)
@@ -623,6 +624,7 @@ class DiaryViewModel(
         try {
             val result = repository.syncWeek(studentId, monday, force = force)
             if (result.error is DiaryError.SessionExpired && silentEsiaRefresher.tryRefresh()) {
+                repository.clearSessionExpiredError()
                 repository.syncWeek(studentId, monday, force = true)
             }
         } finally {

@@ -84,6 +84,7 @@ import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.core.model.entity.Lesson
 import ru.granit.diary.ui.components.LessonCard
 import ru.granit.diary.ui.components.StatusBanner
+import ru.granit.diary.ui.components.showAutoDismissSnackbar
 import ru.granit.diary.ui.theme.LocalGradePalette
 import ru.granit.diary.ui.theme.tabular
 
@@ -105,12 +106,12 @@ fun DiaryScreen(
         viewModel.refreshOnResume()
     }
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    val undoLabel = stringResource(R.string.action_undo)
     LaunchedEffect(state.undoNotice) {
         val notice = state.undoNotice ?: return@LaunchedEffect
-        val res = snackbarHostState.showSnackbar(
+        val res = snackbarHostState.showAutoDismissSnackbar(
             message = notice,
-            actionLabel = "Отменить",
-            duration = androidx.compose.material3.SnackbarDuration.Short,
+            actionLabel = undoLabel,
         )
         if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
             viewModel.undoDelete()

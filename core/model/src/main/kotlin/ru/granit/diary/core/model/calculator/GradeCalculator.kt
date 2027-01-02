@@ -62,12 +62,12 @@ object GradeCalculator {
     private const val MAX_SIMULATION_COUNT: Int = 200
 
     /**
-     * Преобразует порог округления (например, 4.50, 4.60, 4.65 или 0.60)
-     * в дробное смещение в диапазоне 0.50..0.95.
+     * Преобразует порог округления (например, 4.40, 4.50, 4.60, 4.65 или 0.60)
+     * в дробное смещение в диапазоне 0.40..0.95.
      */
     fun normalizeOffset(threshold: Double): Double {
         val raw = if (threshold >= 1.0) threshold - floor(threshold) else threshold
-        return raw.coerceIn(0.50, 0.95)
+        return raw.coerceIn(0.40, 0.95)
     }
 
     /**

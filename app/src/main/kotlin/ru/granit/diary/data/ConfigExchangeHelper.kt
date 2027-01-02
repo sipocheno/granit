@@ -59,7 +59,7 @@ object ConfigExchangeHelper {
             ?: error("Неверный формат настроек")
         require(fields.keys.containsAll(setOf("version", "roundingThreshold", "workTypeWeights", "customBellsEnabled")))
         json.decodeFromString<SharedSchoolConfig>(rawJson).also { cfg ->
-            require(cfg.version == 1 && cfg.roundingThreshold in 4.50..4.85)
+            require(cfg.version == 1 && cfg.roundingThreshold in 4.40..4.85)
             require(cfg.workTypeWeights.all { (key, weight) -> key.isNotBlank() && weight in 0.5..5.0 })
             require(cfg.customBellDurationMinutes in 25..60 && cfg.customBreakDurationMinutes in 5..30)
             fun validSlots(slots: List<BellSlot>): Boolean =

@@ -162,4 +162,14 @@ class GradeCalculatorTest {
         assertNotNull(summary.average)
         assertEquals(4.0, summary.average, 1e-9)
     }
+
+    @Test
+    fun `threshold 4_40 is respected without clamping to 4_50`() {
+        assertEquals(0.40, GradeCalculator.normalizeOffset(4.40), 1e-9)
+        assertEquals(5, GradeCalculator.projectFinalGrade(4.40, roundingThreshold = 4.40))
+        assertEquals(4, GradeCalculator.projectFinalGrade(4.39, roundingThreshold = 4.40))
+        assertEquals(4, GradeCalculator.projectFinalGrade(3.40, roundingThreshold = 4.40))
+        assertEquals(3, GradeCalculator.projectFinalGrade(2.40, roundingThreshold = 4.40))
+        assertEquals(2, GradeCalculator.projectFinalGrade(2.39, roundingThreshold = 4.40))
+    }
 }

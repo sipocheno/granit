@@ -52,6 +52,7 @@ import ru.granit.diary.core.model.calculator.RussianPlural
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.ui.components.PeriodChipsRow
 import ru.granit.diary.ui.components.StatusBanner
+import ru.granit.diary.ui.components.showAutoDismissSnackbar
 import ru.granit.diary.ui.theme.LocalGradePalette
 import ru.granit.diary.ui.theme.tabular
 
@@ -442,7 +443,7 @@ fun AnalyticsScreen(
                     val savedPath = withContext(Dispatchers.IO) {
                         ru.granit.diary.data.ExportManager.saveToDevice(context, pending)
                     }
-                    snackbarHostState.showSnackbar(
+                    snackbarHostState.showAutoDismissSnackbar(
                         if (savedPath != null) "Сохранено в галерею: $savedPath"
                         else "Не удалось сохранить изображение",
                     )

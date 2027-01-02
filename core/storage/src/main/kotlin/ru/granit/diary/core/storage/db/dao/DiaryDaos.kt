@@ -315,6 +315,9 @@ interface SyncMetaDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(meta: SyncMetaEntity)
 
+    @Query("UPDATE sync_meta SET lastErrorType = NULL WHERE lastErrorType = 'SESSION_EXPIRED'")
+    suspend fun clearSessionExpiredErrors()
+
     @Query("DELETE FROM sync_meta")
     suspend fun deleteAll()
 }

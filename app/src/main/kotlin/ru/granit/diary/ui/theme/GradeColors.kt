@@ -80,10 +80,10 @@ val LocalColorblindShapes = staticCompositionLocalOf { false }
  * - CONTRAST: полностью залитые яркие бейджи с белым контрастным текстом
  *
  * Каждая оценка и отметка разведены по оттенку (WCAG AA >= 4.5:1):
- * - 5 — изумрудный, «зач» — бирюзовый (teal)
+ * - 5 — насыщенный изумрудный, «зач» — бирюзовый (teal)
  * - 4 — синий, «о» — оранжевый, «осв» — дымчато-индиго
  * - 3 — янтарный, «!» — фиолетовый
- * - 2 — алый красный, «1» — тёмно-бордовый, «н» — графитово-серый, «незач» — сливовая маджента
+ * - 2 — тёплый ало-коралловый красный, «1» — глубокий винно-бордовый, «н» — графитово-серый, «незач» — сливовая маджента
  */
 fun buildGradePalette(
     scheme: GradeColorScheme,
@@ -97,23 +97,23 @@ fun buildGradePalette(
 
     return when (scheme) {
         GradeColorScheme.CLASSIC -> {
-            val c5 = adjust(Color(0xFF16A34A), true)
+            val c5 = adjust(Color(0xFF00C853), true)
             val cCredit = adjust(Color(0xFF0D9488), true)
             val c4 = adjust(Color(0xFF2563EB), true)
             val cLate = adjust(Color(0xFFEA580C), true)
             val c3 = adjust(Color(0xFFCA8A04), true)
-            val c2 = adjust(Color(0xFFDC2626), true)
-            val c1 = adjust(Color(0xFF7F1D1D), true)
+            val c2 = adjust(Color(0xFFEF4423), true)
+            val c1 = adjust(Color(0xFF7A0C2E), true)
             val cRemark = adjust(Color(0xFF9333EA), true)
             val cAbsence = adjust(Color(0xFF475569), false)
             val cNoCredit = adjust(Color(0xFFBE185D), true)
             if (darkTheme) {
                 GradePalette(
-                    five = GradeColorPair(c5.copy(alpha = 0.24f), Color(0xFF6EE79E)),
+                    five = GradeColorPair(c5.copy(alpha = 0.28f), Color(0xFF3EF07C)),
                     four = GradeColorPair(c4.copy(alpha = 0.24f), Color(0xFF93C5FD)),
                     three = GradeColorPair(c3.copy(alpha = 0.24f), Color(0xFFFDE047)),
-                    two = GradeColorPair(c2.copy(alpha = 0.24f), Color(0xFFFCA5A5)),
-                    one = GradeColorPair(c1.copy(alpha = 0.48f), Color(0xFFFECACA)),
+                    two = GradeColorPair(c2.copy(alpha = 0.28f), Color(0xFFFF7B63)),
+                    one = GradeColorPair(c1.copy(alpha = 0.68f), Color(0xFFFFE4EA)),
                     remark = GradeColorPair(cRemark.copy(alpha = 0.26f), Color(0xFFD8B4FE)),
                     absence = GradeColorPair(Color(0xFF64748B).copy(alpha = 0.26f), Color(0xFFCBD5E1)),
                     late = GradeColorPair(cLate.copy(alpha = 0.24f), Color(0xFFFDBA74)),
@@ -125,11 +125,11 @@ fun buildGradePalette(
             } else {
                 // Все пары прошли проверку контрастности WCAG AA (>= 4.5:1)
                 GradePalette(
-                    five = GradeColorPair(c5.copy(alpha = 0.14f), Color(0xFF147034)),
+                    five = GradeColorPair(c5.copy(alpha = 0.20f), Color(0xFF006B2B)),
                     four = GradeColorPair(c4.copy(alpha = 0.14f), Color(0xFF1D4ED8)),
                     three = GradeColorPair(c3.copy(alpha = 0.16f), Color(0xFF854D0E)),
-                    two = GradeColorPair(c2.copy(alpha = 0.14f), Color(0xFFB91C1C)),
-                    one = GradeColorPair(c1.copy(alpha = 0.20f), Color(0xFF691111)),
+                    two = GradeColorPair(c2.copy(alpha = 0.16f), Color(0xFFB5260A)),
+                    one = GradeColorPair(c1.copy(alpha = 0.30f), Color(0xFF4E051C)),
                     remark = GradeColorPair(cRemark.copy(alpha = 0.14f), Color(0xFF7E22CE)),
                     absence = GradeColorPair(cAbsence.copy(alpha = 0.14f), Color(0xFF334155)),
                     late = GradeColorPair(cLate.copy(alpha = 0.14f), Color(0xFF9A3412)),

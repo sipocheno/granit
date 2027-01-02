@@ -167,7 +167,7 @@
     <!-- Настройки: расширенные функции -->
     <string name="settings_section_weights">Коэффициенты по типам работ</string>
     <string name="settings_weights_desc">Выбранный коэффициент сразу применяется ко всем оценкам этого типа во всём приложении</string>
-    <string name="settings_weights_reset">Сбросить коэффициенты</string>
+    <string name="settings_weights_reset">Сбросить все в ×1</string>
     <string name="settings_advanced_mode">Расширенный режим</string>
     <string name="settings_advanced_mode_desc">Показывает вкладку «Учителя», все разделы аналитики, календарь, звонки, дайджест и экспорт</string>
     <string name="settings_live_timer">Таймер урока в шторке</string>
@@ -252,7 +252,6 @@
     <string name="ui_otm">отм.</string>
     <string name="ui_zamena">замена</string>
     <string name="ui_poisk_po_predmetu_rabote_ili_komment">Поиск по предмету, работе или комментарию</string>
-    <string name="ui_s_vesom_1">С весом &gt; ×1</string>
     <string name="ui_otkryt_kalkulyator_otsenok">Открыть калькулятор оценок</string>
     <string name="ui_poisk_po_predmetu_ili_tekstu_dz">Поиск по предмету или тексту ДЗ</string>
     <string name="ui_foto">Фото</string>
@@ -266,7 +265,7 @@
     <string name="ui_porog_okrugleniya_otsenki">Порог округления оценки</string>
     <string name="ui_granit_mozhet_lokalno_soobschat_o_no">«Гранит» может локально сообщать о новых оценках, замечаниях, изменениях расписания и невыполненных заданиях. Все проверки происходят прямо на телефоне — без сторонних серверов.</string>
     <string name="ui_svoy_porog_okrugleniya">Свой порог округления</string>
-    <string name="settings_rounding_threshold_hint">Введите значение от 4,50 до 4,85 (например, 4,55 или 4,67).</string>
+    <string name="settings_rounding_threshold_hint">Введите значение от 4,40 до 4,85 (например, 4,40, 4,55 или 4,67).</string>
     <string name="ui_porog">Порог</string>
     <string name="ui_povtorite_parol">Повторите пароль</string>
     <string name="ui_paroli_ne_sovpadayut">Пароли не совпадают</string>

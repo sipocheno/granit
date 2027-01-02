@@ -261,6 +261,8 @@ interface DiaryRepository {
     suspend fun toggleHomeworkCompleted(homeworkId: String, isCompleted: Boolean, homeworkKind: String = "portal", studentId: String? = null)
     suspend fun setGradeWeightOverride(gradeId: String, weight: Double)
     suspend fun setGradeWeightOverrides(gradeIds: Set<String>, weight: Double)
+    suspend fun clearGradeWeightOverrides()
+    suspend fun clearSessionExpiredError()
     suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long? = null)
     suspend fun saveDayNote(studentId: String, date: LocalDate, text: String)
     suspend fun saveGradeNote(gradeId: String, text: String)
@@ -367,7 +369,9 @@ class DiaryRepositoryImpl internal constructor(
         isFresh = ::isFresh,
         recordSuccess = ::recordSyncSuccess,
         recordError = ::recordSyncError,
-        applyWeights = { grade, overrides, workTypeWeights -> grade.applyWeights(overrides, workTypeWeights) },
+        applyWeights = { grade, overrides, workTypeWeights, useDefaultTypeWeights ->
+            grade.applyWeights(overrides, workTypeWeights, useDefaultTypeWeights)
+        },
         ttlGradesMs = TTL_GRADES_MS,
         ttlYearlyFinalsMs = TTL_YEARLY_FINALS_MS,
     )
@@ -451,6 +455,7 @@ class DiaryRepositoryImpl internal constructor(
             .map { prefs ->
                 LessonPrefsSlice(
                     workTypeWeights = prefs.workTypeWeights,
+                    useDefaultTypeWeights = prefs.useDefaultTypeWeights,
                     customBellsEnabled = prefs.customBellsEnabled,
                     customBells = prefs.customBells,
                     bellProfiles = prefs.bellProfiles,
@@ -495,7 +500,7 @@ class DiaryRepositoryImpl internal constructor(
             }
             val mapped = lessons.map { lesson ->
                 val lessonGrades = gradesByLesson[lesson.id].orEmpty()
-                    .map { it.toDomain().applyWeights(overrides, prefs.workTypeWeights) }
+                    .map { it.toDomain().applyWeights(overrides, prefs.workTypeWeights, prefs.useDefaultTypeWeights) }
                 val matchedHw = homeworkByLesson[lesson.id]?.firstOrNull()
                 lesson.toDomain(
                     grades = lessonGrades,
@@ -563,25 +568,27 @@ class DiaryRepositoryImpl internal constructor(
     override fun observeUnreadChangesCount(studentId: String): Flow<Int> =
         observeOwned(studentId, 0) { userDatabase.scheduleChangeDao().observeUnreadCount(it.portalId, it.studentId) }
 
-    private fun observeWorkTypeWeights(): Flow<Map<String, Double>> =
-        preferencesStore.preferencesFlow.map { it.workTypeWeights }.distinctUntilChanged()
+    private fun observeWorkTypePrefs(): Flow<Pair<Map<String, Double>, Boolean>> =
+        preferencesStore.preferencesFlow
+            .map { it.workTypeWeights to it.useDefaultTypeWeights }
+            .distinctUntilChanged()
 
     override fun observeGradesForPeriod(studentId: String, periodId: String): Flow<List<Grade>> =
         combine(
             database.gradeDao().observeGradesForPeriod(studentId, periodId),
             observeWeights(studentId),
-            observeWorkTypeWeights(),
-        ) { list, overrides, typeWeights ->
-            list.map { it.toDomain().applyWeights(overrides, typeWeights) }
+            observeWorkTypePrefs(),
+        ) { list, overrides, (typeWeights, useDefaults) ->
+            list.map { it.toDomain().applyWeights(overrides, typeWeights, useDefaults) }
         }.flowOn(Dispatchers.Default)
 
     override fun observeGradesInRange(studentId: String, from: LocalDate, to: LocalDate): Flow<List<Grade>> =
         combine(
             database.gradeDao().observeGradesInRange(studentId, from.toEpochDay(), to.toEpochDay()),
             observeWeights(studentId),
-            observeWorkTypeWeights(),
-        ) { list, overrides, typeWeights ->
-            list.map { it.toDomain().applyWeights(overrides, typeWeights) }
+            observeWorkTypePrefs(),
+        ) { list, overrides, (typeWeights, useDefaults) ->
+            list.map { it.toDomain().applyWeights(overrides, typeWeights, useDefaults) }
         }.flowOn(Dispatchers.Default)
 
     override fun observeGradesForSubject(
@@ -592,9 +599,9 @@ class DiaryRepositoryImpl internal constructor(
         combine(
             database.gradeDao().observeGradesForSubject(studentId, subjectId, periodId),
             observeWeights(studentId),
-            observeWorkTypeWeights(),
-        ) { list, overrides, typeWeights ->
-            list.map { it.toDomain().applyWeights(overrides, typeWeights) }
+            observeWorkTypePrefs(),
+        ) { list, overrides, (typeWeights, useDefaults) ->
+            list.map { it.toDomain().applyWeights(overrides, typeWeights, useDefaults) }
         }.flowOn(Dispatchers.Default)
 
     override fun observeGradesForSubjectInRange(
@@ -606,9 +613,9 @@ class DiaryRepositoryImpl internal constructor(
         combine(
             database.gradeDao().observeGradesForSubjectInRange(studentId, subjectId, from.toEpochDay(), to.toEpochDay()),
             observeWeights(studentId),
-            observeWorkTypeWeights(),
-        ) { list, overrides, typeWeights ->
-            list.map { it.toDomain().applyWeights(overrides, typeWeights) }
+            observeWorkTypePrefs(),
+        ) { list, overrides, (typeWeights, useDefaults) ->
+            list.map { it.toDomain().applyWeights(overrides, typeWeights, useDefaults) }
         }.flowOn(Dispatchers.Default)
 
     override fun observeFinalGrades(studentId: String, periodId: String): Flow<List<FinalGrade>> =
@@ -1010,6 +1017,15 @@ class DiaryRepositoryImpl internal constructor(
         })
     }
 
+    override suspend fun clearGradeWeightOverrides() {
+        val owner = getSession()?.owner(null) ?: return
+        userDatabase.gradeWeightDao().deleteAll(owner.portalId, owner.studentId)
+    }
+
+    override suspend fun clearSessionExpiredError() {
+        database.syncMetaDao().clearSessionExpiredErrors()
+    }
+
     override suspend fun saveLessonNote(lessonId: String, text: String, reminderAtEpochMillis: Long?) =
         notesRepository.saveLessonNote(requireOwner(), lessonId, text, reminderAtEpochMillis)
 
@@ -1123,12 +1139,14 @@ class DiaryRepositoryImpl internal constructor(
     private fun Grade.applyWeights(
         overrides: Map<String, Double>,
         workTypeWeights: Map<String, Double>,
+        useDefaultTypeWeights: Boolean,
     ): Grade {
         val resolved = WorkTypeWeights.resolveWeight(
             workType = workType,
             portalWeight = weight,
             workTypeWeights = workTypeWeights,
             gradeOverrideWeight = overrides[id],
+            useDefaultTypeWeights = useDefaultTypeWeights,
         )
         return if (kotlin.math.abs(resolved - weight) < 0.0001) this else copy(weight = resolved)
     }
@@ -1183,7 +1201,11 @@ class DiaryRepositoryImpl internal constructor(
 
     private suspend fun recordSyncSuccess(key: String = GLOBAL_META_KEY) {
         val now = System.currentTimeMillis()
-        database.syncMetaDao().upsert(SyncMetaEntity(key, now, now, null))
+        database.withTransaction {
+            val dao = database.syncMetaDao()
+            dao.clearSessionExpiredErrors()
+            dao.upsert(SyncMetaEntity(key, now, now, null))
+        }
     }
 
     private suspend fun recordSyncError(error: DiaryError, key: String = GLOBAL_META_KEY) {
@@ -1224,6 +1246,7 @@ class DiaryRepositoryImpl internal constructor(
 
 private data class LessonPrefsSlice(
     val workTypeWeights: Map<String, Double>,
+    val useDefaultTypeWeights: Boolean,
     val customBellsEnabled: Boolean,
     val customBells: List<ru.granit.diary.core.model.entity.BellSlot>,
     val bellProfiles: List<BellProfile>,

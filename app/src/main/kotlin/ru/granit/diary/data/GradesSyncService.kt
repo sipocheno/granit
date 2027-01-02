@@ -21,7 +21,7 @@ internal class GradesSyncService(
     private val isFresh: suspend (key: String, ttlMillis: Long) -> Boolean,
     private val recordSuccess: suspend (key: String) -> Unit,
     private val recordError: suspend (error: DiaryError, key: String) -> Unit,
-    private val applyWeights: (ru.granit.diary.core.model.entity.Grade, Map<String, Double>, Map<String, Double>) -> ru.granit.diary.core.model.entity.Grade,
+    private val applyWeights: (ru.granit.diary.core.model.entity.Grade, Map<String, Double>, Map<String, Double>, Boolean) -> ru.granit.diary.core.model.entity.Grade,
     private val ttlGradesMs: Long,
     private val ttlYearlyFinalsMs: Long,
 ) {
@@ -54,7 +54,7 @@ internal class GradesSyncService(
                 val incoming = result.data.filter { it.date.toEpochDay() in from..to }
                 val prefs = preferencesStore.getPreferences()
                 val overrides = userDatabase.gradeWeightDao().getAll(provider.descriptor.id, studentId).associate { it.gradeId to it.weight }
-                val weightedIncoming = incoming.map { applyWeights(it, overrides, prefs.workTypeWeights) }
+                val weightedIncoming = incoming.map { applyWeights(it, overrides, prefs.workTypeWeights, prefs.useDefaultTypeWeights) }
                 val newNumeric = if (detectNewGrades && (initialized || previousIds.isNotEmpty())) {
                     weightedIncoming.filter { it.id !in previousIds && it.isNumeric }
                 } else {

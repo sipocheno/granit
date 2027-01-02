@@ -79,6 +79,7 @@ data class UserPreferences(
     val quietHoursStartMinutes: Int = 22 * 60, // 22:00
     val quietHoursEndMinutes: Int = 7 * 60 + 30, // 07:30
     val workTypeWeights: Map<String, Double> = emptyMap(),
+    val useDefaultTypeWeights: Boolean = true,
     val subjectTargets: Map<String, Int> = emptyMap(),
     val advancedModeEnabled: Boolean = false,
     val hiddenTabs: Set<String> = emptySet(),
@@ -163,7 +164,7 @@ class UserPreferencesStore(private val context: Context) {
                         .getOrNull()
                 }
                 ?: GradeColorScheme.CLASSIC,
-            roundingThreshold = (prefs[KEY_ROUNDING_THRESHOLD] ?: 4.50).coerceIn(4.50, 4.85),
+            roundingThreshold = (prefs[KEY_ROUNDING_THRESHOLD] ?: 4.50).coerceIn(4.40, 4.85),
             weekDays = if (prefs[KEY_WEEK_DAYS] == 6) 6 else 5,
             showSunday = prefs[KEY_SHOW_SUNDAY] ?: false,
             autoSwitchTomorrowMinutes = (prefs[KEY_AUTO_SWITCH_MINUTES] ?: (17 * 60)).coerceIn(0, 1439),
@@ -188,6 +189,7 @@ class UserPreferencesStore(private val context: Context) {
             quietHoursStartMinutes = (prefs[KEY_QUIET_START_MINUTES] ?: (22 * 60)).coerceIn(0, 1439),
             quietHoursEndMinutes = (prefs[KEY_QUIET_END_MINUTES] ?: (7 * 60 + 30)).coerceIn(0, 1439),
             workTypeWeights = workTypeWeights,
+            useDefaultTypeWeights = prefs[KEY_USE_DEFAULT_TYPE_WEIGHTS] ?: true,
             subjectTargets = subjectTargets,
             advancedModeEnabled = prefs[KEY_ADVANCED_MODE] ?: false,
             hiddenTabs = prefs[KEY_HIDDEN_TABS]
@@ -260,7 +262,7 @@ class UserPreferencesStore(private val context: Context) {
     }
 
     suspend fun setRoundingThreshold(threshold: Double) {
-        dataStore.edit { it[KEY_ROUNDING_THRESHOLD] = threshold.coerceIn(4.50, 4.85) }
+        dataStore.edit { it[KEY_ROUNDING_THRESHOLD] = threshold.coerceIn(4.40, 4.85) }
     }
 
     suspend fun setWeekDays(days: Int) {
@@ -459,8 +461,13 @@ class UserPreferencesStore(private val context: Context) {
         }
     }
 
-    suspend fun resetWorkTypeWeights() {
-        dataStore.edit { it.remove(KEY_WORK_TYPE_WEIGHTS) }
+    suspend fun resetWorkTypeWeights(disableDefaults: Boolean = false) {
+        dataStore.edit {
+            it.remove(KEY_WORK_TYPE_WEIGHTS)
+            if (disableDefaults) {
+                it[KEY_USE_DEFAULT_TYPE_WEIGHTS] = false
+            }
+        }
     }
 
     suspend fun setAdvancedModeEnabled(enabled: Boolean) {
@@ -524,6 +531,7 @@ class UserPreferencesStore(private val context: Context) {
         val KEY_QUIET_START_MINUTES = intPreferencesKey("quiet_hours_start_minutes")
         val KEY_QUIET_END_MINUTES = intPreferencesKey("quiet_hours_end_minutes")
         val KEY_WORK_TYPE_WEIGHTS = stringPreferencesKey("work_type_weights")
+        val KEY_USE_DEFAULT_TYPE_WEIGHTS = booleanPreferencesKey("use_default_type_weights")
         val KEY_SUBJECT_TARGETS = stringPreferencesKey("subject_targets_json")
         val KEY_ADVANCED_MODE = booleanPreferencesKey("advanced_mode_enabled")
         val KEY_HIDDEN_TABS = stringPreferencesKey("hidden_tabs_json")

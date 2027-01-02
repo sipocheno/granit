@@ -240,6 +240,7 @@ private fun PaletteStep(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StudyStep(
     weekDays: Int,
@@ -292,15 +293,18 @@ private fun StudyStep(
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
         )
         Spacer(Modifier.height(8.dp))
-        val presets = listOf(4.50, 4.60, 4.65, 4.75)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val presets = listOf(4.40, 4.50, 4.60, 4.65, 4.75)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             presets.forEach { value ->
                 FilterChip(
                     selected = kotlin.math.abs(threshold - value) < 0.005,
                     onClick = { onSetThreshold(value) },
                     label = {
                         Text(
-                            text = "%.2f".format(value).replace('.', ','),
+                            text = "%.2f".format(ru.granit.diary.data.DateFormatting.RU_LOCALE, value),
                             style = MaterialTheme.typography.labelLarge.tabular(),
                         )
                     },

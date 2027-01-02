@@ -45,7 +45,6 @@ enum class AttendanceFilter {
 
 enum class GradesFeedFilter {
     ALL,
-    WEIGHTED,
     SPECIAL,
 }
 
@@ -268,7 +267,6 @@ class GradesViewModel(
             .filter { g ->
                 val filterOk = when (feedFilter) {
                     GradesFeedFilter.ALL -> true
-                    GradesFeedFilter.WEIGHTED -> g.isNumeric && g.weight > 1.01
                     GradesFeedFilter.SPECIAL -> g.isSpecialMark
                 }
                 val queryOk = q.isEmpty() ||

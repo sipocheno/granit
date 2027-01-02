@@ -60,11 +60,6 @@ class SpbFileDownloader internal constructor(
         }
 
         val contentType = response.headers[HttpHeaders.ContentType]
-        if (response.status.value == 401 || response.status.value == 403 ||
-            contentType?.contains("text/html", ignoreCase = true) == true
-        ) {
-            return DiaryResult.Failure(DiaryError.SessionExpired)
-        }
         if (response.status.value !in 200..299) {
             val detected = SessionExpiredDetector.detectHttpError(
                 statusCode = response.status.value,
@@ -73,6 +68,16 @@ class SpbFileDownloader internal constructor(
                 bodyPreview = "",
             )
             return DiaryResult.Failure(detected ?: DiaryError.Unknown("Не удалось скачать файл (HTTP ${response.status.value})"))
+        }
+        if (contentType?.contains("text/html", ignoreCase = true) == true) {
+            val preview = bytes.copyOf(minOf(bytes.size, 4096)).toString(Charsets.UTF_8)
+            val detected = SessionExpiredDetector.detectHttpError(
+                statusCode = response.status.value,
+                locationHeader = response.headers[HttpHeaders.Location],
+                contentType = contentType,
+                bodyPreview = preview,
+            )
+            return DiaryResult.Failure(detected ?: DiaryError.SessionExpired)
         }
 
         val disposition = response.headers[HttpHeaders.ContentDisposition]

@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.granit.diary.R
 import ru.granit.diary.core.model.calculator.AveragePoint
 import ru.granit.diary.core.model.calculator.GradeCalculator
+import ru.granit.diary.core.model.calculator.WorkTypeWeights
 import ru.granit.diary.data.DateFormatting
 import ru.granit.diary.navigation.granitSharedBounds
 import ru.granit.diary.ui.components.GradeBadge
@@ -398,7 +399,7 @@ fun SubjectScreen(
                                             onClick = { viewModel.toggleExcludeRealGrade(grade.id) },
                                         )
                                         Text(
-                                            text = "×${formatWeightShort(grade.weight)}",
+                                            text = WorkTypeWeights.formatWeight(grade.weight),
                                             style = MaterialTheme.typography.labelSmall.tabular().copy(
                                                 fontWeight = FontWeight.Bold,
                                             ),
@@ -424,7 +425,7 @@ fun SubjectScreen(
                                             onClick = { viewModel.removeVirtualGradeAt(index) },
                                         )
                                         Text(
-                                            text = "×${formatWeightShort(virtual.weight)}",
+                                            text = WorkTypeWeights.formatWeight(virtual.weight),
                                             style = MaterialTheme.typography.labelSmall.tabular().copy(
                                                 fontWeight = FontWeight.Bold,
                                             ),
@@ -501,15 +502,18 @@ fun SubjectScreen(
                         }
                     }
                     if (selectedForBulk.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(1.0, 1.5, 2.0, 3.0).forEach { w ->
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            WorkTypeWeights.PRESET_WEIGHTS.forEach { w ->
                                 FilterChip(
                                     selected = false,
                                     onClick = {
                                         viewModel.setGradesWeightBulk(selectedForBulk, w)
                                         selectedForBulk = emptySet()
                                     },
-                                    label = { Text("×${formatWeightShort(w)}", style = MaterialTheme.typography.labelMedium.tabular()) },
+                                    label = { Text(WorkTypeWeights.formatWeight(w), style = MaterialTheme.typography.labelMedium.tabular()) },
                                 )
                             }
                         }
@@ -602,7 +606,7 @@ fun SubjectScreen(
                                     },
                                 ) {
                                     Text(
-                                        text = "×${formatWeightShort(grade.weight)}",
+                                        text = WorkTypeWeights.formatWeight(grade.weight),
                                         style = MaterialTheme.typography.labelSmall.tabular().copy(
                                             fontWeight = FontWeight.SemiBold,
                                         ),
@@ -696,7 +700,7 @@ private fun SimulatorBottomBar(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -705,7 +709,7 @@ private fun SimulatorBottomBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(end = 4.dp),
                 )
-                listOf(1.0, 1.5, 2.0, 3.0).forEach { w ->
+                WorkTypeWeights.PRESET_WEIGHTS.forEach { w ->
                     val selected = kotlin.math.abs(selectedWeight - w) < 0.01
                     Surface(
                         onClick = { onSelectWeight(w) },
@@ -722,7 +726,9 @@ private fun SimulatorBottomBar(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "×${formatWeightShort(w)}",
+                                text = WorkTypeWeights.formatWeight(w),
+                                maxLines = 1,
+                                softWrap = false,
                                 style = MaterialTheme.typography.labelMedium.tabular().copy(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 ),
@@ -765,9 +771,6 @@ private fun SimulatorBottomBar(
         }
     }
 }
-
-private fun formatWeightShort(weight: Double): String =
-    if (weight % 1.0 == 0.0) weight.toInt().toString() else weight.toString()
 
 @Composable
 private fun AverageDynamicsChart(

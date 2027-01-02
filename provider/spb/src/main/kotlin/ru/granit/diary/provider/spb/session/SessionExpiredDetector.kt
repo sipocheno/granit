@@ -47,7 +47,7 @@ object SessionExpiredDetector {
                 return DiaryError.SessionExpired
             }
         }
-        if (statusCode in listOf(502, 503, 504)) {
+        if (statusCode in 500..599) {
             return DiaryError.PortalMaintenance
         }
         val lowerType = contentType?.lowercase().orEmpty()

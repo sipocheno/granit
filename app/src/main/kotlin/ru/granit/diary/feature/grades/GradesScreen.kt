@@ -280,11 +280,6 @@ fun GradesScreen(
                                         label = { Text(stringResource(R.string.attendance_filter_all)) },
                                     )
                                     FilterChip(
-                                        selected = state.feedFilter == GradesFeedFilter.WEIGHTED,
-                                        onClick = { viewModel.selectFeedFilter(GradesFeedFilter.WEIGHTED) },
-                                        label = { Text(stringResource(R.string.ui_s_vesom_1)) },
-                                    )
-                                    FilterChip(
                                         selected = state.feedFilter == GradesFeedFilter.SPECIAL,
                                         onClick = { viewModel.selectFeedFilter(GradesFeedFilter.SPECIAL) },
                                         label = { Text(stringResource(R.string.attendance_filter_special)) },

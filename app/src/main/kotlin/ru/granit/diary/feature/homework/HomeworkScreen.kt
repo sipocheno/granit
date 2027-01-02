@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import ru.granit.diary.ui.theme.LocalGradePalette
+import ru.granit.diary.ui.components.showAutoDismissSnackbar
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -133,7 +134,7 @@ fun HomeworkScreen(
     val undoLabel = stringResource(R.string.action_undo)
     LaunchedEffect(state.deletedHomeworkNotice) {
         val msg = state.deletedHomeworkNotice ?: return@LaunchedEffect
-        val res = snackbarHostState.showSnackbar(message = msg, actionLabel = undoLabel)
+        val res = snackbarHostState.showAutoDismissSnackbar(message = msg, actionLabel = undoLabel)
         viewModel.finishDeletion(res == SnackbarResult.ActionPerformed)
     }
     val photoPickerLauncher = rememberLauncherForActivityResult(

@@ -337,8 +337,15 @@ class SpbApiClient internal constructor(
             bodyPreview = bodyText,
         )
         if (detectedError != null) {
-            if (detectedError is DiaryError.SessionExpired && rotated && !retriedAfterRotation) {
-                return executeJsonGet(path, params, retriedAfterRotation = true, parser = parser)
+            if (detectedError is DiaryError.SessionExpired && !retriedAfterRotation) {
+                val latest = sessionStorage.getSession()
+                val sessionUpdated = latest != null &&
+                    latest.resolvedProviderId == PortalIds.SPB &&
+                    latest.cookies.isNotEmpty() &&
+                    latest.cookies != session.cookies
+                if (rotated || sessionUpdated) {
+                    return executeJsonGet(path, params, retriedAfterRotation = true, parser = parser)
+                }
             }
             return DiaryResult.Failure(detectedError)
         }
